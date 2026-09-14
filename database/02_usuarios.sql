@@ -26,6 +26,7 @@ CREATE TABLE usuarios (
 
     -- UID da tag RFID usada futuramente para identificar operadores em coletas.
     -- Pode ser NULL porque RFID não é obrigatório para todo usuário.
+    -- exemplo: A3F91C02
     tag_rfid_uid VARCHAR(32) NULL,
 
     -- Permite bloquear o acesso sem apagar o usuário e seu histórico.

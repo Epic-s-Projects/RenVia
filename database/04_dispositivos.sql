@@ -23,7 +23,7 @@ CREATE TABLE dispositivos (
     -- Versão do firmware/software do dispositivo.
     firmware VARCHAR(32) NOT NULL,
 
-    -- Último RSSI recebido.
+    -- Último RSSI recebido. RSSI é sinal de wifi, com isso vamos captar a intensidade do sinal wifi do esp32
     -- NULL somente antes da primeira telemetria/comunicação válida.
     rssi SMALLINT NULL,
 

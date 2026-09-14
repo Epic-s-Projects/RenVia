@@ -21,6 +21,8 @@ CREATE TABLE eventos (
     recebido_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     -- Dados adicionais específicos do tipo do evento.
+    -- por exemplo, um payload de erro de sensor e um payload de boot_count possuem payloads diferentes
+    -- com isso, se torna necessario q isso fique armazenado num JSON ao invés de criar uma coluna pra cada tipo de erro
     -- Usa objeto JSON vazio como padrão, evitando NULL.
     payload JSONB NOT NULL DEFAULT '{}'::jsonb,
 

@@ -17,7 +17,8 @@ CREATE TABLE leituras (
     -- Momento em que a API recebeu a leitura.
     recebido_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    -- Contador persistente de inicializações do ESP32.
+    -- Contador persistente de inicializações do ESP32. 
+    -- isso ajuda a identificar em qual inicializacao do esp32 a leitura foi produzida
     boot_count INTEGER NOT NULL,
 
     -- Número sequencial da leitura dentro do boot atual.

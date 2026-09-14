@@ -37,6 +37,11 @@ CREATE TABLE lixeiras (
     limiar_critico SMALLINT NOT NULL DEFAULT 90,
 
     -- Margem usada para sair de ATENÇÃO/CRÍTICO sem oscilar perto do limite.
+    -- por exemplo, Imagine que a lixeira chegou a 70% e entrou em ATENÇÃO. O HC-SR04 pode oscilar um pouco:
+    -- 69%; 71%; 70%; 68%; 71%
+    -- Sem histerese, o sistema poderia ficar: NORMAL, ATENÇÃO, ATENÇÃO, NORMAL, ATENÇÃO
+    -- Isso geraria alertas instáveis. Com histerese, depois de entrar em ATENÇÃO aos 70%, ela só volta para NORMAL quando cair abaixo de 65%.
+    -- Da mesma maneira, depois de entrar em CRÍTICO aos 90%, só volta para ATENÇÃO abaixo de 85%.
     histerese_pct SMALLINT NOT NULL DEFAULT 5,
 
     -- Intervalo esperado entre envios de telemetria, em segundos.

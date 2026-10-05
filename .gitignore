@@ -427,3 +427,19 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# RenVia
+
+# Anotações locais e configurações pessoais do Claude Code
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Arquivos de sistema e de editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.idea/
+
+# Variantes de .env (o .env.example deve ser versionado)
+.env.*
+!.env.example

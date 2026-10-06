@@ -21,6 +21,14 @@ BANCO_TESTE="renvia_test"
 # Scripts oficiais aplicados na referência, em ordem.
 SCRIPTS_SQL=(
     01_organizacoes.sql
+    02_usuarios.sql
+    03_lixeiras.sql
+    04_dispositivos.sql
+    05_instalacoes.sql
+    06_leituras.sql
+    07_alertas.sql
+    08_eventos.sql
+    09_coletas.sql
 )
 
 # Credenciais lidas do backend/.env (não são impressas).

@@ -92,7 +92,7 @@ A equipe está aprendendo Laravel: prefira soluções simples e explicadas a abs
 
 `RenVia/database/` contém 9 scripts PostgreSQL revisados: `01_organizacoes.sql` até `09_coletas.sql`.
 
-Ao chegar nas migrations, traduzir esses scripts **fielmente**. Não redesenhar o banco com base neste arquivo ou em memória.
+As migrations são traduções **fiéis** desses scripts (ver 6.5). Qualquer mudança de schema começa no script SQL e só depois é refletida na migration. Não redesenhar o banco com base neste arquivo ou em memória.
 
 Preservar: PKs, FKs, UNIQUEs, CHECKs, índices, índices parciais, NULL/NOT NULL, `ON DELETE RESTRICT`, idempotência das leituras.
 
@@ -123,6 +123,26 @@ Não há triggers para `updated_at`.
 - CHECK no PostgreSQL valida apenas o formato (regex).
 - O Laravel valida formato E dígitos verificadores.
 - NÃO converter para VARCHAR(14) nem armazenar sem máscara.
+
+### 6.5 Migrations implementadas
+
+As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `2026_10_05_000001_create_organizacoes_table.php` a `2026_10_05_000009_create_coletas_table.php`. O prefixo comum faz a ordem alfabética seguir a ordem das dependências (FKs). O schema gerado foi validado como idêntico ao dos scripts SQL, e `migrate:rollback` desfaz tudo sem erro.
+
+**Validação de schema** (`backend/scripts/validacao/`):
+- `validar_schema.sh` (Git Bash) recria `renvia_ref` a partir dos scripts listados em `SCRIPTS_SQL`, migra `renvia_test` e compara colunas, constraints e índices. A única diferença aceita é a tabela `migrations`.
+- `migrar_teste.php` é a trava: só roda `migrate:fresh` se o banco conectado for `renvia_test`.
+- `extrair_schema.sql` gera a extração determinística usada no diff.
+- Toda alteração de schema (script SQL ou migration) deve terminar com essa validação passando.
+
+**Convenções de tradução** (cada uma resolve uma diferença real detectada pela validação):
+- `Schema::defaultTimePrecision(null)` no `AppServiceProvider`: sem isso, `timestampTz()` gera `timestamp(0) with time zone` em vez de `TIMESTAMPTZ`. Não remover.
+- PK: `$table->id()` seguido de `ALTER TABLE ... RENAME CONSTRAINT <tabela>_pkey TO pk_<tabela>`.
+- Nomes de constraints e índices idênticos aos dos scripts.
+- FKs: `foreign('col', 'fk_...')->references('id')->on('t')->restrictOnDelete()`. Nunca `foreignId()->constrained()`.
+- Timestamps: `timestampTz('created_at')->default(DB::raw('now()'))`. Nunca `timestamps()`, `timestampsTz()` nem `useCurrent()`.
+- Defaults: **todo default numérico usa `->default(DB::raw('N'))`**, porque o Laravel põe aspas no valor e o PostgreSQL guardaria, por exemplo, `'70'::smallint` em vez de `70`. Strings usam `->default('')`, booleanos `->default(true)`, jsonb `->default('{}')` e `now()` usa `DB::raw('now()')`.
+- `DB::statement()` com nowdoc (`<<<'SQL'`) para CHECKs, índices parciais e índices parciais com DESC. Índices com DESC não parciais usam `rawIndex()`.
+- `down()`: apenas `Schema::dropIfExists('<tabela>')`.
 
 ## 7. Multi-tenancy
 
@@ -268,12 +288,13 @@ GET  /api/v1/alertas
 2. Criar o CLAUDE.md — concluída
 3. Limpeza de contexto e investigação do ambiente — concluída
 4. Configurar PostgreSQL (dev e testes) — concluída
-5. Limpeza do scaffold Laravel e atualização do CLAUDE.md — esta etapa
-6. Analisar os 9 scripts SQL e apresentar o plano de tradução
-7. Implementar as migrations
-8. Models e relacionamentos
-9. Seeders mínimos
-10. Contrato da API de telemetria
+5. Limpeza do scaffold Laravel e atualização do CLAUDE.md — concluída
+6. Analisar os 9 scripts SQL e apresentar o plano de tradução — concluída
+7. Migration de `organizacoes` e ferramenta de validação de schema — concluída
+8. Migrations das 8 tabelas restantes — concluída
+9. Models e relacionamentos — próxima
+10. Seeders mínimos
+11. Contrato da API de telemetria
 
 As etapas seguintes serão definidas conforme o projeto avançar.
 Trabalhamos uma etapa por vez.

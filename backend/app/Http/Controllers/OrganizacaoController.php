@@ -8,14 +8,14 @@ use Illuminate\Http\Request;
 
 class OrganizacaoController extends Controller
 {
-    public function index(): JsonResponse
+    public function listar(): JsonResponse
     {
         $organizacoes = Organizacao::query()->get();
 
         return response()->json($organizacoes);
     }
 
-    public function store(Request $request): JsonResponse
+    public function registrar(Request $request): JsonResponse
     {
         $data = $request->validate([
             'nome' => ['required', 'string', 'max:255'],
@@ -33,12 +33,12 @@ class OrganizacaoController extends Controller
         return response()->json($organizacao, 201);
     }
 
-    public function show(Organizacao $organizacao): JsonResponse
+    public function exibir(Organizacao $organizacao): JsonResponse
     {
         return response()->json($organizacao);
     }
 
-    public function update(
+    public function atualizar(
         Request $request,
         Organizacao $organizacao,
     ): JsonResponse {
@@ -64,7 +64,7 @@ class OrganizacaoController extends Controller
         return response()->json($organizacao->refresh());
     }
 
-    public function destroy(Organizacao $organizacao): JsonResponse
+    public function remover(Organizacao $organizacao): JsonResponse
     {
         $organizacao->delete();
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Organizacao;
+use Illuminate\Http\Response;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -64,10 +65,10 @@ class OrganizacaoController extends Controller
         return response()->json($organizacao->refresh());
     }
 
-    public function remover(Organizacao $organizacao): JsonResponse
+    public function deletar(Organizacao $organizacao): Response
     {
         $organizacao->delete();
 
-        return response()->json(status: 204);
+        return response()->noContent();
     }
 }

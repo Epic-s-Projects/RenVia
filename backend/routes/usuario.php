@@ -3,27 +3,12 @@
 use App\Http\Controllers\UsuarioController;
 use Illuminate\Support\Facades\Route;
 
-Route::get(
-    '/usuarios/listar',
-    [UsuarioController::class, 'listar']
-);
-
-Route::get(
-    '/usuarios/{usuario}/exibir',
-    [UsuarioController::class, 'exibir']
-);
-
-Route::post(
-    '/usuarios/registrar',
-    [UsuarioController::class, 'registrar']
-);
-
-Route::patch(
-    '/usuarios/{usuario}/atualizar',
-    [UsuarioController::class, 'atualizar']
-);
-
-Route::delete(
-    '/usuarios/{usuario}/deletar',
-    [UsuarioController::class, 'deletar']
-);
+Route::prefix("usuarios")
+    ->controller(UsuarioController::class)
+    ->group(function () {
+        Route::get("/listar", "listar");
+        Route::get("/{usuario}/exibir", "exibir");
+        Route::post("/registrar", "registrar");
+        Route::patch("/{usuario}/atualizar", "atualizar");
+        Route::delete("/{usuario}/deletar", "deletar");
+    });

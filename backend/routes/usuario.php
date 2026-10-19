@@ -9,7 +9,7 @@ Route::get(
 );
 
 Route::get(
-    '/usuarios/{organizacao}/exibir',
+    '/usuarios/{usuario}/exibir',
     [UsuarioController::class, 'exibir']
 );
 
@@ -19,11 +19,11 @@ Route::post(
 );
 
 Route::patch(
-    '/usuarios/{organizacao}/atualizar',
+    '/usuarios/{usuario}/atualizar',
     [UsuarioController::class, 'atualizar']
 );
 
 Route::delete(
-    '/usuarios/{organizacao}/deletar',
+    '/usuarios/{usuario}/deletar',
     [UsuarioController::class, 'deletar']
 );

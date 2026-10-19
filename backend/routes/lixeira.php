@@ -1,29 +1,29 @@
 <?php
 
-use App\Http\Controllers\UsuarioController;
+use App\Http\Controllers\LixeiraController;
 use Illuminate\Support\Facades\Route;
 
 Route::get(
     '/lixeiras/listar',
-    [UsuarioController::class, 'listar']
+    [LixeiraController::class, 'listar']
 );
 
 Route::get(
     '/lixeiras/{lixeira}/exibir',
-    [UsuarioController::class, 'exibir']
+    [LixeiraController::class, 'exibir']
 );
 
 Route::post(
     '/lixeiras/cadastrar',
-    [UsuarioController::class, 'cadastrar']
+    [LixeiraController::class, 'cadastrar']
 );
 
 Route::patch(
     '/lixeiras/{lixeira}/atualizar',
-    [UsuarioController::class, 'atualizar']
+    [LixeiraController::class, 'atualizar']
 );
 
 Route::delete(
     '/lixeiras/{lixeira}/deletar',
-    [UsuarioController::class, 'deletar']
+    [LixeiraController::class, 'deletar']
 );

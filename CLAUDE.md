@@ -152,6 +152,7 @@ As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `
 - Para `admin` e `operador`, a organização é derivada do usuário autenticado, **NUNCA enviada pelo frontend**.
 - O isolamento deve ser centralizado (scope/service), não repetido em cada controller.
 - Não usar bibliotecas externas de multi-tenancy.
+- **Regra obrigatória de aplicação:** o schema NÃO garante que `dispositivos.organizacao_id` seja igual a `lixeiras.organizacao_id` (um CHECK não consulta outras tabelas). Ao criar uma instalação, o backend DEVE validar que dispositivo e lixeira pertencem à mesma organização. Sem isso há vazamento entre organizações.
 
 ## 8. Papéis de usuário
 
@@ -173,6 +174,8 @@ Regras:
 - NÃO tratar o ESP32 como usuário para reaproveitar a autenticação.
 
 No Laravel 13, `php artisan install:api` cria `routes/api.php` E instala o Sanctum. Hoje o projeto tem apenas `web.php` e `console.php`. Não rodar sem etapa própria.
+
+**Pendência (etapa de autenticação):** o broker `passwords.users` em `config/auth.php` aponta para a tabela `password_reset_tokens`, que não existe (migration padrão removida na Etapa 5). Está inerte hoje. Decidir entre: (a) recuperação por e-mail, (b) redefinição administrativa pelo admin da organização, ou (c) remover a configuração. Não decidido.
 
 ## 10. Domínio: lixeira, dispositivo e instalação
 
@@ -197,6 +200,12 @@ NÃO armazenar como booleano. Derivar de `ultimo_contato_em` + intervalo esperad
 - `firmware` existe em `dispositivos`. NÃO existe em `leituras` e NÃO deve ser criado lá.
 - O payload pode trazer `firmware`; ele atualiza `dispositivos.firmware`.
 - `dispositivos.rssi` = snapshot atual. `leituras.rssi` = histórico. Não são redundantes.
+- `dispositivos.rssi` é o RSSI da medição válida mais recente CONHECIDA do dispositivo, não o sinal neste instante.
+- Só é atualizado quando a leitura aceita é mais recente que a mais recente já conhecida daquele dispositivo, comparando contra TODAS as instalações daquele `dispositivo_id` (não só a ativa). Senão o store-and-forward sobrescreveria com valor antigo.
+- Leitura `duplicada` ou `rejeitada` nunca atualiza.
+- `ultimo_contato_em` usa o relógio do servidor e atualiza em toda requisição autenticada de dispositivo ativo.
+- Concorrência (duas requisições simultâneas): tratar na etapa de implementação da telemetria.
+- Detalhe: `docs/api/contrato-telemetria.md` §5.7.
 
 ## 11. Telemetria e leituras
 
@@ -236,6 +245,58 @@ A estratégia de obtenção/sincronização de `medido_em` no ESP32 será defini
 
 Conversões de fuso para apresentação ocorrem na camada de aplicação/interface; o armazenamento permanece consistente.
 
+### 11.4 Cálculo dos derivados
+
+O dispositivo envia só dados brutos. O backend calcula `ocupacao_pct` e `peso_kg` e grava na leitura. Se o payload trouxer qualquer um dos dois, o valor é ignorado. Detalhe e exemplos: `docs/api/contrato-telemetria.md` §9.
+
+**`ocupacao_pct`** (fórmula aprovada pela equipe; sujeita a ajuste após calibração com o hardware real):
+
+    ocupacao = (altura_util_mm − distancia_mm) / (altura_util_mm − zona_morta_mm) × 100
+
+- Ordem das operações: **arredondar primeiro** para o inteiro mais próximo (meio-ponto sobe), **depois clampar** para [0, 100] (`chk_leituras_ocupacao`).
+- `distancia_mm >= altura_util_mm` → 0. `distancia_mm <= zona_morta_mm` → 100.
+- O clamp afeta somente `ocupacao_pct`. `distancia_mm` é gravada exatamente como veio.
+- Não há divisão por zero: `chk_lixeiras_zona_morta` garante `zona_morta_mm < altura_util_mm`.
+
+**`peso_kg`**:
+
+    peso_kg = (peso_raw − peso_offset) / peso_escala
+
+- `peso_kg = NULL` quando `peso_raw` está ausente, quando `peso_offset` ou `peso_escala` são nulos na instalação (módulo não instalado ou não calibrado), ou quando o resultado passa de 999,999 (limite de `NUMERIC(6,3)`).
+- Resultado negativo (deriva do zero) → clamp para 0 (`chk_leituras_peso`).
+- `peso_raw` é gravado em todos os casos.
+- `chk_instalacoes_escala` proíbe apenas `peso_escala = 0`, mas valor negativo produziria peso negativo (clampado para 0). A aplicação deve validar que `peso_escala` é POSITIVA ao gravar a calibração.
+
+**Pendências para a etapa de implementação da telemetria (não decidir antes):**
+- arredondamento de `peso_kg` para as 3 casas de `NUMERIC(6,3)`;
+- limites de plausibilidade temporal (§11.6): inclusivos ou exclusivos;
+- onde a janela de deduplicação de coleta (§11.5) é configurada (`.env`, `config/` ou tabela).
+
+### 11.5 Deduplicação de coletas por RFID
+
+`eventos` não tem chave de idempotência. Reenvio após resposta perdida duplica o evento, e para `rfid_lido` isso geraria duas coletas (`coletas.evento_id` UNIQUE não protege, porque cada evento duplicado tem `id` diferente).
+
+- O evento duplicado continua sendo registrado normalmente.
+- O backend NÃO cria segunda coleta para a mesma lixeira e a mesma tag (`tag_rfid_uid`) dentro de uma janela. Valor inicial: 60 segundos.
+- A janela compara o `ocorrido_em` do evento novo com o `ocorrida_em` da coleta já gravada: tempo do mundo físico, não de chegada. Dois eventos do mesmo esvaziamento têm `ocorrido_em` próximos mesmo chegando com horas de diferença.
+- É heurística CONFIGURÁVEL, não garantia de idempotência. Duas leituras legítimas dentro da janela viram uma, e duplicata fora da janela cria segunda coleta.
+- Se o payload de `rfid_lido` não trouxer `uid`, o evento é registrado normalmente, mas NENHUMA coleta é criada (`coletas` exige `tag_rfid_uid` quando `origem = 'rfid'`).
+- Concorrência: verificação e criação da coleta devem ser atômicas (transação com bloqueio). Tratar na etapa que implementar coletas.
+- Se a heurística não bastar, a correção é mudança de schema, começando pelo script SQL (contrato §6.6 e §15.5).
+
+### 11.6 Plausibilidade temporal
+
+O backend valida o `medido_em` / `ocorrido_em` final (absoluto, ou calculado a partir de `uptime_ms`). O limite depende do tipo do dispositivo, lido de `dispositivos.tipo`. **NUNCA vem do payload.**
+
+| Tipo | Limite retroativo | Limite futuro |
+|---|---|---|
+| `real` | 30 dias antes de `recebido_em` | 5 min após `recebido_em` |
+| `simulado` | 2025-01-01T00:00:00Z | 5 min após `recebido_em` |
+
+Fora da faixa → item `rejeitada` / evento 422 com `erro.codigo = "tempo_invalido"`. Valores sujeitos à aprovação da equipe (contrato §15.2). Detalhe: contrato §7.2.
+
+Isto define o que a API aceita. Não define a estratégia de sincronização de relógio do ESP32, que continua em aberto (§11.3).
+
 ## 12. Alertas e histerese
 
 Estados: NORMAL, ATENÇÃO, CRÍTICO.
@@ -263,6 +324,8 @@ GET  /api/v1/lixeiras/{id}/leituras
 GET  /api/v1/alertas
 ```
 
+O formato exato dos dois endpoints POST (telemetria e eventos) está definido em `docs/api/contrato-telemetria.md`.
+
 ## 14. O que NÃO fazer sem decisão explícita
 
 - NÃO criar triggers de `updated_at` ou `fn_atualiza_updated_at`
@@ -288,13 +351,13 @@ GET  /api/v1/alertas
 2. Criar o CLAUDE.md — concluída
 3. Limpeza de contexto e investigação do ambiente — concluída
 4. Configurar PostgreSQL (dev e testes) — concluída
-5. Limpeza do scaffold Laravel e atualização do CLAUDE.md — concluída
-6. Analisar os 9 scripts SQL e apresentar o plano de tradução — concluída
-7. Migration de `organizacoes` e ferramenta de validação de schema — concluída
+5. Limpeza do scaffold Laravel — concluída
+6. Analisar os 9 scripts SQL e planejar a tradução — concluída
+7. Migration de `organizacoes` + ferramenta de validação — concluída
 8. Migrations das 8 tabelas restantes — concluída
-9. Models e relacionamentos — próxima
-10. Seeders mínimos
-11. Contrato da API de telemetria
+9. Models Eloquent e relacionamentos — concluída
+10. Contrato da API de telemetria — concluída
+11. Seeders mínimos de desenvolvimento — próxima
 
 As etapas seguintes serão definidas conforme o projeto avançar.
 Trabalhamos uma etapa por vez.

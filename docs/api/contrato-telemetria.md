@@ -1,6 +1,6 @@
 # RenVia — Contrato da API de Telemetria (v1)
 
-> **Status:** proposta para aprovação da equipe (Etapa 10). Nada aqui está implementado.
+> **Status:** aprovado pela equipe (Etapa 10). Nada aqui está implementado ainda: o contrato existe para permitir que firmware, backend e simulador sejam desenvolvidos em paralelo. As perguntas do §15 que ainda não foram decididas continuam em aberto.
 > **Público:** quem escreve o firmware do ESP32, o simulador e o backend Laravel.
 > **Fonte de verdade da modelagem:** `RenVia/database/*.sql`. Este contrato foi derivado deles; se houver conflito, os scripts SQL vencem e este documento deve ser corrigido.
 
@@ -635,6 +635,8 @@ A tabela `eventos` **não tem** chave única de idempotência. Se o ESP32 enviar
 2. **`rfid_lido`: deduplicar no nível da COLETA, não do evento.**
    - O evento duplicado **continua sendo registrado normalmente** (a tabela `eventos` permanece como registro fiel do que chegou).
    - O backend **não cria uma segunda coleta** se já existir uma coleta para a **mesma lixeira** e a **mesma tag** (`tag_rfid_uid`) dentro de uma **janela curta**. Valor inicial sugerido: **60 segundos**.
+   - A janela compara o `ocorrido_em` do evento novo com o `ocorrida_em` da coleta já gravada: tempo do mundo físico, não de chegada. Dois eventos do mesmo esvaziamento têm `ocorrido_em` próximos mesmo chegando com horas de diferença.
+   - Se o payload de `rfid_lido` não trouxer `uid`, o evento é registrado normalmente, mas **nenhuma coleta é criada** (`coletas` exige `tag_rfid_uid` quando `origem = 'rfid'`).
 3. **Essa janela é uma HEURÍSTICA CONFIGURÁVEL, não uma garantia de idempotência.** Duas leituras legítimas da mesma tag na mesma lixeira em menos de 60 s seriam tratadas como uma só; e uma duplicata que chegue depois da janela (ex.: reenvio após queda longa de rede) criaria uma segunda coleta.
 4. **Atenção para a implementação futura (concorrência):** duas requisições simultâneas com o mesmo `rfid_lido` podem **ambas passar pela verificação** ("não existe coleta recente") antes de qualquer uma gravar, criando duas coletas. A verificação e a criação da coleta precisam ser feitas de forma **atômica** (transação com bloqueio, por exemplo), e isso deve ser tratado na etapa que implementar as coletas. Este contrato apenas fixa a regra de negócio.
 
@@ -767,7 +769,10 @@ Fórmula proposta (confirmar, pergunta 15.9):
 ocupacao = (altura_util_mm − distancia_mm) / (altura_util_mm − zona_morta_mm) × 100
 ```
 
-Depois, **clamp para [0, 100]** e arredondamento para o inteiro mais próximo, antes de gravar (`chk_leituras_ocupacao`: 0 a 100).
+Depois, antes de gravar (`chk_leituras_ocupacao`: 0 a 100), nesta ordem:
+
+1. **Arredondar** para o inteiro mais próximo; o meio-ponto sobe (32,5 → 33).
+2. **Clampar** para [0, 100].
 
 - `distancia_mm ≥ altura_util_mm` → 0 % (vazia, ou sensor lendo o fundo).
 - `distancia_mm ≤ zona_morta_mm` → 100 % (cheia até a zona morta).
@@ -785,7 +790,7 @@ peso_kg = (peso_raw − peso_offset) / peso_escala
 
 - `peso_raw` ausente **ou** `peso_offset`/`peso_escala` nulos (módulo não instalado/calibrado) → `peso_kg = NULL`. O `peso_raw` bruto é gravado mesmo assim, para recalcular depois.
 - Resultado negativo (deriva do zero) → clamp para 0 (`chk_leituras_peso`); `peso_raw` preservado.
-- `peso_escala ≠ 0` é garantido por `chk_instalacoes_escala`.
+- `peso_escala ≠ 0` é garantido por `chk_instalacoes_escala`. Esse CHECK proíbe apenas `peso_escala = 0`, mas valor negativo produziria peso negativo (clampado para 0). A aplicação deve validar que `peso_escala` é **positiva** ao gravar a calibração.
 - Resultado acima de 999,999 (limite de `NUMERIC(6,3)`) → `peso_kg = NULL`.
 
 ---

@@ -11,9 +11,16 @@ class DatabaseSeeder extends Seeder
 
     /**
      * Seed the application's database.
+     * A ordem segue as dependências de FK.
      */
     public function run(): void
     {
-        // Os dados iniciais serão definidos na etapa de seeders.
+        $this->call([
+            OrganizacaoSeeder::class,
+            UsuarioSeeder::class,
+            LixeiraSeeder::class,
+            DispositivoSeeder::class,
+            InstalacaoSeeder::class,
+        ]);
     }
 }

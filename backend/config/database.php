@@ -97,6 +97,10 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // Fixo, sem env() (CLAUDE.md §6). O Laravel envia datas como "Y-m-d H:i:s", sem fuso;
+            // a sessão precisa estar em UTC, como config/app.php, para o PostgreSQL não as ler
+            // como hora local do postgresql.conf. Coberto por tests/Feature/FusoHorarioTest.php.
+            'timezone' => 'UTC',
         ],
 
         'sqlsrv' => [

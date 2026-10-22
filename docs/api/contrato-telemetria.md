@@ -1,6 +1,6 @@
 # RenVia — Contrato da API de Telemetria (v1)
 
-> **Status:** aprovado pela equipe (Etapa 10). Nada aqui está implementado ainda: o contrato existe para permitir que firmware, backend e simulador sejam desenvolvidos em paralelo. As perguntas do §15 que ainda não foram decididas continuam em aberto.
+> **Status:** aprovado pela equipe (Etapa 10). O contrato existe para permitir que firmware, backend e simulador sejam desenvolvidos em paralelo. **Implementado na Etapa 12:** autenticação (§2), resolução da instalação ativa (§3), formato único de erro (§4.1) e os endpoints de apoio (§1.1). Telemetria (§5) e eventos (§6) **ainda não**. As perguntas do §15 que ainda não foram decididas continuam em aberto.
 > **Público:** quem escreve o firmware do ESP32, o simulador e o backend Laravel.
 > **Fonte de verdade da modelagem:** `RenVia/database/*.sql`. Este contrato foi derivado deles; se houver conflito, os scripts SQL vencem e este documento deve ser corrigido.
 
@@ -48,8 +48,37 @@ ESP32 / simulador ──HTTP+JSON──▶ Laravel (/api/v1) ──▶ PostgreSQ
 |---|---|---|
 | `POST` | `/api/v1/telemetria` | Enviar uma ou várias leituras periódicas (distância, RSSI, etc.). |
 | `POST` | `/api/v1/eventos` | Enviar um evento pontual (boot, erro de sensor, etc.). |
+| `GET` | `/api/v1/health` | Verificar se a API está no ar (§1.1). |
+| `GET` | `/api/v1/dispositivo` | Diagnóstico: o token funciona e o dispositivo está vinculado a uma lixeira? (§1.1). |
 
 Os endpoints de consulta (`GET /lixeiras`, `/alertas`…) **não** fazem parte deste contrato.
+
+### 1.1 Endpoints de apoio
+
+Acrescentados na Etapa 12. São mudança compatível (§11: novo endpoint). Nenhum dos dois grava leitura nem evento.
+
+**`GET /api/v1/health`**
+
+- **Autenticação:** nenhuma. Não consulta o banco; só confirma que a API responde.
+- **Resposta 200:**
+
+  ```json
+  {"status": "ok"}
+  ```
+
+**`GET /api/v1/dispositivo`**
+
+- **Autenticação:** a mesma do dispositivo (§2), com as mesmas respostas de erro: 401 `nao_autenticado`, 403 `dispositivo_inativo`, 409 `sem_instalacao_ativa` (§3).
+- **Para quê:** quem monta o hardware ou configura o simulador confirma, numa só chamada, que o token funciona **e** a qual lixeira o dispositivo está vinculado.
+- **Efeito colateral:** como toda requisição autenticada de dispositivo ativo, atualiza `dispositivos.ultimo_contato_em` (§5.7), inclusive quando a resposta é 409.
+- **Resposta 200:**
+
+  ```json
+  {
+    "dispositivo": {"id": 17, "codigo": "ESP32-001", "tipo": "real"},
+    "instalacao": {"id": 4, "lixeira": {"codigo": "REN-001"}}
+  }
+  ```
 
 ---
 
@@ -99,6 +128,11 @@ Authorization: Bearer 17.q3F8vK2mXb9LtR7yZc1WnH4dJp0AsEu6GoIeYkVxM5w
 5. Autenticado: seguir para a resolução da instalação (§3).
 
 **Os três casos de 401 devolvem exatamente a mesma resposta**, para não revelar se um `id` existe.
+
+**Limitação conhecida (tempo de resposta):** o **corpo** da resposta é idêntico, mas o **tempo** não. Com `id` inexistente o backend responde sem rodar bcrypt (rápido); com segredo errado, responde depois do bcrypt (dezenas de ms). Medindo o tempo, dá para descobrir se um `id` existe.
+
+- **Decisão (Etapa 12):** não mitigar agora. O `id` não é segredo: é sequencial e faz parte do próprio token, e saber que ele existe não ajuda a adivinhar os 256 bits do segredo. A mitigação usual (rodar bcrypt contra um hash fictício quando o `id` não existe) faria **toda** requisição anônima custar um bcrypt, criando superfície de DoS enquanto não existe o rate limit por IP (§4.3).
+- **Revisitar** quando o rate limit de falhas de autenticação for implementado.
 
 ### 2.5 Geração e entrega do token
 
@@ -174,7 +208,7 @@ Dispositivo autenticado e ativo, mas sem instalação ativa (nunca instalado, ou
 | **401** | `nao_autenticado` | Cabeçalho ausente/malformado, dispositivo inexistente ou token errado (resposta idêntica nos três casos). | Parar de enviar; **manter** os dados; tentar de novo em intervalo longo (ex.: 1 h). Requer ação humana. |
 | **403** | `dispositivo_inativo` | Dispositivo existe, token certo, mas `ativo = false`. | Igual ao 401. |
 | **404** | `rota_nao_encontrada` | URL errada. | Bug de configuração. Não reenviar. |
-| **405** | `metodo_nao_permitido` | Método diferente de POST. | Bug do firmware. |
+| **405** | `metodo_nao_permitido` | Método não aceito pela rota (ex.: `GET` em `/telemetria`). | Bug do firmware. |
 | **409** | `sem_instalacao_ativa` | Dispositivo sem instalação ativa (§3). | **Manter** os dados; tentar de novo com *backoff* longo. |
 | **413** | `corpo_grande_demais` | Corpo acima de 16 KB. | Enviar menos itens por lote. |
 | **415** | `tipo_nao_suportado` | `Content-Type` diferente de `application/json`. | Bug do firmware. |

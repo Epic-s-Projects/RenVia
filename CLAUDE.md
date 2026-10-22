@@ -82,7 +82,7 @@ A equipe está aprendendo Laravel: prefira soluções simples e explicadas a abs
 
 - Bancos: `renvia` (dev) e `renvia_test` (testes), ambos criados.
 - Conexão: pgsql, 127.0.0.1:5432, usuário `postgres`.
-- O fuso é fixo em UTC em `config/app.php`. Esta versão do Laravel não lê `APP_TIMEZONE` do .env.
+- O fuso é fixo em UTC em `config/app.php`. Esta versão do Laravel não lê `APP_TIMEZONE` do .env. A conexão pgsql também é fixada em UTC (ver 6.6).
 - Isolamento dos testes: `phpunit.xml` define `DB_CONNECTION=pgsql` e `DB_DATABASE=renvia_test` com `force="true"`, impedindo que os testes toquem no banco de desenvolvimento. Credenciais continuam vindo do .env, nunca do phpunit.xml (que é versionado).
 - Drivers: `SESSION_DRIVER=file`, `CACHE_STORE=file`, `QUEUE_CONNECTION=sync`.
 - As migrations padrão do Laravel (users, cache, jobs) foram removidas. O banco `renvia` deve conter apenas as 9 tabelas do RenVia e a tabela de controle `migrations`.
@@ -144,6 +144,15 @@ As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `
 - `DB::statement()` com nowdoc (`<<<'SQL'`) para CHECKs, índices parciais e índices parciais com DESC. Índices com DESC não parciais usam `rawIndex()`.
 - `down()`: apenas `Schema::dropIfExists('<tabela>')`.
 
+### 6.6 Fuso horário da conexão (Etapa 13)
+
+- **Bug:** o Laravel envia datas ao banco como `Y-m-d H:i:s`, **sem fuso** (gravações do Eloquent e bindings de `WHERE`). A sessão do PostgreSQL lia esse valor UTC como hora local, e o instante gravado ficava deslocado (3 h no futuro em `America/Sao_Paulo`). Leituras não eram afetadas; escrita e comparações, sim.
+- **Origem:** o `postgresql.conf` local, no qual o `initdb` do instalador copiou o fuso do Windows. Cada integrante tem o fuso da própria máquina, então o bug muda de tamanho conforme o ambiente e some numa máquina em UTC. Por isso a correção é **versionada no projeto**, não configuração de servidor (`ALTER DATABASE` ou `postgresql.conf` precisariam ser repetidos em cada máquina).
+- **Correção:** `'timezone' => 'UTC'` **fixo, sem `env()`**, na conexão `pgsql` de `config/database.php`. O conector executa `set time zone 'UTC'` a cada nova conexão.
+- **Teste de regressão:** `tests/Feature/FusoHorarioTest.php` verifica a sessão em UTC, Eloquent contra `clock_timestamp()`, bindings `Carbon` e o round-trip de gravar e buscar por `>=`/`<=` (conferido contra um literal ISO com `Z`, porque escrita e `WHERE` deslocados igualmente se encontram entre si).
+- **O fuso da conexão NÃO deve ser alterado sem nova decisão.**
+- **Pendência fora de escopo:** `Y-m-d H:i:s` também descarta frações de segundo, embora as colunas as aceitem (`defaultTimePrecision(null)`, Etapa 7). Pode importar quando duas leituras caírem no mesmo segundo. Não resolvido.
+
 ## 7. Multi-tenancy
 
 - `organizacoes` é a raiz do isolamento.
@@ -173,7 +182,12 @@ Regras:
 - **Dispositivos** (ESP32/simulador → Laravel): token próprio. O banco guarda apenas `token_hash`, nunca o token em claro.
 - NÃO tratar o ESP32 como usuário para reaproveitar a autenticação.
 
-No Laravel 13, `php artisan install:api` cria `routes/api.php` E instala o Sanctum. Hoje o projeto tem apenas `web.php` e `console.php`. Não rodar sem etapa própria.
+`routes/api.php` existe desde a Etapa 12, **criado manualmente** e registrado no `bootstrap/app.php` (prefixo `api`; a versão `v1` fica no próprio arquivo).
+
+- O **Sanctum NÃO foi instalado**, por decisão da equipe. A autenticação do dispositivo não depende dele, e `php artisan install:api` traria a migration `personal_access_tokens` sem consumidor, além de perguntar se deve rodar `migrate`, com padrão "sim".
+- O Sanctum volta a ser decisão na etapa de autenticação de usuário.
+- O middleware `App\Http\Middleware\AutenticarDispositivo` (alias `dispositivo`) implementa o contrato §2: token `Bearer <id>.<segredo>`, busca por PK, `Hash::check`, 401/403/409, atualização de `ultimo_contato_em` e resolução da instalação ativa. Os controllers recebem `$request->attributes->get('dispositivo')` e `->get('instalacao')`, e não `$request->user()`.
+- Todo erro em `api/*` usa o formato único do contrato §4.1, por meio de `App\Http\Respostas\ErroApi`, registrado em `withExceptions` no `bootstrap/app.php`.
 
 **Pendência (etapa de autenticação):** o broker `passwords.users` em `config/auth.php` aponta para a tabela `password_reset_tokens`, que não existe (migration padrão removida na Etapa 5). Está inerte hoje. Decidir entre: (a) recuperação por e-mail, (b) redefinição administrativa pelo admin da organização, ou (c) remover a configuração. Não decidido.
 
@@ -313,7 +327,16 @@ Não existe mais o campo `limiar_fechamento`.
 
 Um alerta por episódio, não por leitura. Índice único parcial impede dois alertas abertos do mesmo tipo na mesma lixeira: `(lixeira_id, tipo) WHERE resolvido_em IS NULL`.
 
-## 13. Endpoints previstos (NÃO implementar ainda)
+## 13. Endpoints
+
+Implementados (Etapa 12; detalhe no contrato §1.1):
+
+```
+GET  /api/v1/health        público
+GET  /api/v1/dispositivo   autenticado (dispositivo): diagnóstico de token e vínculo
+```
+
+Previstos (NÃO implementar antes da etapa própria):
 
 ```
 POST /api/v1/telemetria
@@ -344,6 +367,7 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 - NÃO recriar as migrations padrão do Laravel sem uma nova decisão arquitetural
 - NÃO voltar a usar o PHP do Herd-lite neste ambiente
 - NÃO configurar os testes para SQLite; os testes do RenVia usam PostgreSQL/renvia_test
+- NÃO alterar o fuso da conexão pgsql sem nova decisão (§6.6)
 
 ## 15. Sequência de etapas
 
@@ -357,7 +381,10 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 8. Migrations das 8 tabelas restantes — concluída
 9. Models Eloquent e relacionamentos — concluída
 10. Contrato da API de telemetria — concluída
-11. Seeders mínimos de desenvolvimento — próxima
+11. Seeders mínimos de desenvolvimento — concluída
+12. Infraestrutura da API e autenticação de dispositivos — concluída
+13. Correção de fuso horário e atualização do CLAUDE.md — concluída
+14. Endpoint de telemetria — próxima
 
 As etapas seguintes serão definidas conforme o projeto avançar.
 Trabalhamos uma etapa por vez.

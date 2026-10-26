@@ -18,18 +18,9 @@ class OrganizacaoController extends Controller
 
     public function registrar(Request $request): JsonResponse
     {
-        $data = $request->validate([
-            'nome' => ['required', 'string', 'max:255'],
-            'cnpj' => ['required', 'string', 'max:18', 'unique:organizacoes,cnpj'],
-            'tipo' => ['required', 'string'],
-            'email' => ['required', 'email', 'max:255'],
-            'telefone' => ['nullable', 'string', 'max:20'],
-            'cidade' => ['required', 'string', 'max:255'],
-            'estado' => ['required', 'string', 'size:2'],
-            'ativo' => ['sometimes', 'boolean'],
-        ]);
+        $dados = $this->validar($request, []);
 
-        $organizacao = Organizacao::create($data);
+        $organizacao = Organizacao::create($dados);
 
         return response()->json($organizacao, 201);
     }
@@ -43,24 +34,9 @@ class OrganizacaoController extends Controller
         Request $request,
         Organizacao $organizacao,
     ): JsonResponse {
-        $data = $request->validate([
-            'nome' => ['sometimes', 'required', 'string', 'max:255'],
-            'cnpj' => [
-                'sometimes',
-                'required',
-                'string',
-                'max:18',
-                'unique:organizacoes,cnpj,' . $organizacao->getKey(),
-            ],
-            'tipo' => ['sometimes', 'required', 'string'],
-            'email' => ['sometimes', 'required', 'email', 'max:255'],
-            'telefone' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'cidade' => ['sometimes', 'required', 'string', 'max:255'],
-            'estado' => ['sometimes', 'required', 'string', 'size:2'],
-            'ativo' => ['sometimes', 'boolean'],
-        ]);
+        $dados = $this->validar($request, ['sometimes']);
 
-        $organizacao->update($data);
+        $organizacao->update($dados);
 
         return response()->json($organizacao->refresh());
     }
@@ -70,5 +46,18 @@ class OrganizacaoController extends Controller
         $organizacao->delete();
 
         return response()->noContent();
+    }
+
+    private function validar(Request $request, array $outrasValidacoes): array {
+        return $request->validate([
+            'nome' => [...$outrasValidacoes, 'required', 'string', 'max:255'],
+            'cnpj' => [...$outrasValidacoes, 'required', 'string', 'max:18', 'unique:organizacoes,cnpj'],
+            'tipo' => [...$outrasValidacoes, 'required', 'string'],
+            'email' => [...$outrasValidacoes, 'required', 'email', 'max:255'],
+            'telefone' => [...$outrasValidacoes, 'nullable', 'string', 'max:20'],
+            'cidade' => [...$outrasValidacoes, 'required', 'string', 'max:255'],
+            'estado' => [...$outrasValidacoes, 'required', 'string', 'size:2'],
+            'ativo' => ['sometimes', 'boolean']
+        ]);
     }
 }

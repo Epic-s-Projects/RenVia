@@ -151,7 +151,7 @@ As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `
 - **Correção:** `'timezone' => 'UTC'` **fixo, sem `env()`**, na conexão `pgsql` de `config/database.php`. O conector executa `set time zone 'UTC'` a cada nova conexão.
 - **Teste de regressão:** `tests/Feature/FusoHorarioTest.php` verifica a sessão em UTC, Eloquent contra `clock_timestamp()`, bindings `Carbon` e o round-trip de gravar e buscar por `>=`/`<=` (conferido contra um literal ISO com `Z`, porque escrita e `WHERE` deslocados igualmente se encontram entre si).
 - **O fuso da conexão NÃO deve ser alterado sem nova decisão.**
-- **Pendência fora de escopo:** `Y-m-d H:i:s` também descarta frações de segundo, embora as colunas as aceitem (`defaultTimePrecision(null)`, Etapa 7). Pode importar quando duas leituras caírem no mesmo segundo. Não resolvido.
+- **Pendência fora de escopo:** `Y-m-d H:i:s` também descarta frações de segundo, embora as colunas as aceitem (`defaultTimePrecision(null)`, Etapa 7). Pode importar quando duas leituras caírem no mesmo segundo. **Resolvido só para `leituras` (Etapa 14):** o `TelemetriaService` grava `medido_em` e `recebido_em` como texto ISO com `Z` e microssegundos (`Y-m-d\TH:i:s.u\Z`), nunca como binding Carbon, e o PostgreSQL interpreta o offset da própria string. As demais tabelas continuam truncando no segundo.
 
 ## 7. Multi-tenancy
 
@@ -188,6 +188,9 @@ Regras:
 - O Sanctum volta a ser decisão na etapa de autenticação de usuário.
 - O middleware `App\Http\Middleware\AutenticarDispositivo` (alias `dispositivo`) implementa o contrato §2: token `Bearer <id>.<segredo>`, busca por PK, `Hash::check`, 401/403/409, atualização de `ultimo_contato_em` e resolução da instalação ativa. Os controllers recebem `$request->attributes->get('dispositivo')` e `->get('instalacao')`, e não `$request->user()`.
 - Todo erro em `api/*` usa o formato único do contrato §4.1, por meio de `App\Http\Respostas\ErroApi`, registrado em `withExceptions` no `bootstrap/app.php`.
+- **Ordem dos middlewares das rotas de dispositivo (Etapa 14):** `dispositivo` → `throttle:dispositivo` → `corpo.json` (só nos POST). O rate limiter `dispositivo` (10/min por `dispositivo_id`, um balde para todas as rotas do grupo) fica no `AppServiceProvider`. O `AutenticarDispositivo` está registrado na lista de prioridade **antes** do `ThrottleRequests` (`prependToPriorityList` no `bootstrap/app.php`): sem isso, o Laravel reordena o throttle para antes do `SubstituteBindings` do grupo `api`, ou seja, antes da autenticação. Não remover.
+- `App\Http\Middleware\ExigirCorpoJson` (alias `corpo.json`) devolve 415 (media type diferente de `application/json`), 413 (corpo acima de 16384 bytes) e 400 (corpo vazio ou JSON inválido). É necessário porque o Laravel transforma JSON malformado em um array vazio, sem lançar exceção.
+- **Pendência:** rate limit de 20/min por IP em falhas de autenticação (contrato §4.3) não implementado (problema de NAT compartilhado); decidir junto com a mitigação de tempo do bcrypt (contrato §2.4).
 
 **Pendência (etapa de autenticação):** o broker `passwords.users` em `config/auth.php` aponta para a tabela `password_reset_tokens`, que não existe (migration padrão removida na Etapa 5). Está inerte hoje. Decidir entre: (a) recuperação por e-mail, (b) redefinição administrativa pelo admin da organização, ou (c) remover a configuração. Não decidido.
 
@@ -218,7 +221,8 @@ NÃO armazenar como booleano. Derivar de `ultimo_contato_em` + intervalo esperad
 - Só é atualizado quando a leitura aceita é mais recente que a mais recente já conhecida daquele dispositivo, comparando contra TODAS as instalações daquele `dispositivo_id` (não só a ativa). Senão o store-and-forward sobrescreveria com valor antigo.
 - Leitura `duplicada` ou `rejeitada` nunca atualiza.
 - `ultimo_contato_em` usa o relógio do servidor e atualiza em toda requisição autenticada de dispositivo ativo.
-- Concorrência (duas requisições simultâneas): tratar na etapa de implementação da telemetria.
+- Concorrência (Etapa 14): a gravação trava a linha do dispositivo com `SELECT … FOR UPDATE` numa transação curta (lock → maior `medido_em` conhecido → INSERT → `rssi`/`firmware` → commit). Toda a validação acontece ANTES de abrir a transação, para o lock durar o mínimo. Não há teste automatizado de concorrência real (o PHPUnit usa uma só conexão).
+- `rssi` e `firmware` são gravados via `toBase()`, sem alterar `updated_at`, como `ultimo_contato_em`.
 - Detalhe: `docs/api/contrato-telemetria.md` §5.7.
 
 ## 11. Telemetria e leituras
@@ -248,6 +252,12 @@ ON CONFLICT (instalacao_id, boot_count, sequencia) DO NOTHING
 ```
 
 NÃO usar upsert que atualize `recebido_em`. O primeiro recebimento deve ser preservado.
+
+**Implementação (Etapa 14), em `app/Services/TelemetriaService.php`:**
+- Um único `insertOrIgnoreReturning()` por lote. O `RETURNING` devolve apenas as linhas realmente inseridas: o que voltou é `aceita`, o item válido que não voltou é `duplicada`. Esse comportamento tem teste próprio (`TelemetriaServiceTest`).
+- Mesma chave duas vezes no lote: a primeira ocorrência válida, na ordem de envio, vence; as demais são `duplicada`.
+- A validação em PHP cobre todas as constraints de `leituras`, inclusive os limites dos tipos `INTEGER`/`SMALLINT`. Os CHECKs do banco são a última linha de defesa.
+- **Fallback:** se o banco recusar o lote por causa dos dados (SQLSTATE classe 22 ou 23), o Service registra log `error` com as linhas e tenta item a item (cada um num savepoint). O item recusado volta `rejeitada` com `erro.codigo = "erro_persistencia"` (problema do backend, não do dado). Outros erros (conexão, deadlock) continuam virando 500.
 
 ### 11.3 medido_em vs recebido_em
 
@@ -280,10 +290,11 @@ O dispositivo envia só dados brutos. O backend calcula `ocupacao_pct` e `peso_k
 - Resultado negativo (deriva do zero) → clamp para 0 (`chk_leituras_peso`).
 - `peso_raw` é gravado em todos os casos.
 - `chk_instalacoes_escala` proíbe apenas `peso_escala = 0`, mas valor negativo produziria peso negativo (clampado para 0). A aplicação deve validar que `peso_escala` é POSITIVA ao gravar a calibração.
+- **Arredondamento (decidido na Etapa 14):** 3 casas, meio-ponto se afastando do zero (`round()` do PHP), feito na aplicação ANTES dos limites: calcular → arredondar → (> 999,999 → NULL; < 0 → 0). Assim os limites valem para o número gravado.
 
-**Pendências para a etapa de implementação da telemetria (não decidir antes):**
-- arredondamento de `peso_kg` para as 3 casas de `NUMERIC(6,3)`;
-- limites de plausibilidade temporal (§11.6): inclusivos ou exclusivos;
+**Onde ficam as fórmulas:** `Lixeira::ocupacaoPara(int)` e `Instalacao::pesoKgPara(?int)`, funções puras testadas sem banco em `tests/Unit/CalculoLeituraTest.php`. `temperatura_c` é arredondada para 1 casa no Service.
+
+**Pendência para a etapa de coletas (não decidir antes):**
 - onde a janela de deduplicação de coleta (§11.5) é configurada (`.env`, `config/` ou tabela).
 
 ### 11.5 Deduplicação de coletas por RFID
@@ -309,6 +320,13 @@ O backend valida o `medido_em` / `ocorrido_em` final (absoluto, ou calculado a p
 
 Fora da faixa → item `rejeitada` / evento 422 com `erro.codigo = "tempo_invalido"`. Valores sujeitos à aprovação da equipe (contrato §15.2). Detalhe: contrato §7.2.
 
+**Decidido na Etapa 14:**
+- Limites **inclusivos** nas duas pontas, com 30 dias = 30 × 24 h. A comparação considera frações de segundo.
+- `recebido_em` vem do relógio do PHP (`CarbonImmutable::now('UTC')`), capturado uma vez por requisição e usado na coluna, no modo B, na plausibilidade e na resposta. `ultimo_contato_em` continua usando o `now()` do PostgreSQL.
+- `medido_em` (modo A) só com sufixo `Z`, frações opcionais de 1 a 6 dígitos. Outros offsets (inclusive `+00:00`) → `validacao_falhou`.
+- Erros estruturais de tempo (nenhum/ambos, `uptime_ms` sem `uptime_envio_ms`, `uptime_ms > uptime_envio_ms`) → `validacao_falhou`; só a plausibilidade usa `tempo_invalido`.
+- `lixeiras.ativo = false` não impede a gravação (contrato §15.10, recomendação A).
+
 Isto define o que a API aceita. Não define a estratégia de sincronização de relógio do ESP32, que continua em aberto (§11.3).
 
 ## 12. Alertas e histerese
@@ -329,17 +347,19 @@ Um alerta por episódio, não por leitura. Índice único parcial impede dois al
 
 ## 13. Endpoints
 
-Implementados (Etapa 12; detalhe no contrato §1.1):
+Implementados (Etapas 12 e 14; detalhe no contrato §1.1 e §5):
 
 ```
 GET  /api/v1/health        público
 GET  /api/v1/dispositivo   autenticado (dispositivo): diagnóstico de token e vínculo
+POST /api/v1/telemetria    autenticado (dispositivo): lote de 1 a 50 leituras
 ```
+
+`POST /api/v1/telemetria`: `TelemetriaController` (só delega e formata) → `TelemetriaRequest` (envelope, 422) → `TelemetriaService` (itens, tempo, derivados, idempotência, rssi/firmware). **Não calcula alertas**: o `AlertaService` é etapa própria.
 
 Previstos (NÃO implementar antes da etapa própria):
 
 ```
-POST /api/v1/telemetria
 POST /api/v1/eventos
 GET  /api/v1/lixeiras
 GET  /api/v1/lixeiras/{id}
@@ -384,7 +404,9 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 11. Seeders mínimos de desenvolvimento — concluída
 12. Infraestrutura da API e autenticação de dispositivos — concluída
 13. Correção de fuso horário e atualização do CLAUDE.md — concluída
-14. Endpoint de telemetria — próxima
+14. Endpoint de telemetria — concluída
 
 As etapas seguintes serão definidas conforme o projeto avançar.
+
+**Pendente antes da apresentação:** script manual em `backend/scripts/` que dispare duas requisições de telemetria em paralelo (mesmo lote) contra `renvia_test`, para verificar empiricamente o lock do §10.3 (cada chave `aceita` uma única vez, a outra requisição recebe `duplicada`).
 Trabalhamos uma etapa por vez.

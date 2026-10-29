@@ -1,11 +1,13 @@
 <?php
 
 use App\Http\Middleware\AutenticarDispositivo;
+use App\Http\Middleware\ExigirCorpoJson;
 use App\Http\Respostas\ErroApi;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -17,7 +19,17 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'dispositivo' => AutenticarDispositivo::class,
+            'corpo.json' => ExigirCorpoJson::class,
         ]);
+
+        // O rate limit é por dispositivo_id (contrato §4.3), então o throttle precisa rodar
+        // DEPOIS da autenticação. A ordem escrita na rota não basta: o Laravel reordena os
+        // middlewares da sua lista de prioridade, e o ThrottleRequests seria movido para antes
+        // do SubstituteBindings do grupo "api", ou seja, antes de "dispositivo".
+        $middleware->prependToPriorityList(
+            before: ThrottleRequests::class,
+            prepend: AutenticarDispositivo::class,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

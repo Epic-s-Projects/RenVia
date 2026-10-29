@@ -1,6 +1,6 @@
 # RenVia — Contrato da API de Telemetria (v1)
 
-> **Status:** aprovado pela equipe (Etapa 10). O contrato existe para permitir que firmware, backend e simulador sejam desenvolvidos em paralelo. **Implementado na Etapa 12:** autenticação (§2), resolução da instalação ativa (§3), formato único de erro (§4.1) e os endpoints de apoio (§1.1). Telemetria (§5) e eventos (§6) **ainda não**. As perguntas do §15 que ainda não foram decididas continuam em aberto.
+> **Status:** aprovado pela equipe (Etapa 10). O contrato existe para permitir que firmware, backend e simulador sejam desenvolvidos em paralelo. **Implementado na Etapa 12:** autenticação (§2), resolução da instalação ativa (§3), formato único de erro (§4.1) e os endpoints de apoio (§1.1). **Implementado na Etapa 14:** telemetria (§5), com rate limit por dispositivo (§4.3) e os códigos 400/413/415 (§4.4); os esclarecimentos decididos nessa etapa estão marcados com "(Etapa 14)". Eventos (§6) **ainda não**. As perguntas do §15 que ainda não foram decididas continuam em aberto.
 > **Público:** quem escreve o firmware do ESP32, o simulador e o backend Laravel.
 > **Fonte de verdade da modelagem:** `RenVia/database/*.sql`. Este contrato foi derivado deles; se houver conflito, os scripts SQL vencem e este documento deve ser corrigido.
 
@@ -217,6 +217,16 @@ Dispositivo autenticado e ativo, mas sem instalação ativa (nunca instalado, ou
 | **500** | `erro_interno` | Falha inesperada no backend. | Tentar de novo com *backoff*. |
 | **503** | `indisponivel` | Backend/banco temporariamente fora. | Tentar de novo com *backoff*. |
 
+**Códigos de erro por item** (dentro de um **200** da telemetria, em `resultados[].erro.codigo`, ver §5.5). Em todos eles o item tem `status: "rejeitada"`, que é final: remover da fila e registrar em log.
+
+| `erro.codigo` | Quando | De quem é o problema |
+|---|---|---|
+| `validacao_falhou` | Campo ausente, de tipo errado ou fora da faixa (§5.3); `medido_em` fora do formato; nenhum ou os dois entre `medido_em` e `uptime_ms`; `uptime_ms` sem `uptime_envio_ms`; `uptime_ms > uptime_envio_ms` (§5.10). | Do dado enviado (bug do firmware). |
+| `tempo_invalido` | O instante final da medição está fora da faixa de plausibilidade do tipo do dispositivo (§7.2). | Do relógio do dispositivo. |
+| `erro_persistencia` | (Etapa 14) O dado passou em todas as validações, mas o banco recusou a gravação. `detalhes` vem vazio. | **Do backend**, não do dado. O backend registra o item completo em log de nível `error`, para recuperação manual. |
+
+> **Por que `erro_persistencia` não é 500 (Etapa 14).** Se o banco recusar um valor que a validação deixou passar, é um bug determinístico do backend: responder 500 faria o dispositivo reenviar o mesmo lote para sempre e a fila nunca drenaria. Por isso, quando o banco recusa o lote por causa dos dados (SQLSTATE classe 22 ou 23), o backend tenta item a item: os válidos são gravados e só o problemático volta como `erro_persistencia`. Falhas que não vêm dos dados (conexão, deadlock) continuam sendo 500.
+
 **Regra de ouro para o firmware:**
 
 - **2xx** → a requisição foi entendida e processada; **não reenviar**.
@@ -234,16 +244,24 @@ Dispositivo autenticado e ativo, mas sem instalação ativa (nunca instalado, ou
 | Payload de evento | até **2 KB** (campo `payload`) | Evita lixo no JSONB. |
 | Timeout sugerido no cliente | **10 s** | Passou disso, tratar como falha de rede e reenviar (seguro por causa da idempotência, §8). |
 
+**Como foi implementado (Etapa 14):**
+
+- **Rate limit por dispositivo:** um único balde de 10/min por `dispositivo_id`, **compartilhado por todas as rotas de dispositivo** (`GET /dispositivo`, `POST /telemetria` e, no futuro, `POST /eventos`). Roda depois da autenticação: requisições com token inválido não consomem o balde do dispositivo. Toda requisição autenticada conta, inclusive as que terminam em 400/413/415/422.
+- **Rate limit para falhas de autenticação (por IP): ainda não implementado.** Vários ESP32 atrás do mesmo NAT compartilham o IP, e antes de autenticar não dá para saber quem vai falhar: um aparelho com token antigo poderia bloquear os saudáveis da mesma rede. Fica para uma etapa própria, junto com a mitigação de tempo do §2.4.
+- **Tamanho do corpo:** "acima de 16 KB" = mais de **16384 bytes** do corpo recebido. Exatamente 16384 bytes é aceito.
+
 ### 4.4 Payload malformado
 
 | Situação | Resposta |
 |---|---|
-| Corpo vazio ou JSON quebrado | 400 `json_invalido` |
+| Corpo vazio (ou só espaços) ou JSON quebrado | 400 `json_invalido` |
 | Corpo > 16 KB | 413 `corpo_grande_demais` |
-| `Content-Type` errado | 415 `tipo_nao_suportado` |
+| `Content-Type` errado | 415 `tipo_nao_suportado`. O media type precisa ser exatamente `application/json`; parâmetros como `; charset=utf-8` são aceitos, variantes como `application/vnd.x+json` não (Etapa 14). |
 | JSON válido mas envelope inválido (ex.: `leituras` ausente, vazio, com mais de 50 itens, ou não é array) | 422 `validacao_falhou` |
 | **Item** de telemetria inválido dentro de um lote válido | **200**, com aquele item marcado `rejeitada` (§5.5). Os demais itens seguem normalmente. |
 | Evento com campo inválido | 422 `validacao_falhou` |
+
+**Ordem das checagens (Etapa 14):** autenticação (401/403/409) → rate limit (429) → `Content-Type` (415) → tamanho (413) → JSON (400) → envelope (422). Um corpo ruim com token inválido responde 401.
 
 Exemplo de 422:
 
@@ -305,6 +323,13 @@ O corpo **sempre** carrega um array `leituras`, mesmo com uma só leitura. Justi
 | `leituras_rejeitadas` | inteiro | — | Não | 0 a 32767 | Quantas amostras de distância o firmware descartou no ciclo. **Omitido = 0** (default do banco). |
 | `peso_raw` | inteiro | contagens | Não | −2³¹ a 2³¹−1 | Valor **bruto** do HX711. Omitir se não há módulo de peso (ou se falhou). |
 | `temperatura_c` | número | °C | Não | −55,0 a 125,0 | Temperatura do DS18B20, 1 casa decimal (mais casas são arredondadas). Omitir se não há sensor, ou se falhou. **Nunca** enviar os valores de erro do DS18B20 (−127 e 85,0). |
+
+**Esclarecimentos (Etapa 14):**
+
+- **Limites superiores de `boot_count` e `sequencia`:** ambos vão até **2147483647**, o maior valor da coluna `INTEGER`. A tabela acima só dizia ≥ 1 e ≥ 0; o limite superior aperta a validação, mas um valor maior nunca poderia ser gravado. Como ainda não existe firmware em campo, não há incompatibilidade real. Pelo mesmo motivo, `peso_raw` vai de −2147483648 a 2147483647, e `distancia_desvio_mm` e `leituras_rejeitadas` até 32767 (`SMALLINT`).
+- **Números:** precisam ser número JSON. `"412"` (texto), `true` e `41.5` num campo inteiro são rejeitados.
+- **Opcional é omitir, não enviar `null`:** um campo opcional presente com `null` (ex.: `"peso_raw": null`) é rejeitado como valor inválido. No envelope, `"firmware": null` ou `""` dá 422.
+- **`medido_em`:** aceita frações de segundo de 1 a 6 dígitos (`2026-10-10T14:30:00.123Z`), que são preservadas no banco. Qualquer sufixo diferente de `Z` é rejeitado com `validacao_falhou`, inclusive `+00:00` e `-03:00`, assim como data sem fuso ou data inexistente (`2026-02-30`). Afrouxar essa regra depois é compatível com `/v1` (§11); apertá-la não seria.
 
 **Como a obrigatoriedade foi derivada (`06_leituras.sql`):**
 
@@ -383,6 +408,8 @@ Repare: **não há** `ocupacao_pct`, `peso_kg`, `lixeira_id`, `organizacao_id` n
 - Mínimo 1, **máximo 50** itens por requisição. O firmware deve enviar a fila em fatias de até 50.
 - O backend processa os itens em ordem crescente de `medido_em` (relevante para o cálculo de alertas com histerese). A resposta devolve os resultados **na ordem original do envio** (`indice`).
 - Cada item é processado de forma **independente**: um item rejeitado não impede os outros.
+- **Mesma chave duas vezes no mesmo lote** (Etapa 14): a primeira ocorrência **válida**, na ordem de envio, é a que segue para o banco; as demais voltam como `duplicada`. Uma ocorrência rejeitada não conta.
+- O instante de recebimento é um só por requisição: todos os itens do lote gravam o mesmo `recebido_em`, que também é o devolvido na resposta.
 - **Leituras fora de ordem / retroativas:** um lote pode conter leituras **mais antigas que a última já gravada** (store-and-forward após uma queda longa de rede). Elas são **armazenadas normalmente** no histórico (desde que passem na plausibilidade, §7.2). Sua influência sobre o **estado atual dos alertas** (NORMAL/ATENÇÃO/CRÍTICO) **não é definida neste contrato**; será decidida na etapa do `AlertaService`.
 
 ### 5.5 Resposta de sucesso — HTTP 200
@@ -422,7 +449,7 @@ Campos da resposta:
 | Campo | Descrição |
 |---|---|
 | `resumo` | Contagens. `recebidas = aceitas + duplicadas + rejeitadas`. |
-| `resultados[]` | Um por item enviado, na mesma ordem. `indice` começa em 0. |
+| `resultados[]` | Um por item enviado, na mesma ordem. `indice` começa em 0. `boot_count` e `sequencia` repetem o que foi enviado; num item rejeitado em que o valor falta ou não é inteiro, vêm como `null` (Etapa 14). `erro` só aparece em item `rejeitada`; códigos possíveis no §4.2. |
 | `configuracao.intervalo_envio_s` | Intervalo de envio configurado para a lixeira (§5.8). |
 | `recebido_em` | Hora do servidor (UTC) em que a requisição foi recebida. Informação para diagnóstico; o contrato **não** define o que o firmware faz com ela (§7.5). |
 
@@ -458,6 +485,8 @@ Não são redundantes. O dispositivo envia **um** `rssi` por leitura; o backend 
 **`dispositivos.ultimo_contato_em`** representa a **última comunicação recebida pelo servidor** (relógio do servidor, `now()`). Atualiza em **toda requisição autenticada de dispositivo ativo**, sem comparação de tempo com o conteúdo enviado. Por isso é independente do `rssi`: um lote só com leituras antigas atualiza o contato, mas não o `rssi`.
 
 > **Nota para a implementação (concorrência):** duas requisições simultâneas do mesmo dispositivo podem **ambas concluir** que trazem a leitura mais recente e a última a gravar sobrescrever a mais nova. Evitar isso é responsabilidade da etapa de implementação da telemetria (por exemplo, atualização condicional atômica). Este contrato apenas fixa a regra de negócio.
+>
+> **Resolvido na Etapa 14:** `dispositivos` não guarda o instante do `rssi`, então não há UPDATE condicional atômico possível sem mudar o schema. A gravação trava a linha do dispositivo (`SELECT … FOR UPDATE`) numa transação curta: lock → maior `medido_em` conhecido → INSERT → `rssi`/`firmware` → commit. Requisições do mesmo dispositivo ficam serializadas; uma requisição concorrente com as mesmas leituras espera o commit e as recebe como `duplicada`. Toda a validação acontece **antes** de abrir a transação, para o lock durar o mínimo. Empate de `medido_em` entre as aceitas do lote: vale a última processada. `rssi` e `firmware` não alteram `updated_at` (são estado de comunicação, como `ultimo_contato_em`).
 
 `ultimo_contato_em` é usado para derivar online/offline (CLAUDE.md §10.2): **não existe booleano de online/offline** no banco nem na resposta.
 
@@ -505,6 +534,8 @@ Um item é `rejeitada` (com `codigo` `validacao_falhou` ou `tempo_invalido`) qua
 - `uptime_ms` sem `uptime_envio_ms` no envelope;
 - `uptime_ms > uptime_envio_ms` (a medição não pode ser depois do envio);
 - a data resultante falha na checagem de plausibilidade (§7.2).
+
+Os quatro primeiros casos usam `validacao_falhou`; só o último usa `tempo_invalido` (Etapa 14). Um item que não é objeto JSON (ex.: `"leituras": [42]`) também é `rejeitada` com `validacao_falhou`; o envelope continua válido.
 
 ---
 
@@ -720,6 +751,8 @@ O item/evento é `rejeitada` / 422 com `erro.codigo = "tempo_invalido"` se o tem
 
 (Valores sujeitos à aprovação da equipe, pergunta 15.2.)
 
+**Limites inclusivos (Etapa 14):** o próprio limite é aceito, como diz o cabeçalho da tabela ("mais antigo **aceito**", "a partir de", "máx."). Faixas: `real` = [`recebido_em` − 30 × 24 h, `recebido_em` + 5 min]; `simulado` = [2025-01-01T00:00:00Z, `recebido_em` + 5 min]. A comparação considera frações de segundo. No modo B, `medido_em` é calculado com precisão de milissegundo.
+
 ### 7.3 Comparação das alternativas
 
 | Alternativa | Como funciona | Prós | Contras |
@@ -826,6 +859,7 @@ peso_kg = (peso_raw − peso_offset) / peso_escala
 - Resultado negativo (deriva do zero) → clamp para 0 (`chk_leituras_peso`); `peso_raw` preservado.
 - `peso_escala ≠ 0` é garantido por `chk_instalacoes_escala`. Esse CHECK proíbe apenas `peso_escala = 0`, mas valor negativo produziria peso negativo (clampado para 0). A aplicação deve validar que `peso_escala` é **positiva** ao gravar a calibração.
 - Resultado acima de 999,999 (limite de `NUMERIC(6,3)`) → `peso_kg = NULL`.
+- **Arredondamento (Etapa 14):** para 3 casas, meio-ponto se afastando do zero (0,0005 → 0,001), **antes** de aplicar os limites, na mesma ordem da ocupação: calcular → arredondar → limites. Assim os limites valem para o número que será gravado (999,9994 → 999,999; 999,9995 → 1000,000 → `NULL`). O arredondamento é feito pelo backend, não pelo PostgreSQL.
 
 ---
 

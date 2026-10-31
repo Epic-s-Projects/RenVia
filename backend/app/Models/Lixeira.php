@@ -71,6 +71,29 @@ class Lixeira extends Model
         return (int) max(0, min(100, $ocupacao));
     }
 
+    /**
+     * Limiares dos dois alertas de nível (CLAUDE.md §12), sempre da configuração desta lixeira.
+     * Cada tipo abre com ocupação >= "abre" e fecha com ocupação < "fecha"; a diferença entre os
+     * dois é a histerese. Na lixeira padrão (70/90/5): atenção abre em 70 e fecha abaixo de 65;
+     * crítico abre em 90 e fecha abaixo de 85.
+     *
+     * O chk_lixeiras_histerese_critico garante "fecha" do crítico > "abre" da atenção, então
+     * crítico aberto implica atenção aberta (os comparadores ficam aninhados).
+     *
+     * @return array<string, array{severidade: string, abre: int, fecha: int}>
+     */
+    public function limiaresDeNivel(): array
+    {
+        $atencao = (int) $this->limiar_atencao;
+        $critico = (int) $this->limiar_critico;
+        $histerese = (int) $this->histerese_pct;
+
+        return [
+            'nivel_atencao' => ['severidade' => 'atencao', 'abre' => $atencao, 'fecha' => $atencao - $histerese],
+            'nivel_critico' => ['severidade' => 'critico', 'abre' => $critico, 'fecha' => $critico - $histerese],
+        ];
+    }
+
     public function organizacao(): BelongsTo
     {
         return $this->belongsTo(Organizacao::class, 'organizacao_id');

@@ -123,6 +123,25 @@ O comando só roda em ambiente local, recusa qualquer dispositivo que não seja 
 leituras antes de apagar (`alertas.leitura_abertura_id`; use `--incluir-alertas` para apagar também os alertas
 abertos por essas leituras) e não usa `CASCADE`. Pare o simulador antes de limpar.
 
+### Regenerar o histórico com alertas
+
+Desde a Etapa 17 os alertas de nível nascem na ingestão (`CLAUDE.md` §12.1), e uma leitura só avalia alertas se o
+`medido_em` dela for posterior ao maior `medido_em` já gravado da lixeira (contrato §5.4, regra "c").
+
+A regeneração incremental (`--dias 1 → 2 → 7 → 30`) pode produzir um histórico de alertas incompleto ou
+cronologicamente inconsistente, porque as campanhas posteriores inserem leituras anteriores à fronteira temporal
+já processada, e essas leituras não são avaliadas para novas transições.
+
+Procedimento correto:
+
+1. `php artisan renvia:limpar-simulados --confirmar`, com `--incluir-alertas` a partir da segunda vez. Depois que
+   existem alertas, a FK `RESTRICT` de `alertas.leitura_abertura_id` impede apagar as leituras que os abriram, e o
+   comando recusa sem apagar nada.
+2. `python -m renvia_sim resetar-estado --todos --confirmar`. Sem isso, o simulador acha que o período já está
+   coberto e não envia nada.
+3. `python -m renvia_sim historico --todos --dias 30`, numa passada cronológica única. Cada dispositivo envia do
+   dia mais antigo para o mais recente, então toda leitura chega depois da fronteira e é avaliada.
+
 ## Notas e desvios registrados
 
 - **Coordenadas (decisão D4).** As lixeiras simuladas ficam numa grade de 0,0005° ao redor de `0,0`, o ponto

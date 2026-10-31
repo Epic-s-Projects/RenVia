@@ -8,6 +8,7 @@ use App\Models\Instalacao;
 use App\Models\Leitura;
 use App\Models\Lixeira;
 use App\Models\Organizacao;
+use App\Services\TelemetriaService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\LixeiraSeeder;
 use Database\Seeders\OrganizacaoSeeder;
@@ -308,6 +309,49 @@ class LimparSimuladosTest extends TestCase
         $this->assertNotNull(Alerta::find($doReal->id));
         $this->assertNotNull(Alerta::find($semLeitura->id));
         $this->assertSame(3, Leitura::count());
+    }
+
+    /**
+     * Etapa 17: alertas gerados de verdade pela ingestão (TelemetriaService → AlertaService), não
+     * inseridos à mão. Na lixeira simulada: um episódio já resolvido e outro aberto (4 alertas);
+     * na REN-001: 2 alertas abertos, que precisam ficar intactos junto com tudo o mais do real.
+     */
+    public function test_limpeza_remove_os_alertas_gerados_nos_simulados_e_preserva_a_ren_001(): void
+    {
+        $telemetria = app(TelemetriaService::class);
+        // Lixeiras de 260/20 mm: 32 mm = 95 %, 260 mm = 0 %. Leituras depois das do setUp.
+        $serie = fn (array $distancias, int $boot, int $minutoInicial) => array_map(fn (int $i) => [
+            'boot_count' => $boot,
+            'sequencia' => $i,
+            'medido_em' => now()->subMinutes($minutoInicial - $i)->utc()->format('Y-m-d\TH:i:s\Z'),
+            'distancia_mm' => $distancias[$i],
+            'rssi' => -67,
+        ], array_keys($distancias));
+
+        $telemetria->processar($this->sim2->fresh(), $this->inst2->fresh(), ['leituras' => $serie([32, 32, 32, 260, 260, 260], 900, 14)]);
+        $telemetria->processar($this->sim2->fresh(), $this->inst2->fresh(), ['leituras' => $serie([32, 32, 32], 901, 7)]);
+        $telemetria->processar($this->real->fresh(), $this->instReal->fresh(), ['leituras' => $serie([32, 32, 32], 902, 7)]);
+
+        $lixeira2 = $this->inst2->lixeira_id;
+        $lixeiraReal = $this->instReal->lixeira_id;
+        $this->assertSame(4, Alerta::where('lixeira_id', $lixeira2)->count());
+        $this->assertSame(2, Alerta::where('lixeira_id', $lixeira2)->whereNotNull('resolvido_em')->count());
+        $this->assertSame(2, Alerta::where('lixeira_id', $lixeiraReal)->aberto()->count());
+
+        $antes = $this->fotografiaDoReal();
+        $alertasDoReal = Alerta::where('lixeira_id', $lixeiraReal)->orderBy('id')->get()->toArray();
+
+        // Sem --incluir-alertas, a FK RESTRICT impede: nada é apagado.
+        $this->assertSame(1, $this->limpar(['--confirmar' => true]));
+        $this->assertSame(6, Alerta::count());
+
+        $this->assertSame(0, $this->limpar(['--confirmar' => true, '--incluir-alertas' => true]));
+
+        $this->assertStringContainsString('Alertas excluídos: 4', Artisan::output());
+        $this->assertSame(0, Alerta::where('lixeira_id', $lixeira2)->count());
+        $this->assertSame($alertasDoReal, Alerta::where('lixeira_id', $lixeiraReal)->orderBy('id')->get()->toArray());
+        $this->assertSame($antes, $this->fotografiaDoReal());
+        $this->assertSame(6, Leitura::where('instalacao_id', $this->instReal->id)->count());
     }
 
     public function test_tabela_desconhecida_que_referencia_leituras_aborta_sem_apagar(): void

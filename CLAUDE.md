@@ -221,7 +221,7 @@ NÃO armazenar como booleano. Derivar de `ultimo_contato_em` + intervalo esperad
 - Só é atualizado quando a leitura aceita é mais recente que a mais recente já conhecida daquele dispositivo, comparando contra TODAS as instalações daquele `dispositivo_id` (não só a ativa). Senão o store-and-forward sobrescreveria com valor antigo.
 - Leitura `duplicada` ou `rejeitada` nunca atualiza.
 - `ultimo_contato_em` usa o relógio do servidor e atualiza em toda requisição autenticada de dispositivo ativo.
-- Concorrência (Etapa 14): a gravação trava a linha do dispositivo com `SELECT … FOR UPDATE` numa transação curta (lock → maior `medido_em` conhecido → INSERT → `rssi`/`firmware` → commit). Toda a validação acontece ANTES de abrir a transação, para o lock durar o mínimo. Não há teste automatizado de concorrência real (o PHPUnit usa uma só conexão).
+- Concorrência (Etapa 14): a gravação trava a linha do dispositivo com `SELECT … FOR UPDATE` numa transação curta (lock → maior `medido_em` conhecido → INSERT → `rssi`/`firmware` → commit). Desde a Etapa 17 trava também a linha da lixeira, logo depois da do dispositivo, e avalia os alertas antes do commit (§12.1). Toda a validação acontece ANTES de abrir a transação, para o lock durar o mínimo. Não há teste automatizado de concorrência real (o PHPUnit usa uma só conexão).
 - `rssi` e `firmware` são gravados via `toBase()`, sem alterar `updated_at`, como `ultimo_contato_em`.
 - Detalhe: `docs/api/contrato-telemetria.md` §5.7.
 
@@ -345,6 +345,64 @@ Não existe mais o campo `limiar_fechamento`.
 
 Um alerta por episódio, não por leitura. Índice único parcial impede dois alertas abertos do mesmo tipo na mesma lixeira: `(lixeira_id, tipo) WHERE resolvido_em IS NULL`.
 
+### 12.1 Implementação (Etapa 17)
+
+**Escopo:** só `nivel_atencao` e `nivel_critico`, avaliados na ingestão de telemetria. `temperatura_anomala` (sem definição de "anormal" e sem dado) e `dispositivo_silencioso` (nasce da AUSÊNCIA de leitura, exige agendador, e `chk_alertas_motivo` não tem motivo para "o dispositivo voltou") ficam fora.
+
+**Dois comparadores independentes**, um por tipo, cada um com histerese e debounce próprios. Os limiares vêm sempre da configuração da lixeira (`Lixeira::limiaresDeNivel()`), nunca fixos no código:
+
+| Comparador | Abertura | Resolução |
+|---|---|---|
+| Atenção | 3 leituras >= `limiar_atencao` | 3 leituras < (`limiar_atencao` − `histerese_pct`) |
+| Crítico | 3 leituras >= `limiar_critico` | 3 leituras < (`limiar_critico` − `histerese_pct`) |
+
+- **Debounce N = 3, para abrir E para fechar** (regra nova da Etapa 17; constante `AlertaService::N`, não está em `config/`). Os contadores são INDEPENDENTES: um por comparador e por direção.
+- **Consecutivas por `medido_em`**, entre as leituras da LIXEIRA (todas as instalações dela, então a sequência continua numa troca de dispositivo). Não por `sequencia` (recomeça a cada boot) nem por ordem de chegada (o store-and-forward embaralha).
+- Uma leitura do lado oposto do limiar zera o contador. Um buraco por falha de sensor não quebra nem conta: a sequência é das leituras que existem.
+- O debounce conta leituras, não tempo: o atraso é de cerca de (N − 1) × `intervalo_envio_s` (30 min na lixeira padrão).
+- **Aninhados:** crítico aberto ⇒ atenção aberta, sem código extra (3 leituras >= 90 também são >= 70; < 65 também é < 85; `chk_lixeiras_histerese_critico` garante que o fechamento do crítico fica acima da abertura da atenção). Um episódio de enchimento gera 1 alerta de atenção, mais 1 crítico se passar do limiar crítico.
+- **Os saltos não têm transição especial:** de NORMAL para 95 % abrem os dois; de 95 % para 3 % (ronda) fecham os dois.
+
+**Por que N = 3 nos dois sentidos** (simulação sobre as 54.482 leituras da Etapa 16, 19 lixeiras, 30 dias):
+
+| N abrir / N fechar | Atenção | Crítico | Reabertos em até 4 leituras (A/C) |
+|---|---|---|---|
+| 1/1 | 268 | 133 | 41/22 |
+| 3/1 | 182 | 92 | 4/7 |
+| 3/2 | 173 | 81 | 0/0 |
+| 3/3 | 173 | 81 | 0/0 |
+
+Debounce só na abertura não basta: um único eco desviado para baixo fecha o alerta e ele reabre logo depois, partindo o episódio em dois. 3/2 e 3/3 dão o mesmo resultado; 3/3 tem um parâmetro só e atraso simétrico, então não distorce a duração dos episódios.
+
+**Estado atual: derivado, sem coluna.** Crítico aberto = CRÍTICO; só atenção aberta = ATENÇÃO; nenhum = NORMAL. Os contadores do debounce vêm das N − 1 últimas leituras da lixeira. Sem alerta aberto e sem leitura anterior: NORMAL. Custo: 3 consultas por LOTE (lock da lixeira, últimas leituras, alertas abertos), não por leitura.
+
+**Gravação:**
+- `aberto_em` e `resolvido_em` = `medido_em` da leitura que CONFIRMA a transição (a 3ª); `leitura_abertura_id` = essa leitura; `valor_disparo` = a ocupação dela; `motivo_resolucao = 'histerese'`.
+- Pelo query builder, com os instantes como texto ISO com `Z` e microssegundos (como em `leituras`, §6.6). `created_at`/`updated_at` vêm do relógio do PHP; o UPDATE de resolução atualiza `updated_at` explicitamente (§6.3).
+- Um episódio que abre e fecha dentro do mesmo lote vira um único INSERT já resolvido.
+
+**Leituras retroativas (contrato §5.4, regra c):** só avaliam as leituras aceitas com `medido_em` POSTERIOR à fronteira, o maior `medido_em` já gravado da lixeira antes do lote. As anteriores ficam no histórico, mas não abrem nem fecham alerta, e nenhum alerta já gravado é reescrito. Uma fila descarregada depois de uma queda de rede (toda posterior à fronteira) avalia normalmente, e pode gerar alertas abertos e fechados no passado.
+
+**Duplicadas e rejeitadas não avaliam** (contrato §8): só entram as linhas devolvidas pelo `RETURNING`, que agora inclui o `id`.
+
+**Transação e falha:**
+- A avaliação roda na MESMA transação do INSERT, depois dele, num savepoint (`TelemetriaService::avaliarAlertas()`). Na mesma transação porque, se rodasse depois do commit e falhasse, o reenvio voltaria `duplicada` e a transição se perderia de vez.
+- Se a avaliação falhar: volta só até o savepoint, as leituras são gravadas, o erro vai para o log (`error`) e o próximo lote se recupera sozinho, porque o estado é derivado do banco. Custo aceito: um episódio que abriu e fechou dentro do lote que falhou se perde.
+- Exceção: SQLSTATE classe 40 (deadlock/serialização) e 08 (conexão) invalidam a transação inteira e continuam virando 500.
+
+**Concorrência:** depois do lock do dispositivo (§10.3), a gravação trava também a linha da LIXEIRA (`SELECT … FOR UPDATE`), sempre na ordem dispositivo → lixeira. O alerta é da lixeira, e numa troca de dispositivo a última requisição do antigo pode estar em andamento junto com a do novo. O índice único `uq_alertas_aberto` é a última barreira (um 23505 cai no savepoint e vai para o log). Não há teste automatizado de concorrência real.
+
+**Outras regras:**
+- Lixeira com `ativo = false` avalia normalmente (como grava normalmente, §11.6); filtrar é papel do dashboard.
+- Coleta: nada preparado. A queda de ronda fecha o alerta por `histerese`. Quando coletas existirem, o fluxo de coleta resolve os alertas abertos com `motivo = 'coleta'`. Consequência: a análise "% resolvido por coleta" só vale para dados posteriores à etapa de coletas.
+
+**Onde fica:** `Lixeira::limiaresDeNivel()` e `AlertaService::transicoes()` são funções puras, testadas sem banco em `tests/Unit/AlertaTransicoesTest.php`; `AlertaService::avaliar()` consulta e grava, testado em `tests/Feature/AlertaServiceTest.php`.
+
+**Pendências (não implementar antes da etapa própria):**
+- **`reconhecido_em` × `resolvido_em`:** os dois campos continuam distintos. Se um usuário RESOLVER um crítico com a lixeira ainda em 95 %, as próximas leituras o reabrem (o estado é derivado). A decisão fica para a etapa de gestão de alertas, com a direção já apontada: provavelmente o usuário quer RECONHECER, não resolver.
+- `dispositivo_silencioso` e `temperatura_anomala` (ver Escopo).
+- Desempenho: a consulta das últimas leituras da lixeira (`whereIn` por subconsulta de instalações, como em `maiorMedidoEmConhecido`) ordena todas as leituras da lixeira. Suficiente no MVP; revisar se o histórico por lixeira crescer muito.
+
 ## 13. Endpoints
 
 Implementados (Etapas 12 e 14; detalhe no contrato §1.1 e §5):
@@ -355,7 +413,7 @@ GET  /api/v1/dispositivo   autenticado (dispositivo): diagnóstico de token e v�
 POST /api/v1/telemetria    autenticado (dispositivo): lote de 1 a 50 leituras
 ```
 
-`POST /api/v1/telemetria`: `TelemetriaController` (só delega e formata) → `TelemetriaRequest` (envelope, 422) → `TelemetriaService` (itens, tempo, derivados, idempotência, rssi/firmware). **Não calcula alertas**: o `AlertaService` é etapa própria.
+`POST /api/v1/telemetria`: `TelemetriaController` (só delega e formata) → `TelemetriaRequest` (envelope, 422) → `TelemetriaService` (itens, tempo, derivados, idempotência, rssi/firmware) → `AlertaService` (alertas de nível das leituras aceitas, na mesma transação; §12.1).
 
 Previstos (NÃO implementar antes da etapa própria):
 
@@ -388,6 +446,7 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 - NÃO voltar a usar o PHP do Herd-lite neste ambiente
 - NÃO configurar os testes para SQLite; os testes do RenVia usam PostgreSQL/renvia_test
 - NÃO alterar o fuso da conexão pgsql sem nova decisão (§6.6)
+- NÃO criar coluna de estado de nível (NORMAL/ATENÇÃO/CRÍTICO): ele é derivado dos alertas abertos (§12.1)
 
 ## 15. Sequência de etapas
 
@@ -405,6 +464,9 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 12. Infraestrutura da API e autenticação de dispositivos — concluída
 13. Correção de fuso horário e atualização do CLAUDE.md — concluída
 14. Endpoint de telemetria — concluída
+15. Documento de arquitetura do backend (`docs/arquitetura-backend.md`) — concluída
+16. Simulador de dispositivos (`simulador/`) e comandos `renvia:provisionar-simulados` / `renvia:limpar-simulados` — concluída
+17. AlertaService: alertas de nível com histerese e debounce (§12.1) — concluída; a regeneração do histórico simulado no banco `renvia` é passo separado, pendente de aprovação
 
 As etapas seguintes serão definidas conforme o projeto avançar.
 

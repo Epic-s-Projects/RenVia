@@ -11,6 +11,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Throwable;
 
 /**
  * Ingestão de telemetria (contrato §5, §7, §8 e §9).
@@ -22,14 +23,17 @@ use Illuminate\Support\Facades\Validator;
  * Fluxo:
  * 1. FORA de transação: valida cada item, resolve o tempo (modo A ou B), checa a
  *    plausibilidade, calcula os derivados e descarta duplicatas dentro do próprio lote.
- * 2. Em uma transação curta: trava a linha do dispositivo, lê o maior medido_em já
- *    conhecido, insere com ON CONFLICT DO NOTHING e atualiza rssi/firmware.
+ * 2. Em uma transação curta: trava a linha do dispositivo e a da lixeira, lê o maior
+ *    medido_em já conhecido, insere com ON CONFLICT DO NOTHING, atualiza rssi/firmware e
+ *    avalia os alertas de nível das leituras aceitas (AlertaService, Etapa 17).
  *
  * A etapa 1 fica fora da transação para que o lock da etapa 2 dure o mínimo possível:
  * o UPDATE de ultimo_contato_em de uma requisição concorrente (middleware) espera esse lock.
  */
 class TelemetriaService
 {
+    public function __construct(private readonly AlertaService $alertas) {}
+
     /** Contrato §7.2: tolerância para relógio adiantado, para todos os tipos. */
     private const LIMITE_FUTURO_MINUTOS = 5;
 
@@ -48,9 +52,9 @@ class TelemetriaService
     /**
      * Formato dos instantes enviados ao banco. Vão como TEXTO com "Z", e o PostgreSQL os
      * interpreta pelo próprio offset. Um Carbon como binding viraria "Y-m-d H:i:s": sem fuso
-     * (o problema da Etapa 13) e sem as frações de segundo.
+     * (o problema da Etapa 13) e sem as frações de segundo. Também usado pelo AlertaService.
      */
-    private const FORMATO_BANCO = 'Y-m-d\TH:i:s.u\Z';
+    public const FORMATO_BANCO = 'Y-m-d\TH:i:s.u\Z';
 
     /** Formato dos instantes nas mensagens e na resposta. */
     public const FORMATO_RESPOSTA = 'Y-m-d\TH:i:s\Z';
@@ -293,9 +297,10 @@ class TelemetriaService
     }
 
     /**
-     * Transação curta: lock → maior medido_em conhecido → INSERT → rssi/firmware → commit.
+     * Transação curta: lock do dispositivo → lock da lixeira → maior medido_em conhecido →
+     * INSERT → rssi/firmware → alertas (savepoint) → commit.
      *
-     * @return array{0: array<string, true>, 1: array<string, true>} chaves inseridas e chaves com falha de persistência
+     * @return array{0: array<string, int>, 1: array<string, true>} chaves inseridas (=> id) e chaves com falha de persistência
      */
     private function gravar(Dispositivo $dispositivo, Instalacao $instalacao, array $candidatas, ?string $firmware): array
     {
@@ -315,6 +320,13 @@ class TelemetriaService
             $atualizar = [];
 
             if ($candidatas !== []) {
+                // Etapa 17: os alertas pertencem à LIXEIRA, não ao dispositivo. O lock da lixeira
+                // serializa quem grava nela (por exemplo, a última requisição do dispositivo antigo
+                // durante uma troca), porque a avaliação lê o estado dela (alertas abertos e
+                // últimas leituras) e decide com base nele. Ordem fixa dispositivo → lixeira,
+                // para não haver deadlock.
+                $lixeira = Lixeira::whereKey($instalacao->lixeira_id)->lockForUpdate()->firstOrFail();
+
                 // Lido ANTES do INSERT: a referência é o que já era conhecido.
                 $maiorConhecido = $this->maiorMedidoEmConhecido($dispositivo);
 
@@ -339,6 +351,8 @@ class TelemetriaService
                 )) {
                     $atualizar['rssi'] = $maisRecente['linha']['rssi'];
                 }
+
+                $this->avaliarAlertas($lixeira, $candidatas, $inseridas);
             }
 
             // Contrato §5.7: se enviado e diferente do atual.
@@ -354,6 +368,51 @@ class TelemetriaService
 
             return [$inseridas, $falhas];
         });
+    }
+
+    /**
+     * Alertas de nível das leituras ACEITAS (contrato §8: duplicada nunca reavalia), em ordem
+     * crescente de medido_em, dentro da mesma transação do INSERT.
+     *
+     * Num savepoint: se a avaliação falhar, o Laravel volta só até ele, as leituras são gravadas
+     * mesmo assim e o erro vai para o log (decisão da Etapa 17). Como o estado dos alertas é
+     * derivado do banco (alertas abertos e últimas leituras), o próximo lote se recupera sozinho.
+     * Derrubar o lote faria um bug no AlertaService parar toda a ingestão.
+     *
+     * Exceção: deadlock/serialização (SQLSTATE classe 40) e conexão (classe 08) invalidam a
+     * transação inteira, e não dá para seguir sem os alertas. Continuam virando 500.
+     */
+    private function avaliarAlertas(Lixeira $lixeira, array $candidatas, array $inseridas): void
+    {
+        $aceitas = [];
+
+        foreach ($candidatas as $candidata) {
+            if (isset($inseridas[$candidata['chave']])) {
+                $aceitas[] = [
+                    'id' => $inseridas[$candidata['chave']],
+                    'medido_em' => $candidata['medido_em'],
+                    'ocupacao_pct' => $candidata['linha']['ocupacao_pct'],
+                ];
+            }
+        }
+
+        if ($aceitas === []) {
+            return;
+        }
+
+        try {
+            DB::transaction(fn () => $this->alertas->avaliar($lixeira, $aceitas));
+        } catch (Throwable $e) {
+            if ($e instanceof QueryException && in_array(substr(self::sqlstate($e), 0, 2), ['08', '40'], true)) {
+                throw $e;
+            }
+
+            Log::error('Alertas: a avaliação falhou; as leituras foram gravadas e o próximo lote recupera o estado.', [
+                'lixeira_id' => $lixeira->id,
+                'leituras' => array_column($aceitas, 'id'),
+                'erro' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
@@ -380,7 +439,7 @@ class TelemetriaService
      * problemático vira "rejeitada" com erro_persistencia. Outros erros (conexão, deadlock)
      * não são causados pelos dados e continuam virando 500.
      *
-     * @return array{0: array<string, true>, 1: array<string, true>}
+     * @return array{0: array<string, int>, 1: array<string, true>}
      */
     private function inserir(Dispositivo $dispositivo, Instalacao $instalacao, array $linhas): array
     {
@@ -434,13 +493,15 @@ class TelemetriaService
      * a transação inteira; com o savepoint, o Laravel volta só até aqui e a transação externa
      * (com o lock) continua utilizável para o fallback.
      *
-     * @return array<string, true> chaves "boot_count.sequencia" inseridas
+     * O id volta junto porque o alerta aberto por uma leitura guarda leitura_abertura_id (Etapa 17).
+     *
+     * @return array<string, int> chave "boot_count.sequencia" => id, só das inseridas
      */
     private function inserirLinhas(array $linhas): array
     {
         return DB::transaction(fn () => DB::table('leituras')
-            ->insertOrIgnoreReturning($linhas, ['boot_count', 'sequencia'], self::CHAVE_IDEMPOTENCIA)
-            ->mapWithKeys(fn (object $linha) => [self::chave((array) $linha) => true])
+            ->insertOrIgnoreReturning($linhas, ['id', 'boot_count', 'sequencia'], self::CHAVE_IDEMPOTENCIA)
+            ->mapWithKeys(fn (object $linha) => [self::chave((array) $linha) => (int) $linha->id])
             ->all());
     }
 

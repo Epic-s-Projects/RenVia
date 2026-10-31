@@ -1,0 +1,9 @@
+# Configuração local e dados gerados pelo simulador (nunca versionar)
+config.toml
+estado/
+saida/
+
+# Python
+.venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,22 @@
+# Copie para config.toml (ignorado pelo Git) e ajuste. Caminhos relativos valem a partir
+# da pasta deste arquivo. NÃO há segredo aqui: os tokens vêm do arquivo gerado pelo Laravel
+# (php artisan renvia:provisionar-simulados).
+
+# API do RenVia (php artisan serve).
+url_base = "http://127.0.0.1:8000"
+
+# Arquivo de credenciais gerado pelo Laravel. O simulador só LÊ este arquivo.
+arquivo_credenciais = "../backend/storage/app/private/simulador-credenciais.json"
+
+# Onde o simulador guarda boot_count, campanhas e o que já foi confirmado pela API.
+diretorio_estado = "estado"
+
+# Requisições simultâneas no total (o servidor de desenvolvimento é de processo único).
+concorrencia = 3
+
+# Intervalo mínimo entre requisições do MESMO dispositivo. O limite da API é 10/min
+# (6,0 s); 6,5 s dá margem.
+passo_minimo_s = 6.5
+
+# Timeout por requisição (contrato §4.3).
+timeout_s = 10

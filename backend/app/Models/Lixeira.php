@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\IsoladoPorOrganizacao;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,8 +13,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Lixeira extends Model
 {
-    // O isolamento por organização (Global Scope de tenant) entrará na etapa de multi-tenancy,
-    // depois da autenticação.
+    // Isolamento por organização: scope LOCAL visivelPara($usuario), chamado explicitamente nas
+    // rotas de usuário (Etapa 18). Não há Global Scope: a ingestão de telemetria roda sem usuário.
+    use IsoladoPorOrganizacao;
 
     protected $table = 'lixeiras';
 

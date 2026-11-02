@@ -3,6 +3,7 @@
 namespace App\Http\Respostas;
 
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
@@ -15,15 +16,22 @@ use Throwable;
  *     {"erro": {"codigo": "...", "mensagem": "...", "detalhes": {}}}
  *
  * O firmware decide pelo status HTTP e por erro.codigo; a mensagem é só para humanos.
+ * Vale para TODA a API, inclusive as rotas de usuário (docs/api/contrato-usuarios.md, Etapa 18).
  */
 class ErroApi
 {
-    /** Status de HttpException => [codigo, mensagem], conforme a tabela do contrato §4.2. */
+    /**
+     * Status de HttpException => [codigo, mensagem], conforme a tabela do contrato §4.2 e, para 403
+     * e 419, do contrato de usuários (Etapa 18). Sem 403 e 419 aqui, uma Policy que nega ou um CSRF
+     * inválido sairiam com o status certo e o código "erro_interno".
+     */
     private const HTTP = [
+        403 => ['acesso_negado', 'Você não tem permissão para esta ação.'],
         404 => ['rota_nao_encontrada', 'Rota não encontrada.'],
         405 => ['metodo_nao_permitido', 'Método HTTP não permitido para esta rota.'],
         413 => ['corpo_grande_demais', 'O corpo da requisição excede o tamanho máximo.'],
         415 => ['tipo_nao_suportado', 'Content-Type não suportado. Use application/json.'],
+        419 => ['csrf_invalido', 'Token CSRF ausente ou inválido. Obtenha um novo em /sanctum/csrf-cookie e repita a requisição.'],
         429 => ['limite_excedido', 'Limite de requisições excedido. Tente novamente mais tarde.'],
         503 => ['indisponivel', 'Serviço temporariamente indisponível.'],
     ];
@@ -45,9 +53,25 @@ class ErroApi
         ], $status, $headers, JSON_UNESCAPED_UNICODE);
     }
 
+    /** 401 do DISPOSITIVO (middleware AutenticarDispositivo): resposta idêntica para as quatro causas. */
     public static function naoAutenticado(): JsonResponse
     {
         return self::resposta(401, 'nao_autenticado', 'Token ausente ou inválido.');
+    }
+
+    /** 401 de USUÁRIO sem sessão válida (AuthenticationException das rotas auth:sanctum). Mesmo código. */
+    public static function sessaoAusente(): JsonResponse
+    {
+        return self::resposta(401, 'nao_autenticado', 'Sessão ausente ou expirada. Faça login.');
+    }
+
+    /**
+     * Login recusado. Resposta IDÊNTICA para e-mail inexistente, senha errada, usuário inativo e
+     * organização inativa, para não revelar quais e-mails existem (Etapa 18, decisão 4).
+     */
+    public static function credenciaisInvalidas(): JsonResponse
+    {
+        return self::resposta(401, 'credenciais_invalidas', 'E-mail ou senha inválidos, ou acesso desativado.');
     }
 
     /**
@@ -64,12 +88,20 @@ class ErroApi
             return self::resposta(422, 'validacao_falhou', 'Os dados enviados são inválidos.', $e->errors());
         }
 
+        // Só as rotas de usuário lançam AuthenticationException (auth:sanctum e AuthenticateSession).
+        // O middleware do dispositivo devolve a própria resposta, sem exceção, e não passa por aqui.
         if ($e instanceof AuthenticationException) {
-            return self::naoAutenticado();
+            return self::sessaoAusente();
         }
 
         if ($e instanceof HttpExceptionInterface) {
             $status = $e->getStatusCode();
+
+            // findOrFail() de um registro inexistente OU de outra organização (scope visivelPara):
+            // a mesma resposta nos dois casos, para não revelar que o id existe em outra organização.
+            if ($status === 404 && $e->getPrevious() instanceof ModelNotFoundException) {
+                return self::resposta(404, 'recurso_nao_encontrado', 'Recurso não encontrado.');
+            }
 
             if (isset(self::HTTP[$status])) {
                 [$codigo, $mensagem] = self::HTTP[$status];

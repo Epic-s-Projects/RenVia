@@ -29,6 +29,9 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <!-- Etapa 18: origem do frontend nos testes (Sanctum SPA), fixa e independente do .env. -->
+        <env name="SANCTUM_STATEFUL_DOMAINS" value="localhost:5173" force="true"/>
+        <env name="FRONTEND_URL" value="http://localhost:5173" force="true"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

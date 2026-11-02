@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\AutenticarDispositivo;
 use App\Http\Middleware\ExigirCorpoJson;
+use App\Http\Middleware\GarantirAcessoAtivo;
 use App\Http\Respostas\ErroApi;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -20,7 +21,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'dispositivo' => AutenticarDispositivo::class,
             'corpo.json' => ExigirCorpoJson::class,
+            'usuario.ativo' => GarantirAcessoAtivo::class,
         ]);
+
+        // Etapa 18: o padrão do Laravel manda o visitante não autenticado para route('login'),
+        // que não existe (não há páginas web). Num pedido sem "Accept: application/json" isso viraria
+        // RouteNotFoundException e 500. Sem redirecionamento, o ErroApi responde 401.
+        $middleware->redirectGuestsTo(fn () => null);
 
         // O rate limit é por dispositivo_id (contrato §4.3), então o throttle precisa rodar
         // DEPOIS da autenticação. A ordem escrita na rota não basta: o Laravel reordena os

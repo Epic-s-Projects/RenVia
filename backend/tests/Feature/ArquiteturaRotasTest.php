@@ -1,0 +1,91 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Routing\Route as Rota;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
+use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
+use Tests\TestCase;
+
+/**
+ * Regras de arquitetura da Etapa 18 conferidas por teste, para não dependerem de memória.
+ *
+ * O isolamento por organização é um scope LOCAL, chamado explicitamente (CLAUDE.md §7). O risco
+ * dessa escolha é uma rota de usuário ficar sem autenticação: ela devolveria tudo. Este teste é a
+ * barreira: toda rota de /api/v1 é de dispositivo, pública por decisão (lista abaixo), ou exige
+ * auth:sanctum + usuario.ativo.
+ */
+class ArquiteturaRotasTest extends TestCase
+{
+    /** Rotas públicas de propósito. Acrescentar aqui exige justificativa. */
+    private const PUBLICAS = [
+        'GET api/v1/health',      // saber se a API está de pé
+        'POST api/v1/auth/login', // não há sessão antes do login
+    ];
+
+    /** @return list<Rota> */
+    private function rotasDaApi(): array
+    {
+        return array_values(array_filter(
+            Route::getRoutes()->getRoutes(),
+            fn (Rota $rota) => str_starts_with($rota->uri(), 'api/v1/'),
+        ));
+    }
+
+    private function nome(Rota $rota): string
+    {
+        return collect($rota->methods())->reject(fn ($m) => $m === 'HEAD')->first().' '.$rota->uri();
+    }
+
+    public function test_toda_rota_da_api_e_de_dispositivo_publica_ou_exige_sessao_de_usuario_ativo(): void
+    {
+        $rotas = $this->rotasDaApi();
+        $this->assertNotEmpty($rotas);
+
+        foreach ($rotas as $rota) {
+            $middleware = $rota->gatherMiddleware();
+            $nome = $this->nome($rota);
+
+            if (in_array($nome, self::PUBLICAS, true)) {
+                continue;
+            }
+
+            if (in_array('dispositivo', $middleware, true)) {
+                // Rota de dispositivo: nunca passa por sessão, cookie ou CSRF.
+                $this->assertNotContains(EnsureFrontendRequestsAreStateful::class, $middleware, "{$nome}: rota de dispositivo com sessão.");
+                $this->assertNotContains('auth:sanctum', $middleware, "{$nome}: rota de dispositivo com auth de usuário.");
+
+                continue;
+            }
+
+            $this->assertContains('auth:sanctum', $middleware, "{$nome}: rota de usuário sem auth:sanctum.");
+            $this->assertContains('usuario.ativo', $middleware, "{$nome}: rota de usuário sem usuario.ativo.");
+            $this->assertContains(EnsureFrontendRequestsAreStateful::class, $middleware, "{$nome}: rota de usuário sem sessão SPA.");
+        }
+    }
+
+    /** O stateful do Sanctum NÃO pode estar no grupo "api" inteiro: atingiria a telemetria. */
+    public function test_stateful_do_sanctum_nao_esta_no_grupo_api(): void
+    {
+        $grupoApi = $this->app['router']->getMiddlewareGroups()['api'] ?? [];
+
+        $this->assertNotContains(EnsureFrontendRequestsAreStateful::class, $grupoApi);
+    }
+
+    /** Sanctum em modo SPA: a tabela de tokens não existe (as 9 tabelas do RenVia, CLAUDE.md §6). */
+    public function test_tabela_personal_access_tokens_nao_existe(): void
+    {
+        $this->assertFalse(Schema::hasTable('personal_access_tokens'));
+    }
+
+    /**
+     * O broker de redefinição por e-mail está desligado. Precisa ser NULL: sem a chave, o Laravel
+     * mesclaria o broker padrão do framework, que aponta para password_reset_tokens (inexistente).
+     */
+    public function test_broker_de_senha_por_email_esta_desligado(): void
+    {
+        $this->assertNull(config('auth.passwords'));
+        $this->assertNull(config('auth.defaults.passwords'));
+    }
+}

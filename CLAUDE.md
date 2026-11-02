@@ -84,7 +84,7 @@ A equipe está aprendendo Laravel: prefira soluções simples e explicadas a abs
 - Conexão: pgsql, 127.0.0.1:5432, usuário `postgres`.
 - O fuso é fixo em UTC em `config/app.php`. Esta versão do Laravel não lê `APP_TIMEZONE` do .env. A conexão pgsql também é fixada em UTC (ver 6.6).
 - Isolamento dos testes: `phpunit.xml` define `DB_CONNECTION=pgsql` e `DB_DATABASE=renvia_test` com `force="true"`, impedindo que os testes toquem no banco de desenvolvimento. Credenciais continuam vindo do .env, nunca do phpunit.xml (que é versionado).
-- Drivers: `SESSION_DRIVER=file`, `CACHE_STORE=file`, `QUEUE_CONNECTION=sync`.
+- Drivers: `SESSION_DRIVER=file`, `CACHE_STORE=file`, `QUEUE_CONNECTION=sync`. Desde a Etapa 18 a sessão é USADA (login do React por cookie, §9): fica em `storage/framework/sessions/`, sem tabela. O fallback de `config/session.php` é `file` (o padrão do Laravel, `database`, exigiria a tabela `sessions`). Nos testes, `SESSION_DRIVER=array` (`phpunit.xml`).
 - As migrations padrão do Laravel (users, cache, jobs) foram removidas. O banco `renvia` deve conter apenas as 9 tabelas do RenVia e a tabela de controle `migrations`.
 - Nota de evolução: no ambiente local acadêmico atual, conectar como `postgres` é aceitável. Antes de um deploy real, aplicar o princípio de menor privilégio com um usuário dedicado de aplicação passa a ser uma preocupação relevante.
 
@@ -161,6 +161,14 @@ As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `
 - Para `admin` e `operador`, a organização é derivada do usuário autenticado, **NUNCA enviada pelo frontend**.
 - O isolamento deve ser centralizado (scope/service), não repetido em cada controller.
 - Não usar bibliotecas externas de multi-tenancy.
+
+**Implementação (Etapa 18):**
+- **Scope LOCAL explícito, NÃO Global Scope.** Trait `App\Models\Concerns\IsoladoPorOrganizacao` (`scopeVisivelPara(Usuario)`) em `Usuario`, `Lixeira` e `Dispositivo`. Uso: `Lixeira::visivelPara($request->user())->findOrFail($id)`. Por que não Global Scope: teria de ler `auth()` dentro do Model, atingiria a ingestão de telemetria (que roda sem usuário: `auth()->user()` é null ali, por design da Etapa 12) e não cobriria as consultas `DB::table()` do `TelemetriaService`/`AlertaService`.
+- **A decisão do scope é sempre pelo PAPEL, nunca por `organizacao_id` ser nulo.** O Eloquent converte `where('organizacao_id', null)` em `organizacao_id IS NULL` (não em `= NULL`, como se afirmou desde a modelagem). Em `lixeiras` e `dispositivos` isso volta vazio, sem erro; em `usuarios` devolve EXATAMENTE os superadmins: uma tela de usuários do superadmin pareceria funcionar, com os dados errados. Superadmin → sem filtro; admin/operador → filtro pela organização; não superadmin com organização nula (impossível pelo CHECK) → `LogicException`.
+- **Outra organização = 404, idêntico a id inexistente** (`recurso_nao_encontrado`). Sem route-model binding implícito para modelos isolados: o controller recebe o id e usa o scope.
+- **Policy como segunda camada** (`app/Policies/`): se um controller esquecer o scope, a Policy nega (403).
+- **Barreiras contra esquecer o scope:** `tests/Feature/ArquiteturaRotasTest.php` falha se alguma rota de `/api/v1` não for de dispositivo, pública listada, ou protegida por `auth:sanctum` + `usuario.ativo`. **Todo endpoint de usuário novo precisa de um teste "recurso de outra organização por ID → 404".**
+- As tabelas indiretas (leituras, alertas, instalações) recebem o isolamento via lixeira na Etapa 19, junto com os endpoints que as consultam.
 - **Regra obrigatória de aplicação:** o schema NÃO garante que `dispositivos.organizacao_id` seja igual a `lixeiras.organizacao_id` (um CHECK não consulta outras tabelas). Ao criar uma instalação, o backend DEVE validar que dispositivo e lixeira pertencem à mesma organização. Sem isso há vazamento entre organizações.
 
 ## 8. Papéis de usuário
@@ -176,23 +184,57 @@ Regras:
 - uma organização não deve ficar sem pelo menos um admin ativo;
 - o primeiro superadmin vem de Seeder.
 
+**Onde cada regra é garantida (Etapa 18):**
+
+| Regra | Onde |
+|---|---|
+| Usuário não escolhe o próprio papel | **Form Request**: `papel` e `organizacao_id` são `prohibited` (422 explícito) em todo corpo que mexe em usuário. Controllers só usam `validated()` + `forceFill` do campo permitido. `$fillable` NÃO é barreira (§14) |
+| Admin não cria nem promove superadmin | Hoje: admin não redefine senha de superadmin (scope → 404, Policy → 403). Com o CRUD de usuários (etapa futura): Form Request `papel ∈ {admin, operador}` + Policy |
+| Operador não cria usuários | **Policy** (`UsuarioPolicy`) → 403 |
+| Organização com ≥ 1 admin ativo | **Ainda inalcançável** (não há desativar, rebaixar nem excluir usuário). Quando houver: **Service** com `SELECT … FOR UPDATE` nos admins da organização; Policy e Form Request não seguram duas rebaixas simultâneas |
+
+Redefinição de senha (decisão 8): admin redefine admins e operadores da PRÓPRIA organização; superadmin redefine admin e operador de qualquer organização, NUNCA outro superadmin; operador ninguém; ninguém a própria por essa rota (usa `PUT /api/v1/auth/senha`, que exige a senha atual). Usuário inativo (qualquer papel), ou admin/operador de organização inativa, não faz login e perde a sessão na próxima requisição.
+
 ## 9. Autenticação: dois fluxos separados
 
-- **Usuários** (React → Laravel): papéis superadmin/admin/operador. Preferência por Sanctum, a confirmar na etapa de autenticação.
+- **Usuários** (React → Laravel): papéis superadmin/admin/operador. Sanctum em modo SPA (Etapa 18, abaixo).
 - **Dispositivos** (ESP32/simulador → Laravel): token próprio. O banco guarda apenas `token_hash`, nunca o token em claro.
 - NÃO tratar o ESP32 como usuário para reaproveitar a autenticação.
 
 `routes/api.php` existe desde a Etapa 12, **criado manualmente** e registrado no `bootstrap/app.php` (prefixo `api`; a versão `v1` fica no próprio arquivo).
 
-- O **Sanctum NÃO foi instalado**, por decisão da equipe. A autenticação do dispositivo não depende dele, e `php artisan install:api` traria a migration `personal_access_tokens` sem consumidor, além de perguntar se deve rodar `migrate`, com padrão "sim".
-- O Sanctum volta a ser decisão na etapa de autenticação de usuário.
+### 9.1 Usuários: Sanctum em modo SPA (Etapa 18)
+
+**Sanctum em modo SPA (sessão por cookie), não por token.** A documentação do Laravel desaconselha tokens de API para a SPA de primeira parte. A API de USUÁRIO passa a ser **stateful**: sessão em arquivo (§6.0), cookie `renvia-session` `HttpOnly` + `SameSite=Lax`, proteção CSRF via `/sanctum/csrf-cookie`. Isso reverte, para usuários, a premissa de API puramente stateless; ela continua valendo **só para dispositivos**. Contrato: `docs/api/contrato-usuarios.md`.
+
+- **Instalação sem a décima tabela:** `composer require laravel/sanctum:^4.3` e `php artisan vendor:publish --tag=sanctum-config`. **Nunca** `php artisan install:api` (publica a migration e oferece rodar `migrate` com padrão "sim") nem `vendor:publish` sem `--tag`. O Sanctum 4 não carrega a migration sozinho. Não existe `personal_access_tokens`; `ArquiteturaRotasTest` confere. O `Usuario` NÃO usa `HasApiTokens`.
+- **Composer no Windows:** `composer require "pacote:^X"` pelo `composer.bat` perde o `^` (caractere de escape do cmd.exe) e pede a versão exata. Use `php <caminho>\composer.phar require "pacote:^X"`.
+- **Busca de token Bearer do Sanctum DESLIGADA** (`Sanctum::getAccessTokenFromRequestUsing(fn () => null)`, `AppServiceProvider`). Sem isso, o token do ESP32 (`Bearer 1.xxx`) numa rota de usuário faria o Sanctum consultar `personal_access_tokens` (inexistente) → 500.
+- **O stateful do Sanctum (`EnsureFrontendRequestsAreStateful`) fica SÓ no grupo de rotas de usuário** em `routes/api.php`. NUNCA `$middleware->statefulApi()`, que o poria em todo o grupo `api`, inclusive `/telemetria` (um dispositivo com `Origin` de domínio stateful levaria 419).
+- **`redirectGuestsTo(fn () => null)`** no `bootstrap/app.php`: o padrão do Laravel redireciona visitante para `route('login')`, que não existe; sem `Accept: application/json` isso viraria 500.
+- **CORS** (`config/cors.php`): `allowed_origins = [FRONTEND_URL]`, `supports_credentials = true`. Com credenciais, `*` é proibido pelo navegador.
+- **Rotas de usuário:** `auth:sanctum` + `usuario.ativo` (`GarantirAcessoAtivo`: usuário e organização ativos a cada requisição; encerra a sessão de quem foi desativado). Login com `throttle:login` (5/min por e-mail + IP).
+- **"Lembrar-me" desligado:** `usuarios` não tem `remember_token`; `Usuario::$rememberTokenName = ''`.
+- **Senha alterada encerra as outras sessões** do usuário (`AuthenticateSession` do Sanctum, que guarda o hash da senha na sessão; o `SessionGuard::login()` do Laravel 13 já o grava no login).
+- **Broker de senha por e-mail: desligado** (`'passwords' => null` em `config/auth.php`; decisão (b): redefinição administrativa). Precisa ser `null`: apagar o bloco, ou usar `[]`, faz o Laravel 11+ mesclar o broker padrão do framework, apontando para `password_reset_tokens`.
+- **Novos códigos de erro** (formato único §4.1, `ErroApi`): 401 `credenciais_invalidas` (resposta idêntica para senha errada, e-mail inexistente, usuário inativo e organização inativa), 403 `acesso_negado`, 404 `recurso_nao_encontrado`, 419 `csrf_invalido`. O 401 de usuário é `nao_autenticado` com mensagem própria; o do dispositivo não mudou.
+- **Testes e CSRF:** o PHPUnit DESLIGA a verificação de CSRF (`runningUnitTests()`), e o guard guarda o usuário entre requisições do mesmo teste. Os testes usam `novaRequisicao()`/`outroNavegador()`/`usarCookieDeSessaoDe()` (`tests/Feature/PreparaDuasOrganizacoes.php`). CSRF e cookies foram conferidos à mão na Etapa 18 (fumaça com `curl` e servidor forçado em `renvia_test`).
+
+**⚠ ARMADILHA localhost × 127.0.0.1 (custa uma tarde):** para o cookie `SameSite=Lax`, `localhost` e `127.0.0.1` são SITES DIFERENTES. O `php artisan serve` sobe em `127.0.0.1:8000`, e o Vite costuma abrir o React em `localhost:5173`. Se o React estiver num host e a API em outro, o navegador não grava ou não envia o cookie: o login falha parecendo bug de código. **React e API devem usar o MESMO nome de host** (`APP_URL`, `FRONTEND_URL`, `SANCTUM_STATEFUL_DOMAINS` e a URL que o React chama). Sintomas:
+- login com `Origin` fora de `SANCTUM_STATEFUL_DOMAINS` (React aberto em `127.0.0.1:5173`) → **403 `acesso_negado`**, com mensagem que cita localhost × 127.0.0.1;
+- página em `localhost` chamando a API em `127.0.0.1` → o cookie `XSRF-TOKEN` não é gravado → **419 `csrf_invalido`** no login, ou **401** no `/auth/me` logo depois de um login 200.
+
+A porta 5173 é suposição (padrão do Vite), sem decisão registrada; usar um proxy do Vite (mesma origem, sem CORS) é decisão da etapa do frontend.
+
+### 9.2 Dispositivos
+
 - O middleware `App\Http\Middleware\AutenticarDispositivo` (alias `dispositivo`) implementa o contrato §2: token `Bearer <id>.<segredo>`, busca por PK, `Hash::check`, 401/403/409, atualização de `ultimo_contato_em` e resolução da instalação ativa. Os controllers recebem `$request->attributes->get('dispositivo')` e `->get('instalacao')`, e não `$request->user()`.
 - Todo erro em `api/*` usa o formato único do contrato §4.1, por meio de `App\Http\Respostas\ErroApi`, registrado em `withExceptions` no `bootstrap/app.php`.
 - **Ordem dos middlewares das rotas de dispositivo (Etapa 14):** `dispositivo` → `throttle:dispositivo` → `corpo.json` (só nos POST). O rate limiter `dispositivo` (10/min por `dispositivo_id`, um balde para todas as rotas do grupo) fica no `AppServiceProvider`. O `AutenticarDispositivo` está registrado na lista de prioridade **antes** do `ThrottleRequests` (`prependToPriorityList` no `bootstrap/app.php`): sem isso, o Laravel reordena o throttle para antes do `SubstituteBindings` do grupo `api`, ou seja, antes da autenticação. Não remover.
 - `App\Http\Middleware\ExigirCorpoJson` (alias `corpo.json`) devolve 415 (media type diferente de `application/json`), 413 (corpo acima de 16384 bytes) e 400 (corpo vazio ou JSON inválido). É necessário porque o Laravel transforma JSON malformado em um array vazio, sem lançar exceção.
 - **Pendência:** rate limit de 20/min por IP em falhas de autenticação (contrato §4.3) não implementado (problema de NAT compartilhado); decidir junto com a mitigação de tempo do bcrypt (contrato §2.4).
 
-**Pendência (etapa de autenticação):** o broker `passwords.users` em `config/auth.php` aponta para a tabela `password_reset_tokens`, que não existe (migration padrão removida na Etapa 5). Está inerte hoje. Decidir entre: (a) recuperação por e-mail, (b) redefinição administrativa pelo admin da organização, ou (c) remover a configuração. Não decidido.
+**Resolvido na Etapa 18:** o broker `passwords.users` (tabela inexistente `password_reset_tokens`) foi desligado; a opção escolhida foi (b), redefinição administrativa (§9.1).
 
 ## 10. Domínio: lixeira, dispositivo e instalação
 
@@ -425,6 +467,17 @@ POST /api/v1/telemetria    autenticado (dispositivo): lote de 1 a 50 leituras
 
 `POST /api/v1/telemetria`: `TelemetriaController` (só delega e formata) → `TelemetriaRequest` (envelope, 422) → `TelemetriaService` (itens, tempo, derivados, idempotência, rssi/firmware) → `AlertaService` (alertas de nível das leituras aceitas, na mesma transação; §12.1).
 
+Implementados (Etapa 18, usuários; detalhe em `docs/api/contrato-usuarios.md`):
+
+```
+GET  /sanctum/csrf-cookie         público (do Sanctum): cookie XSRF-TOKEN, antes do login
+POST /api/v1/auth/login           público, throttle:login
+POST /api/v1/auth/logout          autenticado (usuário)
+GET  /api/v1/auth/me              autenticado (usuário): papel e organização
+PUT  /api/v1/auth/senha           autenticado (usuário): troca a própria senha (exige a atual)
+PUT  /api/v1/usuarios/{id}/senha  autenticado (admin/superadmin): redefinição administrativa
+```
+
 Previstos (NÃO implementar antes da etapa própria):
 
 ```
@@ -457,6 +510,11 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 - NÃO configurar os testes para SQLite; os testes do RenVia usam PostgreSQL/renvia_test
 - NÃO alterar o fuso da conexão pgsql sem nova decisão (§6.6)
 - NÃO criar coluna de estado de nível (NORMAL/ATENÇÃO/CRÍTICO): ele é derivado dos alertas abertos (§12.1)
+- NUNCA usar `fill($request->all())` nem `update($request->all())` em `Usuario`: `papel` e `organizacao_id` estão no `$fillable` (os seeders precisam), então isso seria escalada de privilégio. Os Form Requests marcam os dois como `prohibited`.
+- NÃO criar a tabela `personal_access_tokens`, NÃO rodar `php artisan install:api` nem `vendor:publish` sem `--tag`, e NÃO adicionar `HasApiTokens` ao `Usuario` (Sanctum só em modo SPA, §9.1)
+- NÃO usar `$middleware->statefulApi()`: o stateful do Sanctum fica só no grupo de rotas de usuário (§9.1)
+- NÃO usar Global Scope para o isolamento por organização; NÃO decidir o escopo por `organizacao_id` ser nulo (§7)
+- NÃO criar rota de usuário fora do grupo `auth:sanctum` + `usuario.ativo` sem incluí-la, justificada, na lista de públicas do `ArquiteturaRotasTest`
 
 ## 15. Sequência de etapas
 
@@ -477,6 +535,9 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 15. Documento de arquitetura do backend (`docs/arquitetura-backend.md`) — concluída
 16. Simulador de dispositivos (`simulador/`) e comandos `renvia:provisionar-simulados` / `renvia:limpar-simulados` — concluída
 17. AlertaService: alertas de nível com histerese e debounce (§12.1) — concluída. O histórico simulado de 30 dias foi regenerado no banco `renvia` em 2026-11-02 (166 alertas de atenção e 78 críticos, todos fechados; REN-001 intacta). Documentação fechada em `docs/arquitetura-backend.md` e `simulador/README.md`
+
+18. Autenticação de usuários (Sanctum SPA) e isolamento por organização (§7, §8, §9.1) — concluída
+19. APIs de consulta para o dashboard (lixeiras, leituras, alertas) — próxima. **Obrigatório:** o critério da Etapa 18 ("usuário da organização A não acessa lixeira da B mesmo conhecendo o ID; superadmin acessa as duas") foi provado sobre uma rota registrada SÓ DENTRO do teste (`tests/Feature/Auth/IsolamentoOrganizacaoTest.php`), porque os endpoints de lixeiras não existiam. A Etapa 19 deve SUBSTITUIR essa rota de teste pela rota real de lixeiras e repetir as mesmas asserções contra ela; senão a prova fica, para sempre, sobre uma rota artificial.
 
 As etapas seguintes serão definidas conforme o projeto avançar.
 

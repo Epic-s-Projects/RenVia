@@ -18,7 +18,9 @@ return [
     |
     */
 
-    'driver' => env('SESSION_DRIVER', 'database'),
+    // RenVia: o fallback é 'file', não 'database' (padrão do Laravel). A tabela sessions não existe
+    // (Etapa 5); sessões ficam em storage/framework/sessions (CLAUDE.md §6.0 e §9).
+    'driver' => env('SESSION_DRIVER', 'file'),
 
     /*
     |--------------------------------------------------------------------------

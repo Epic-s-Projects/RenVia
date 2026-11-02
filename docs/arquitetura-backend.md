@@ -10,7 +10,7 @@ Guia para quem vai trabalhar no backend (`RenVia/backend/`) e não acompanhou a 
 - `CLAUDE.md`: as regras do projeto e as decisões já tomadas.
 - `database/*.sql` (na raiz do repositório): os scripts SQL, fonte de verdade da modelagem.
 
-**Estado do documento.** Escrito na Etapa 15 e atualizado na Etapa 17 (alertas de nível e comandos dos dispositivos simulados). Existem três rotas: `GET /api/v1/health`, `GET /api/v1/dispositivo` e `POST /api/v1/telemetria`. Existem os alertas de nível (`nivel_atencao` e `nivel_critico`), gerados dentro da ingestão de telemetria. Não existem ainda eventos, coletas, os alertas `temperatura_anomala` e `dispositivo_silencioso`, consultas para o dashboard, autenticação de usuário nem isolamento por organização. Onde um conceito é descrito mas ainda não existe no código, o texto avisa.
+**Estado do documento.** Escrito na Etapa 15 e atualizado nas Etapas 17 (alertas de nível e comandos dos dispositivos simulados) e 18 (autenticação de usuários e isolamento por organização). Rotas de dispositivo: `GET /api/v1/health`, `GET /api/v1/dispositivo` e `POST /api/v1/telemetria`. Rotas de usuário: login, logout, `/auth/me`, troca da própria senha e redefinição administrativa de senha (`docs/api/contrato-usuarios.md`). Existem os alertas de nível (`nivel_atencao` e `nivel_critico`), gerados dentro da ingestão de telemetria. Não existem ainda eventos, coletas, os alertas `temperatura_anomala` e `dispositivo_silencioso`, nem as consultas para o dashboard (Etapa 19). Onde um conceito é descrito mas ainda não existe no código, o texto avisa.
 
 **Fora do backend:** a pasta `RenVia/simulador/` (Python, sem dependências) gera leituras sintéticas e as envia por esta mesma API, como o ESP32 enviará. Tem README próprio e não é descrita aqui; o que interessa a quem lê este documento é que ela usa a API pública, sem acesso ao banco, e que o backend tem dois comandos para prepará-la (seção [`app/Console/Commands/`](#appconsolecommands)).
 
@@ -26,6 +26,7 @@ Guia para quem vai trabalhar no backend (`RenVia/backend/`) e não acompanhou a 
    - [`app/Http/Middleware/`](#apphttpmiddleware)
    - [`app/Http/Requests/`](#apphttprequests)
    - [`app/Http/Respostas/`](#apphttprespostas)
+   - [`app/Policies/`](#apppolicies)
    - [`app/Services/`](#appservices)
    - [`app/Console/Commands/`](#appconsolecommands)
    - [`app/Providers/`](#appproviders)
@@ -203,6 +204,28 @@ Exemplo real, verificado na Etapa 15 contra o banco `renvia`. A lixeira REN-001 
 
 Se o **mesmo** payload for reenviado, a resposta é 200 com `status: "duplicada"` e a linha no banco **continua sendo uma só, com o `recebido_em` original**. A resposta, porém, traz o `recebido_em` da requisição **nova**: o campo da resposta diz "quando recebi *este* envio", não "quando a leitura foi gravada".
 
+### E quando é o React que chama (Etapa 18)
+
+O usuário do dashboard não usa token: usa **sessão por cookie** (Sanctum em modo SPA). O caminho é outro grupo de rotas, e os dois grupos não se misturam: o token do ESP32 não vale numa rota de usuário, e a sessão de um usuário não vale numa rota de dispositivo.
+
+```
+GET  /sanctum/csrf-cookie      → cookie XSRF-TOKEN (uma vez, antes do login)
+POST /api/v1/auth/login        (cabeçalhos: Origin do frontend, X-XSRF-TOKEN)
+       │
+  1. EnsureFrontendRequestsAreStateful (Sanctum)
+       │   origem em SANCTUM_STATEFUL_DOMAINS? liga cookies, sessão e CSRF
+       ▼
+  2. throttle:login   (5 por minuto por e-mail + IP)
+       ▼
+  3. LoginRequest → LoginController
+           confere senha + usuário/organização ativos; abre a sessão (cookie renvia-session)
+
+GET /api/v1/auth/me (e toda outra rota de usuário)
+  1. EnsureFrontendRequestsAreStateful → 2. auth:sanctum (há sessão?) → 3. usuario.ativo → controller
+```
+
+Detalhes, erros e a armadilha **localhost × 127.0.0.1**: `docs/api/contrato-usuarios.md` e `CLAUDE.md` §9.1.
+
 ---
 
 ## 2. Conceitos do RenVia
@@ -253,13 +276,20 @@ Se o payload trouxer `ocupacao_pct` ou `peso_kg`, o backend **ignora**. As fórm
 
 Várias organizações (universidades, prefeituras) usariam o mesmo sistema, e **nenhuma pode ver os dados da outra**. `organizacoes` é a raiz desse isolamento, e `organizacao_id` existe em apenas três tabelas: `usuarios`, `lixeiras` e `dispositivos`. As outras chegam à organização por relacionamento (uma `leitura` → `instalacao` → `lixeira` → `organizacao_id`).
 
-Regras que valem para a implementação futura (`CLAUDE.md` §7):
+Regras (`CLAUDE.md` §7):
 
 - Para `admin` e `operador`, a organização vem do **usuário autenticado**, nunca de um campo enviado pelo frontend.
 - O filtro por organização deve ficar em **um lugar só** (um *scope* ou *service*), não repetido em cada controller.
 - O banco **não** impede ligar um dispositivo de uma organização a uma lixeira de outra (um `CHECK` não consulta outra tabela). Quem criar uma instalação **deve** validar isso na aplicação, ou há vazamento entre organizações. Hoje só o `InstalacaoSeeder` e o comando `renvia:provisionar-simulados` fazem essa validação, porque ainda não há tela nem API para criar instalações.
 
-> **Estado atual:** o isolamento por organização **ainda não está implementado**. Os comentários do `Lixeira` dizem que o *Global Scope* entra na etapa de multi-tenancy, depois da autenticação de usuário. A API de telemetria é segura hoje porque a organização vem do dispositivo autenticado, e não de algo enviado pelo cliente.
+**Como foi implementado (Etapa 18):** um *scope* **local**, chamado explicitamente: `Lixeira::visivelPara($usuario)->findOrFail($id)`. O nome vem do trait `IsoladoPorOrganizacao` (seção [`app/Models/`](#appmodels)). Por que não um *Global Scope*, que filtraria sozinho toda consulta:
+
+- teria de ler o usuário logado dentro do Model, e a ingestão de telemetria roda **sem** usuário logado (o ESP32 não é usuário);
+- não cobriria as consultas feitas com `DB::table()`, que o `TelemetriaService` e o `AlertaService` usam: daria uma falsa sensação de proteção.
+
+O risco do scope explícito é alguém esquecer de chamá-lo. Há três barreiras: a **Policy** de cada ação (seção [`app/Policies/`](#apppolicies)), que nega mesmo sem o scope; o teste `ArquiteturaRotasTest`, que falha se alguma rota de usuário ficar sem autenticação; e a regra de que todo endpoint novo tem um teste "recurso de outra organização por ID → 404".
+
+> **A armadilha do superadmin.** `organizacao_id` NULL do superadmin quer dizer "vê todas as organizações", e não "vê os registros sem organização". Um `where('organizacao_id', $usuario->organizacao_id)` com esse NULL vira, no Eloquent, `organizacao_id IS NULL`: em lixeiras volta vazio sem erro, e em usuários devolve **exatamente os superadmins**. A tela pareceria funcionar, com os dados errados. Por isso o scope decide pelo **papel**, nunca por `organizacao_id` ser nulo (`CLAUDE.md` §7).
 
 ### Histerese e debounce: por que o alerta abre em 90 % e fecha em 85 %
 
@@ -327,7 +357,7 @@ Os caminhos abaixo são relativos a `RenVia/backend/`.
 | Model | Relacionamentos | Notas |
 |---|---|---|
 | `Organizacao` | tem muitos `usuarios`, `lixeiras`, `dispositivos` | raiz do multi-tenancy |
-| `Usuario` | pertence a `organizacao`; tem muitas `coletas` | estende `Authenticatable` para a futura autenticação; `password` com cast `hashed` e escondido (`$hidden`) |
+| `Usuario` | pertence a `organizacao`; tem muitas `coletas` | estende `Authenticatable` (login por sessão); `password` com cast `hashed` e escondido (`$hidden`); "lembrar-me" desligado (`$rememberTokenName = ''`: a tabela não tem `remember_token`); `temAcessoAtivo()` = usuário ativo e, se não for superadmin, organização ativa. **Nunca** `fill($request->all())`: `papel` e `organizacao_id` estão no `$fillable` |
 | `Lixeira` | pertence a `organizacao`; tem muitas `instalacoes`, `alertas`, `coletas` | tem `ocupacaoPara()` e `limiaresDeNivel()` (abaixo) |
 | `Dispositivo` | pertence a `organizacao`; tem muitas `instalacoes` | `token_hash` em `$hidden`: nunca sai em JSON; online/offline **não é coluna** (deriva de `ultimo_contato_em`) |
 | `Instalacao` | pertence a `dispositivo` e `lixeira`; tem muitas `leituras` e `eventos` | tem `pesoKgPara()` (abaixo) e o escopo `ativa()` |
@@ -341,6 +371,18 @@ Os caminhos abaixo são relativos a `RenVia/backend/`.
 - **Escopos** (`scopeAtiva`, `scopeAberto`): atalhos de consulta. `Instalacao::ativa()->get()` equivale a `WHERE encerrada_em IS NULL`. Aparecem nos Models como `scopeXxx` e são chamados sem o prefixo.
 - **`$timestamps = false` em `Leitura` e `Evento`:** o Eloquent costuma gerir `created_at` e `updated_at`. Essas duas tabelas não têm as colunas (nunca são alteradas), então o Model precisa avisar.
 - **Nomes de coluna em português** (`codigo`, `ocupacao_pct`, `encerrada_em`). A exceção é `Usuario`, cuja coluna do nome é `name`, e não `nome`.
+
+#### O isolamento por organização: `Concerns/IsoladoPorOrganizacao.php`
+
+Um *trait* (bloco de código que várias classes reaproveitam) usado por `Usuario`, `Lixeira` e `Dispositivo`, as três tabelas que têm `organizacao_id`. Ele dá a esses Models o scope `visivelPara($usuario)`:
+
+| Quem é `$usuario` | Resultado |
+|---|---|
+| superadmin | sem filtro: todas as organizações |
+| admin ou operador | `WHERE organizacao_id = <a dele>` |
+| admin ou operador **sem** organização (impossível pelo CHECK do banco) | `LogicException`: falha alto em vez de filtrar por NULL |
+
+A decisão é pelo **papel** (seção [Multi-tenancy](#multi-tenancy-o-que-organizacao_id-faz)). As tabelas que chegam à organização por relacionamento (leituras, alertas) ganham o equivalente na Etapa 19, junto com as rotas que as consultam.
 
 #### Os métodos de cálculo
 
@@ -389,6 +431,16 @@ Nossos controllers são **invocáveis** (têm um único método `__invoke`): cad
 | `DispositivoController.php` | `GET /api/v1/dispositivo` | Diagnóstico para quem monta o hardware: responde "o token funciona **e** este dispositivo está vinculado à lixeira REN-001". Devolve só o que o middleware já descobriu; não consulta nada novo. |
 | `TelemetriaController.php` | `POST /api/v1/telemetria` | Delega tudo ao `TelemetriaService` e monta o JSON de resposta. Responde 200 mesmo que algum item seja `duplicada` ou `rejeitada` (contrato §5.5). |
 
+Rotas de **usuário** (Etapa 18), também invocáveis:
+
+| Arquivo | Rota | O que faz |
+|---|---|---|
+| `Auth/LoginController.php` | `POST /api/v1/auth/login` | Confere senha e acesso ativo (`attemptWhen`, em tempo constante) e abre a sessão. Toda falha dá a mesma resposta. Sem sessão (origem fora de `SANCTUM_STATEFUL_DOMAINS`) responde 403 com aviso, em vez de um login "sem cookie". |
+| `Auth/LogoutController.php` | `POST /api/v1/auth/logout` | Encerra a sessão e troca o token CSRF. |
+| `Auth/UsuarioAtualController.php` | `GET /api/v1/auth/me` | Devolve o usuário logado (papel e organização). |
+| `Auth/AlterarPropriaSenhaController.php` | `PUT /api/v1/auth/senha` | Troca a própria senha (exige a atual). |
+| `RedefinirSenhaController.php` | `PUT /api/v1/usuarios/{id}/senha` | Redefinição administrativa. Busca o alvo com o scope (outra organização = 404), autoriza pela Policy (403) e grava só a senha. **Sem route-model binding de propósito**: o binding buscaria o usuário sem o scope. |
+
 O `Controller.php` (classe-base, vazia) vem do Laravel.
 
 Os controllers pegam o dispositivo e a instalação com `$request->attributes->get('dispositivo')` e `->get('instalacao')`, **não** com `$request->user()`: o ESP32 não é um usuário (`CLAUDE.md` §9).
@@ -399,7 +451,7 @@ Os controllers pegam o dispositivo e a instalação com `$request->attributes->g
 
 **O que é.** Veja a explicação na [seção 1](#o-que-é-um-middleware-em-uma-frase). Um middleware recebe a requisição, faz alguma coisa e **ou** chama `$next($request)` (deixa passar) **ou** devolve uma resposta direta (barra). Os middlewares são registrados com um apelido em `bootstrap/app.php` e depois citados nas rotas.
 
-**O que nós colocamos.** Dois arquivos:
+**O que nós colocamos.** Três arquivos. Os middlewares do Sanctum (`EnsureFrontendRequestsAreStateful`, `auth:sanctum`) vêm do pacote; não estão nesta pasta.
 
 #### `AutenticarDispositivo.php` (apelido `dispositivo`)
 
@@ -419,9 +471,15 @@ Implementa a autenticação do ESP32/simulador (contrato §2). Em ordem:
 
 Barra corpo inadequado (415, 413, 400). A razão de existir como middleware está na [seção 1, passo 3](#3-corpojson--exigircorpojson): o Laravel engole JSON malformado em silêncio. Mede o tamanho do **corpo recebido**, não o cabeçalho `Content-Length`, que pode faltar ou mentir.
 
+#### `GarantirAcessoAtivo.php` (apelido `usuario.ativo`, Etapa 18)
+
+Roda depois de `auth:sanctum` em toda rota de usuário. Confere, **a cada requisição**, se o usuário ainda está ativo e, se não for superadmin, se a organização dele também está. Se não estiver, encerra a sessão e responde 401. Existe porque o login só confere isso no momento do login, e as sessões em arquivo não podem ser listadas por usuário para derrubá-las de fora. Falha fechado: numa rota sem usuário autenticado, responde 401 em vez de deixar passar.
+
 #### A ordem dos middlewares importa (e tem uma armadilha)
 
-A ordem na rota é `dispositivo` → `throttle:dispositivo` → `corpo.json`. O `bootstrap/app.php` tem uma linha extra (`prependToPriorityList`) que **não deve ser removida**: sem ela o Laravel reordena o throttle para *antes* da autenticação (ele mantém uma lista interna de prioridade), e o limite por dispositivo deixaria de funcionar, porque o dispositivo ainda não seria conhecido. Há testes que cobrem isso (`test_throttle_roda_depois_da_autenticacao`).
+Rotas de usuário: `EnsureFrontendRequestsAreStateful` → `auth:sanctum` → `usuario.ativo` (no login, `throttle:login` no lugar dos dois últimos). O stateful fica **só** nesse grupo, nunca em todo o grupo `api` (o `statefulApi()` do Laravel): senão a telemetria passaria a ter sessão e CSRF.
+
+Rotas de dispositivo: a ordem na rota é `dispositivo` → `throttle:dispositivo` → `corpo.json`. O `bootstrap/app.php` tem uma linha extra (`prependToPriorityList`) que **não deve ser removida**: sem ela o Laravel reordena o throttle para *antes* da autenticação (ele mantém uma lista interna de prioridade), e o limite por dispositivo deixaria de funcionar, porque o dispositivo ainda não seria conhecido. Há testes que cobrem isso (`test_throttle_roda_depois_da_autenticacao`).
 
 ---
 
@@ -437,6 +495,8 @@ Duas coisas para notar:
 
 - `messages()` e `attributes()` vêm do `TelemetriaService`, para que as mensagens em português sejam as mesmas no envelope e nos itens. (O idioma padrão do projeto é inglês.)
 - Quando a validação falha, o Laravel lança uma `ValidationException`. Ela não vira a resposta padrão do Laravel: o `ErroApi` a converte para o formato do contrato (422 `validacao_falhou`).
+
+Rotas de usuário (Etapa 18): `Api/V1/Auth/LoginRequest.php`, `Api/V1/Auth/AlterarPropriaSenhaRequest.php` e `Api/V1/RedefinirSenhaRequest.php`. Nos dois de senha, `papel` e `organizacao_id` são **`prohibited`**: mandar qualquer um dá 422, em vez de ser ignorado em silêncio. `authorize()` é `true` nos três: **quem pode** fazer a ação é decidido no controller, pelo scope e pela Policy, porque depende do usuário-alvo, que só é buscado lá.
 
 ---
 
@@ -455,11 +515,30 @@ Duas coisas para notar:
 (Contrato §4.1 e §4.2.) Pontos:
 
 - `ErroApi::resposta(status, codigo, mensagem, detalhes, headers)` monta o JSON. `detalhes` **sempre** é um objeto `{}`, nunca `[]`. O contrato exige objeto, e o PHP converte array vazio em `[]`, então o código faz o *cast* explícito.
-- `ErroApi::naoAutenticado()` é o atalho do 401, usado em todos os pontos que o produzem, para a resposta ser sempre idêntica.
-- `ErroApi::deExcecao()` converte **qualquer exceção** em resposta: validação (422), autenticação (401), exceções HTTP da tabela do contrato (404, 405, 413, 415, 429, 503) e, para todo o resto, 500 `erro_interno`. Esse 500 **nunca** expõe stack trace nem mensagem interna, nem com `APP_DEBUG=true`. O detalhe continua indo para o log.
+- `ErroApi::naoAutenticado()` é o atalho do 401 do **dispositivo**, usado em todos os pontos que o produzem, para a resposta ser sempre idêntica. O 401 de **usuário** é `sessaoAusente()` (mesmo código, `nao_autenticado`, outra mensagem), e o login recusado é `credenciaisInvalidas()` (401 `credenciais_invalidas`).
+- `ErroApi::deExcecao()` converte **qualquer exceção** em resposta: validação (422), autenticação (401), exceções HTTP da tabela do contrato (403 `acesso_negado`, 404, 405, 413, 415, 419 `csrf_invalido`, 429, 503) e, para todo o resto, 500 `erro_interno`. Um 404 que vem de `findOrFail()` vira `recurso_nao_encontrado` (e não `rota_nao_encontrada`), com a mesma resposta para id inexistente e para registro de outra organização. Antes da Etapa 18, uma Policy que negasse ou um CSRF inválido sairiam com o status certo e o código `erro_interno`. Esse 500 **nunca** expõe stack trace nem mensagem interna, nem com `APP_DEBUG=true`. O detalhe continua indo para o log.
 - Cabeçalhos como `Allow` (405) e `Retry-After` (429) são preservados.
 
 A conexão com o Laravel é feita em `withExceptions` no `bootstrap/app.php`: toda exceção de uma rota `api/*` passa pelo `ErroApi`.
+
+`UsuarioJson.php` (Etapa 18) define como um usuário aparece nas respostas (login e `/auth/me`): uma lista **explícita** de campos (`id`, `name`, `email`, `papel`, `organizacao`), para que `password` e `tag_rfid_uid` nunca saiam, mesmo que o Model ganhe colunas novas.
+
+---
+
+### `app/Policies/`
+
+**O que é.** Uma *Policy* é uma classe que responde "este usuário **pode** fazer esta ação **neste** registro?". O Laravel liga a Policy ao Model pelo nome (`Usuario` → `UsuarioPolicy`) e a consulta com `Gate::authorize('acao', $registro)`: se a resposta for não, lança uma exceção que o `ErroApi` transforma em 403 `acesso_negado`.
+
+**Por que separado do scope.** O scope `visivelPara` responde "este registro **existe** para este usuário?" (outra organização = 404). A Policy responde "dentre o que ele vê, **o que pode fazer**?" (um operador vê os colegas, mas não redefine a senha deles = 403). Ela também é a segunda camada do isolamento: se um controller esquecer o scope, a Policy ainda nega.
+
+**O que nós colocamos (Etapa 18):**
+
+| Arquivo | Método | Regra |
+|---|---|---|
+| `UsuarioPolicy.php` | `redefinirSenha` | admin: admins e operadores da própria organização; superadmin: admins e operadores de qualquer organização, **nunca** outro superadmin; operador: ninguém; ninguém a si mesmo (`CLAUDE.md` §8) |
+| `LixeiraPolicy.php` | `view` | superadmin: qualquer lixeira; os demais: só as da própria organização. Hoje só usada nos testes; a Etapa 19 a usa nos endpoints de lixeiras |
+
+Não há um `before()` que libere tudo ao superadmin: as restrições dele ficam explícitas em cada método.
 
 ---
 
@@ -530,10 +609,12 @@ Ambos só rodam em ambiente `local` ou `testing` (o `provisionar` aceita `--forc
 
 **O que é.** Um *Service Provider* é o lugar onde a aplicação **se configura ao iniciar**: registra serviços, define limites, ajusta comportamentos globais. Todo o "arranque" do Laravel passa por providers. A lista dos ativos está em `bootstrap/providers.php`.
 
-**O que nós colocamos.** Só o `AppServiceProvider.php`, que faz duas coisas no método `boot()`:
+**O que nós colocamos.** Só o `AppServiceProvider.php`, que faz quatro coisas no método `boot()` (as duas últimas desde a Etapa 18):
 
 1. **`Schema::defaultTimePrecision(null)`**: sem isso, `timestampTz()` nas migrations geraria `timestamp(0) with time zone` (sem fração de segundo) em vez do `TIMESTAMPTZ` dos scripts SQL. **Não remover.** Se for removido, a validação de schema (ver [`backend/scripts/validacao/`](#backendscriptsvalidacao)) falha.
 2. **O limitador `dispositivo`**: `RateLimiter::for('dispositivo', ...)`: 10 requisições por minuto, com a chave sendo o `id` do dispositivo. O nome `throttle:dispositivo` nas rotas aponta para cá. Ele lê o dispositivo de `$request->attributes`, onde o middleware `dispositivo` o deixou: de novo, por isso a ordem importa.
+3. **`Sanctum::getAccessTokenFromRequestUsing(fn () => null)`**: desliga a busca de token Bearer do Sanctum. Usamos só sessão; sem esta linha, o token do ESP32 (`Bearer 1.xxx`) numa rota de usuário faria o Sanctum procurar a tabela `personal_access_tokens`, que não existe, e a resposta seria 500. **Não remover.**
+4. **O limitador `login`**: 5 tentativas por minuto por e-mail + IP (`throttle:login`), contra tentativa de senha em série.
 
 ---
 
@@ -546,7 +627,8 @@ Ambos só rodam em ambiente `local` ou `testing` (o `provisionar` aceita `--forc
 | Bloco | O que faz |
 |---|---|
 | `withRouting` | liga `routes/web.php`, `routes/api.php`, `routes/console.php` e a rota `/up` (health check padrão do Laravel, diferente do nosso `/api/v1/health`). O prefixo `api` das rotas de API vem daqui. |
-| `withMiddleware` → `alias` | cria os apelidos `dispositivo` (`AutenticarDispositivo`) e `corpo.json` (`ExigirCorpoJson`) para as rotas. |
+| `withMiddleware` → `alias` | cria os apelidos `dispositivo` (`AutenticarDispositivo`), `corpo.json` (`ExigirCorpoJson`) e `usuario.ativo` (`GarantirAcessoAtivo`) para as rotas. |
+| `withMiddleware` → `redirectGuestsTo(fn () => null)` | (Etapa 18) o padrão do Laravel manda o visitante não autenticado para `route('login')`, que não existe; num pedido sem `Accept: application/json` isso viraria 500. Sem redirecionamento, o `ErroApi` responde 401. **Não remover.** |
 | `withMiddleware` → `prependToPriorityList` | garante que `AutenticarDispositivo` rode **antes** do `ThrottleRequests` (ver [`app/Http/Middleware/`](#a-ordem-dos-middlewares-importa-e-tem-uma-armadilha)). |
 | `withExceptions` → `shouldRenderJsonWhen` | exceções em `api/*` (ou com `Accept: application/json`) são renderizadas como JSON. |
 | `withExceptions` → `render` | toda exceção em `api/*` passa pelo `ErroApi::deExcecao()`. A decisão é pelo **caminho**, então vale até sem `Accept: application/json`, e até para 404 e 405, que acontecem antes de qualquer middleware. |
@@ -560,25 +642,38 @@ Ambos só rodam em ambiente `local` ou `testing` (o `provisionar` aceita `--forc
 | Arquivo | Para quê, em geral | No RenVia |
 |---|---|---|
 | `web.php` | Páginas web com navegador: sessão, cookie, proteção CSRF. | Só a rota padrão do scaffold (`/`). **Não usamos:** o frontend é um projeto React separado. |
-| `api.php` | APIs consumidas por programas: sem sessão, sem cookie, normalmente com token. Todas as rotas ganham o prefixo `/api`. | **É onde está toda a API.** |
+| `api.php` | APIs consumidas por programas: sem sessão, sem cookie, normalmente com token. Todas as rotas ganham o prefixo `/api`. | **É onde está toda a API**, inclusive as rotas de usuário, que ligam sessão e cookie só para o próprio grupo (Sanctum SPA). |
 | `console.php` | Comandos de terminal (`php artisan algum:comando`) escritos como funções. | Só o exemplo `inspire` do scaffold. Sem uso. |
 
-**Por que criamos o `api.php` manualmente.** Em um projeto Laravel recente o `api.php` **não existe** até você rodar `php artisan install:api`. Esse comando também instalaria o **Sanctum** (biblioteca de autenticação por token para *usuários*) e criaria a migration `personal_access_tokens`, sem nenhum consumidor. A equipe decidiu não instalar o Sanctum agora: a autenticação do dispositivo (contrato §2) é própria e não depende dele. O Sanctum volta a ser pauta na etapa de autenticação de usuário (`CLAUDE.md` §9).
+**Por que criamos o `api.php` manualmente.** Em um projeto Laravel recente o `api.php` **não existe** até você rodar `php artisan install:api`. Esse comando também instalaria o **Sanctum** (biblioteca de autenticação por token para *usuários*) e criaria a migration `personal_access_tokens`, sem nenhum consumidor. A autenticação do dispositivo (contrato §2) é própria e não depende dele. Na Etapa 18 o Sanctum foi instalado **só pelo Composer**, com o config publicado à parte (`--tag=sanctum-config`): **nunca** rode `install:api`, que publicaria a migration de tokens e ofereceria rodar `migrate` (`CLAUDE.md` §9.1).
 
-O `routes/api.php` atual:
+O `routes/api.php` atual (resumido; o arquivo tem os comentários):
 
 ```php
 Route::prefix('v1')->group(function () {
     Route::get('/health', HealthController::class);
 
+    // Dispositivos: token próprio. Sem sessão, cookie ou CSRF.
     Route::middleware(['dispositivo', 'throttle:dispositivo'])->group(function () {
         Route::get('/dispositivo', DispositivoController::class);
         Route::post('/telemetria', TelemetriaController::class)->middleware('corpo.json');
     });
+
+    // Usuários: sessão por cookie (Sanctum SPA), só neste grupo.
+    Route::middleware(EnsureFrontendRequestsAreStateful::class)->group(function () {
+        Route::post('/auth/login', LoginController::class)->middleware('throttle:login');
+
+        Route::middleware(['auth:sanctum', 'usuario.ativo'])->group(function () {
+            Route::post('/auth/logout', LogoutController::class);
+            Route::get('/auth/me', UsuarioAtualController::class);
+            Route::put('/auth/senha', AlterarPropriaSenhaController::class);
+            Route::put('/usuarios/{id}/senha', RedefinirSenhaController::class);
+        });
+    });
 });
 ```
 
-O prefixo `api` vem de `bootstrap/app.php`; a versão `v1` fica aqui. Repare em quem passa por quê: o `/health` é público; as duas outras exigem token e têm throttle; só o `POST` exige corpo JSON.
+O prefixo `api` vem de `bootstrap/app.php`; a versão `v1` fica aqui. Repare em quem passa por quê: o `/health` é público; as rotas de dispositivo exigem token e têm throttle; só o `POST` de telemetria exige corpo JSON; as de usuário exigem sessão, exceto o login. A rota `/sanctum/csrf-cookie` é registrada pelo próprio Sanctum.
 
 ---
 
@@ -599,7 +694,16 @@ Na conexão `pgsql`: **`'timezone' => 'UTC'`**, fixo e **sem `env()`** de propó
 #### `config/auth.php`
 
 - O provider de usuários aponta para o nosso `App\Models\Usuario` (em vez do `User` padrão).
-- O *broker* de redefinição de senha (`passwords.users`) ainda aponta para a tabela `password_reset_tokens`, **que não existe** (a migration padrão foi removida). Está inerte, e há uma pendência registrada no `CLAUDE.md` §9 para decidir o que fazer com ele.
+- O *broker* de redefinição de senha por e-mail está **desligado** com `'passwords' => null` (Etapa 18): a senha é redefinida por um admin, não por link. **Tem de ser `null`**: o Laravel mescla este arquivo com o `config/auth.php` do próprio framework, e sem a chave (ou com `[]`) o broker padrão, apontando para a tabela inexistente `password_reset_tokens`, voltaria. Um teste confere.
+
+#### `config/sanctum.php` e `config/cors.php` (Etapa 18)
+
+- `sanctum.php`: `stateful` = origens do frontend que recebem sessão (`SANCTUM_STATEFUL_DOMAINS`, padrão `localhost:5173`, **sem** `127.0.0.1` de propósito); guard `web`; o CSRF é o `PreventRequestForgery` do Laravel 13.
+- `cors.php`: `allowed_origins = [FRONTEND_URL]` e `supports_credentials = true`. Sem credenciais o navegador descarta o cookie; com credenciais, `*` é proibido.
+
+#### `config/session.php`
+
+O valor padrão do driver passou de `database` para `file` (Etapa 18): não existe tabela `sessions`. O `.env` já usava `file`.
 
 #### `config/app.php`
 
@@ -671,6 +775,12 @@ Outras convenções de tradução (cada uma corrige uma diferença real que a va
 | `Unit/AlertaTransicoesTest.php` | A lógica dos alertas sem banco: `Lixeira::limiaresDeNivel()` e `AlertaService::transicoes()` (fronteiras de abertura e fechamento, debounce de 3, saltos de NORMAL direto a CRÍTICO e de volta, episódio que abre e fecha no mesmo lote, alerta que já estava aberto, limiares configuráveis). |
 | `Feature/AlertaServiceTest.php` | Os alertas gravados de verdade, entrando pelo `TelemetriaService` como na API: campos e instantes exatos, debounce atravessando lotes e instalações da mesma lixeira, leituras duplicadas, rejeitadas e retroativas que não avaliam, índice único dos alertas abertos, e a falha da avaliação (leituras gravadas, log e recuperação no lote seguinte). |
 | `Feature/Console/ProvisionarSimuladosTest.php`, `Feature/Console/LimparSimuladosTest.php` | Os dois comandos dos simulados, com leituras **reais e simuladas no mesmo banco** de teste: só as simuladas saem, e tudo o que é de dispositivo real fica idêntico. O arquivo de credenciais vai para um caminho temporário. |
+| `Feature/Auth/LoginTest.php` | Login, logout e `/auth/me`: falhas com resposta idêntica, 429 no 6º erro, troca da identificação da sessão, sessão real com cookie entre requisições, desativação no meio da sessão, e as armadilhas que dariam 500 (sem `Accept`; `Bearer` do ESP32 numa rota de usuário). |
+| `Feature/Auth/IsolamentoOrganizacaoTest.php` | O critério da Etapa 18: usuário de A não acessa lixeira de B nem conhecendo o id; superadmin acessa as duas. Usa uma rota registrada **só dentro do teste**: a Etapa 19 deve substituí-la pela rota real e repetir as asserções. Inclui a armadilha do `IS NULL` registrada como teste. |
+| `Feature/Auth/RedefinirSenhaTest.php` | Cada regra de papel da redefinição de senha, `papel`/`organizacao_id` proibidos no corpo, e o encerramento das sessões do alvo. |
+| `Feature/Auth/RegressaoDispositivoTest.php` | A telemetria não foi afetada: sem cookie nenhum na resposta, mesmo com `Origin` do frontend; sessão de usuário não autentica rota de dispositivo. |
+| `Feature/ArquiteturaRotasTest.php` | Regras conferidas por teste: toda rota de `/api/v1` é de dispositivo, pública listada, ou exige `auth:sanctum` + `usuario.ativo`; o stateful do Sanctum não está no grupo `api`; `personal_access_tokens` não existe; o broker de senha é `null`. |
+| `Feature/PreparaDuasOrganizacoes.php` | **Não é teste:** trait com duas organizações, cinco usuários e os helpers de sessão (`login`, `novaRequisicao`, `outroNavegador`, `usarCookieDeSessaoDe`). |
 | `Feature/PreparaTelemetria.php` | **Não é teste:** é um *trait* (bloco de código reaproveitável) que monta o cenário comum (organização, lixeira, dispositivo, instalação) e **congela o relógio** com `travelTo`, para os limites de plausibilidade serem testados com exatidão. |
 | `Feature/Api/VerificaErroApi.php` | Também um trait: a asserção `assertErroApi()`, que confere o formato de erro no JSON **bruto** (o `assertJson` do Laravel aceitaria `"detalhes": []` no lugar de `{}`). |
 | `Feature/ExampleTest.php`, `Unit/ExampleTest.php` | Sobras do scaffold do Laravel. |
@@ -726,3 +836,6 @@ Resumo de armadilhas que já apareceram:
 11. **Lote retroativo não abre nem fecha alerta.** Leitura com `medido_em` anterior ao maior já gravado da lixeira entra no histórico, mas não é avaliada (e nenhum alerta já gravado é reescrito). Por isso o histórico simulado só gera alertas certos se for enviado **do mais antigo para o mais recente, numa passada única** (README do simulador).
 12. **`duplicada` num lote do simulador não é defeito.** Se uma resposta demora mais que o timeout do cliente, ele reenvia o mesmo lote e recebe `duplicada`. Aconteceu na regeneração de 02/11/2026 (11 lotes) com o `php artisan serve` de processo único saturado; os dados e os alertas ficaram corretos (README do simulador, seção "Timeouts, retentativas e idempotência").
 13. **Um bug na avaliação dos alertas não derruba a ingestão.** O erro vai para o log (`storage/logs`) com nível `error`, e a resposta ao dispositivo é 200. Para saber se algo falhou em silêncio, olhe o log, não a resposta.
+14. **`localhost` e `127.0.0.1` são sites diferentes para o cookie de sessão.** O `php artisan serve` mostra `127.0.0.1:8000` e o Vite abre o React em `localhost:5173`. Se a página e a API estiverem em hosts diferentes, o cookie não é gravado: o login dá 403, 419, ou dá 200 e o `/auth/me` seguinte dá 401, tudo parecendo bug de código. Use o **mesmo** nome de host nos dois lados (`docs/api/contrato-usuarios.md` §1.1).
+15. **Nos testes, o CSRF não é verificado, e cookies e cabeçalhos persistem entre requisições.** O Laravel pula o CSRF quando roda testes; e o `withHeaders`/`withCookie` de uma requisição continua valendo nas seguintes, assim como o usuário guardado pelo guard. Por isso os testes de sessão usam `novaRequisicao()` e `outroNavegador()`, e o CSRF foi conferido à mão (`curl`) na Etapa 18.
+16. **`composer require "pacote:^X"` pelo `composer.bat` perde o `^`.** O `^` é o caractere de escape do `cmd.exe`, e o Composer recebe a versão exata. Chame o `composer.phar` direto pelo PHP (`CLAUDE.md` §9.1).

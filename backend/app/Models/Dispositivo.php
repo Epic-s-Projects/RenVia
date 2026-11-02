@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\IsoladoPorOrganizacao;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,6 +14,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Dispositivo extends Model
 {
+    // Isolamento por organização: scope LOCAL visivelPara($usuario), só nas rotas de usuário.
+    // O middleware AutenticarDispositivo NÃO o usa: o dispositivo se identifica pelo próprio token.
+    use IsoladoPorOrganizacao;
+
     protected $table = 'dispositivos';
 
     protected $fillable = [

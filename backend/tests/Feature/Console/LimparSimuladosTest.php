@@ -12,6 +12,7 @@ use App\Services\TelemetriaService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\LixeiraSeeder;
 use Database\Seeders\OrganizacaoSeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
@@ -375,7 +376,7 @@ class LimparSimuladosTest extends TestCase
         $leitura = Leitura::where('instalacao_id', $this->inst2->id)->firstOrFail();
         $this->alerta($this->inst2->lixeira, $leitura);
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
 
         Leitura::whereKey($leitura->id)->delete();
     }

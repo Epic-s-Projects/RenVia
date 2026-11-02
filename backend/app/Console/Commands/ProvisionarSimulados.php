@@ -201,7 +201,7 @@ class ProvisionarSimulados extends Command
 
         // Uma lixeira real com o mesmo código não pode virar simulada por engano.
         if (! str_starts_with($lixeira->descricao, self::MARCA_SIMULADA)) {
-            throw new RuntimeException("A lixeira {$codigoLixeira} já existe e não foi criada como simulada (descrição sem ".self::MARCA_SIMULADA."). Nada foi alterado nela.");
+            throw new RuntimeException("A lixeira {$codigoLixeira} já existe e não foi criada como simulada (descrição sem ".self::MARCA_SIMULADA.'). Nada foi alterado nela.');
         }
 
         $dispositivo = Dispositivo::where('organizacao_id', $organizacao->id)->where('codigo', $codigoDispositivo)->first();

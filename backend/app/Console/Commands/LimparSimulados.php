@@ -6,6 +6,7 @@ use App\Models\Dispositivo;
 use App\Models\Instalacao;
 use App\Models\Leitura;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -117,7 +118,7 @@ class LimparSimulados extends Command
      * recusa o comando inteiro, para que um erro de digitação nunca vire "apagar outra coisa".
      *
      * @param  array<int, string>  $codigos
-     * @return \Illuminate\Database\Eloquent\Collection<int, Dispositivo>
+     * @return Collection<int, Dispositivo>
      */
     private function resolverDispositivos(array $codigos)
     {

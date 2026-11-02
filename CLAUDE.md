@@ -259,6 +259,16 @@ NÃO usar upsert que atualize `recebido_em`. O primeiro recebimento deve ser pre
 - A validação em PHP cobre todas as constraints de `leituras`, inclusive os limites dos tipos `INTEGER`/`SMALLINT`. Os CHECKs do banco são a última linha de defesa.
 - **Fallback:** se o banco recusar o lote por causa dos dados (SQLSTATE classe 22 ou 23), o Service registra log `error` com as linhas e tenta item a item (cada um num savepoint). O item recusado volta `rejeitada` com `erro.codigo = "erro_persistencia"` (problema do backend, não do dado). Outros erros (conexão, deadlock) continuam virando 500.
 
+**`boot_count` tem dois significados, conforme `dispositivos.tipo`** (registro pendente desde a Etapa 16, fechado na 17):
+
+| `tipo` | O que `boot_count` é | Como evolui |
+|---|---|---|
+| `real` | A contagem de inicializações do ESP32, persistida na NVS | +1 a cada boot; um aumento SIGNIFICA reinício físico |
+| `simulado` | Um **namespace de idempotência**, não uma contagem de boot. Cada campanha do simulador recebe `max(último + 1, segundos desde 2026-01-01)`, e o valor nunca é reutilizado entre campanhas (`simulador/renvia_sim/estado.py`) | Salta milhares de unidades (os segundos decorridos) entre uma campanha e a seguinte, por construção; hoje está na casa dos 26 milhões |
+
+- **Consequência para alertas futuros:** o alerta `dispositivo_instavel` (ou equivalente), se for derivado de aumentos de `boot_count`, **NÃO pode** interpretar o aumento de um dispositivo `simulado` como reinicialização física: ele aumenta de propósito a cada campanha, sem reinício nenhum. Precisará excluir `tipo = 'simulado'` ou usar outro critério (a definir na etapa própria; não decidido). O mesmo vale para qualquer análise que compare ou conte `boot_count` entre dispositivos reais e simulados.
+- **Limite do mecanismo do simulador:** ele REDUZ o risco de colisão de chave a um nível desprezível, mas **não é garantia matemática**. Depende de o estado local persistir (`simulador/estado/`), de o relógio do PC não voltar, e, no fim, da verificação de idempotência do backend: se uma chave `(instalacao_id, boot_count, sequencia)` for reaproveitada para outro instante, a API responde `duplicada` e descarta a leitura nova sem erro (contrato §8, regra 4). Se o estado local for perdido, o simulador repete o período com chaves novas e o banco fica com o período duplicado em `(instalacao_id, medido_em)`, onde não há unicidade (ver `simulador/README.md`).
+
 ### 11.3 medido_em vs recebido_em
 
 - `medido_em`: momento da medição pelo dispositivo.
@@ -466,7 +476,7 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 14. Endpoint de telemetria — concluída
 15. Documento de arquitetura do backend (`docs/arquitetura-backend.md`) — concluída
 16. Simulador de dispositivos (`simulador/`) e comandos `renvia:provisionar-simulados` / `renvia:limpar-simulados` — concluída
-17. AlertaService: alertas de nível com histerese e debounce (§12.1) — concluída; a regeneração do histórico simulado no banco `renvia` é passo separado, pendente de aprovação
+17. AlertaService: alertas de nível com histerese e debounce (§12.1) — concluída. O histórico simulado de 30 dias foi regenerado no banco `renvia` em 2026-11-02 (166 alertas de atenção e 78 críticos, todos fechados; REN-001 intacta). Documentação fechada em `docs/arquitetura-backend.md` e `simulador/README.md`
 
 As etapas seguintes serão definidas conforme o projeto avançar.
 

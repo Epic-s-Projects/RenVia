@@ -10,7 +10,9 @@ Guia para quem vai trabalhar no backend (`RenVia/backend/`) e não acompanhou a 
 - `CLAUDE.md`: as regras do projeto e as decisões já tomadas.
 - `database/*.sql` (na raiz do repositório): os scripts SQL, fonte de verdade da modelagem.
 
-**Estado em que este documento foi escrito (Etapa 15).** Existem três rotas: `GET /api/v1/health`, `GET /api/v1/dispositivo` e `POST /api/v1/telemetria`. Não existem ainda alertas, eventos, coletas, consultas para o dashboard, autenticação de usuário nem isolamento por organização. Onde um conceito é descrito mas ainda não existe no código, o texto avisa.
+**Estado do documento.** Escrito na Etapa 15 e atualizado na Etapa 17 (alertas de nível e comandos dos dispositivos simulados). Existem três rotas: `GET /api/v1/health`, `GET /api/v1/dispositivo` e `POST /api/v1/telemetria`. Existem os alertas de nível (`nivel_atencao` e `nivel_critico`), gerados dentro da ingestão de telemetria. Não existem ainda eventos, coletas, os alertas `temperatura_anomala` e `dispositivo_silencioso`, consultas para o dashboard, autenticação de usuário nem isolamento por organização. Onde um conceito é descrito mas ainda não existe no código, o texto avisa.
+
+**Fora do backend:** a pasta `RenVia/simulador/` (Python, sem dependências) gera leituras sintéticas e as envia por esta mesma API, como o ESP32 enviará. Tem README próprio e não é descrita aqui; o que interessa a quem lê este documento é que ela usa a API pública, sem acesso ao banco, e que o backend tem dois comandos para prepará-la (seção [`app/Console/Commands/`](#appconsolecommands)).
 
 ---
 
@@ -25,6 +27,7 @@ Guia para quem vai trabalhar no backend (`RenVia/backend/`) e não acompanhou a 
    - [`app/Http/Requests/`](#apphttprequests)
    - [`app/Http/Respostas/`](#apphttprespostas)
    - [`app/Services/`](#appservices)
+   - [`app/Console/Commands/`](#appconsolecommands)
    - [`app/Providers/`](#appproviders)
    - [`bootstrap/app.php`](#bootstrapappphp)
    - [`routes/`](#routes)
@@ -33,6 +36,7 @@ Guia para quem vai trabalhar no backend (`RenVia/backend/`) e não acompanhou a 
    - [`database/seeders/`](#databaseseeders)
    - [`tests/`](#tests)
    - [`backend/scripts/validacao/`](#backendscriptsvalidacao)
+   - [`backend/scripts/alertas/`](#backendscriptsalertas)
 4. [Coisas que surpreendem](#4-coisas-que-surpreendem)
 
 ---
@@ -69,14 +73,23 @@ POST /api/v1/telemetria
   5. TelemetriaController
        │   só entrega os dados ao Service e monta a resposta
        ▼
-  6. TelemetriaService
-       │   valida cada item, calcula ocupação e peso, grava
+  6. TelemetriaService  (fase 1, fora de transação)
+       │   valida cada item, resolve o tempo, calcula ocupação e peso
        ▼
-  7. PostgreSQL
-           trava o dispositivo, INSERT ... ON CONFLICT DO NOTHING RETURNING
+  ┌─ UMA transação curta no PostgreSQL (TelemetriaService::gravar) ──────────┐
+  │ 7. trava o dispositivo e a lixeira (SELECT ... FOR UPDATE)               │
+  │      INSERT ... ON CONFLICT DO NOTHING RETURNING                         │
+  │      atualiza rssi e firmware do dispositivo                             │
+  │       │                                                                  │
+  │       ▼                                                                  │
+  │ 8. AlertaService  (depois do INSERT, na MESMA transação, num savepoint)  │
+  │      abre e fecha alertas com as leituras aceitas                        │
+  └───────────────────────────────────┬──────────────────────────────────────┘
+                                      ▼
+                                   COMMIT
 ```
 
-Se qualquer etapa falhar, a requisição **para ali** e as seguintes não rodam. Todo erro sai no mesmo formato JSON (seção [`app/Http/Respostas/`](#apphttprespostas)):
+Se qualquer etapa falhar, a requisição **para ali** e as seguintes não rodam. A exceção é a etapa 8: se a avaliação dos alertas falhar, as leituras já inseridas **são gravadas mesmo assim** (ver o passo 8). Todo erro sai no mesmo formato JSON (seção [`app/Http/Respostas/`](#apphttprespostas)):
 
 ```json
 {"erro": {"codigo": "nao_autenticado", "mensagem": "Token ausente ou inválido.", "detalhes": {}}}
@@ -161,7 +174,21 @@ Só falhas que **não** vêm dos dados viram erro de requisição: queda de cone
 
 #### 7. PostgreSQL
 
-Dentro de uma transação curta: trava a linha do dispositivo (`SELECT … FOR UPDATE`), descobre o maior `medido_em` já conhecido, insere o lote em um único `INSERT … ON CONFLICT DO NOTHING RETURNING` e, se for o caso, atualiza `rssi` e `firmware` do dispositivo. O que voltou no `RETURNING` é `aceita`; o que não voltou é `duplicada`.
+Dentro de uma transação curta: trava a linha do dispositivo e, logo depois, a da lixeira (`SELECT … FOR UPDATE`, sempre nessa ordem), descobre o maior `medido_em` já conhecido, insere o lote em um único `INSERT … ON CONFLICT DO NOTHING RETURNING` e, se for o caso, atualiza `rssi` e `firmware` do dispositivo. O que voltou no `RETURNING` é `aceita`; o que não voltou é `duplicada`.
+
+#### 8. `AlertaService` — alertas de nível
+
+Roda **depois do INSERT e dentro da mesma transação**, só com as leituras `aceita` (uma `duplicada` ou `rejeitada` nunca reavalia). Decide se alguma leitura **abre ou fecha** um alerta de atenção ou crítico. Os alertas **não aparecem na resposta**: a resposta continua sendo a do passo 6.
+
+| Situação | O que acontece |
+|---|---|
+| 3 leituras seguidas ≥ limiar, sem alerta aberto desse tipo | abre o alerta (`INSERT` em `alertas`) |
+| 3 leituras seguidas < limiar − histerese, com o alerta aberto | fecha o alerta (`UPDATE`, `motivo_resolucao = 'histerese'`) |
+| Leitura com `medido_em` **anterior** ao maior já gravado da lixeira (lote retroativo) | é gravada, mas **não** abre nem fecha nada, e nenhum alerta já gravado é reescrito |
+| A avaliação lança erro (bug nosso) | volta só até o **savepoint**: as leituras ficam gravadas, o erro vai para o log e a resposta continua 200. O lote seguinte recupera o estado sozinho |
+| Deadlock ou queda de conexão (SQLSTATE classes 40 e 08) | invalida a transação inteira: 500 `erro_interno`, o firmware reenvia |
+
+**Por que na mesma transação:** se a avaliação rodasse depois do commit e falhasse, o reenvio do lote voltaria `duplicada`, nunca reavaliaria, e a transição se perderia de vez. **Por que num savepoint:** um bug no `AlertaService` não pode parar toda a ingestão de leituras. O conceito está na seção [Histerese e debounce](#histerese-e-debounce-por-que-o-alerta-abre-em-90--e-fecha-em-85-).
 
 ### O que acontece com cada dado, de ponta a ponta
 
@@ -230,13 +257,13 @@ Regras que valem para a implementação futura (`CLAUDE.md` §7):
 
 - Para `admin` e `operador`, a organização vem do **usuário autenticado**, nunca de um campo enviado pelo frontend.
 - O filtro por organização deve ficar em **um lugar só** (um *scope* ou *service*), não repetido em cada controller.
-- O banco **não** impede ligar um dispositivo de uma organização a uma lixeira de outra (um `CHECK` não consulta outra tabela). Quem criar uma instalação **deve** validar isso na aplicação, ou há vazamento entre organizações. Hoje só o `InstalacaoSeeder` faz essa validação, porque ainda não há tela nem API para criar instalações.
+- O banco **não** impede ligar um dispositivo de uma organização a uma lixeira de outra (um `CHECK` não consulta outra tabela). Quem criar uma instalação **deve** validar isso na aplicação, ou há vazamento entre organizações. Hoje só o `InstalacaoSeeder` e o comando `renvia:provisionar-simulados` fazem essa validação, porque ainda não há tela nem API para criar instalações.
 
 > **Estado atual:** o isolamento por organização **ainda não está implementado**. Os comentários do `Lixeira` dizem que o *Global Scope* entra na etapa de multi-tenancy, depois da autenticação de usuário. A API de telemetria é segura hoje porque a organização vem do dispositivo autenticado, e não de algo enviado pelo cliente.
 
-### Histerese: por que o alerta abre em 90 % e fecha em 85 %
+### Histerese e debounce: por que o alerta abre em 90 % e fecha em 85 %
 
-> **Ainda não implementado.** O `AlertaService` é etapa própria. O conceito importa porque ele define regras do banco que já existem (`limiar_atencao`, `limiar_critico`, `histerese_pct` em `lixeiras`; índice parcial em `alertas`).
+> **Implementado na Etapa 17** (`AlertaService`; regras completas em `CLAUDE.md` §12.1). Cobre só `nivel_atencao` e `nivel_critico`. `temperatura_anomala` e `dispositivo_silencioso` ainda não existem.
 
 Imagine um alerta que abre em 90 % e fecha em 90 %. A lixeira está em 89 %, o sensor oscila ±2 e a leitura vai 89, 91, 89, 90, 88, 91… O alerta abriria e fecharia a cada leitura, enchendo o dashboard de notificações para **um único problema**.
 
@@ -250,6 +277,35 @@ Imagine um alerta que abre em 90 % e fecha em 90 %. A lixeira está em 89 %, o s
 | ATENÇÃO → NORMAL | ocupação **< 65** |
 
 Depois de abrir em 90, a oscilação entre 86 e 91 não fecha nem reabre nada: o alerta só se encerra quando a ocupação cai de fato abaixo de 85. O resultado é **um alerta por episódio**, não um por leitura. O índice único parcial `(lixeira_id, tipo) WHERE resolvido_em IS NULL` impede, no banco, dois alertas abertos do mesmo tipo na mesma lixeira. Detalhes: `CLAUDE.md` §12.
+
+#### O debounce: histerese sozinha não basta
+
+A histerese resolve a oscilação **em torno** do limiar. Ela não resolve **uma leitura isolada errada**: um único eco desviado do sensor para baixo, no meio de um alerta, fecharia o alerta, e a leitura seguinte o reabriria, partindo um episódio em dois. Por isso a regra tem uma segunda camada, o **debounce** (do inglês, "antirressalto"): é preciso **3 leituras seguidas** do mesmo lado do limite, tanto para abrir quanto para fechar (`AlertaService::N = 3`).
+
+Cada tipo de alerta é um **comparador independente**, com a sua histerese e o seu contador:
+
+| Comparador | Abre com 3 leituras seguidas | Fecha com 3 leituras seguidas |
+|---|---|---|
+| Atenção | ≥ `limiar_atencao` (70) | < `limiar_atencao` − `histerese_pct` (65) |
+| Crítico | ≥ `limiar_critico` (90) | < `limiar_critico` − `histerese_pct` (85) |
+
+Consequências que surpreendem quem lê o dashboard:
+
+- **O estado da lixeira (NORMAL, ATENÇÃO, CRÍTICO) não é uma coluna.** É derivado dos alertas abertos: crítico aberto = CRÍTICO; só atenção aberta = ATENÇÃO; nenhum = NORMAL. Os contadores do debounce também não são guardados: vêm das últimas leituras da lixeira.
+- **Os dois tipos são aninhados sem código extra:** uma lixeira que passa de 90 % abre o crítico e já tinha aberto a atenção. Um episódio de enchimento completo gera 1 alerta de atenção, mais 1 crítico se chegar ao limiar crítico.
+- **Há um atraso de propósito.** O debounce conta leituras, não tempo: o alerta nasce na 3ª leitura, cerca de (3 − 1) × `intervalo_envio_s` depois de a ocupação cruzar o limiar (30 min na lixeira padrão, de 900 s).
+- **`aberto_em` é o `medido_em` da 3ª leitura**, a que confirmou, não o da primeira. E `created_at` do alerta é o instante em que o backend o gravou. Num histórico enviado de uma vez (como o do simulador) o alerta tem `aberto_em` semanas **antes** de `created_at`, e isso é o esperado.
+- **Consecutivas** são contadas por `medido_em` entre as leituras da **lixeira** (todas as instalações dela), não pela ordem de chegada nem por `sequencia`. Uma troca de dispositivo não zera o debounce.
+
+Por que 3 e não 1 ou 2: foi simulado sobre as leituras sintéticas de 19 lixeiras em 30 dias (tabela em `CLAUDE.md` §12.1). Sem debounce saíam 268 alertas de atenção, e 41 deles eram reabertos em até 4 leituras. Com 3 para abrir e 3 para fechar, 173 e nenhuma reabertura.
+
+#### Um exemplo real: 5,4 dias em atenção
+
+Os números abaixo vêm do histórico sintético de 30 dias, regenerado em 2026-11-02 (244 alertas: 166 de atenção, 78 críticos, todos já fechados). O episódio de atenção **mais longo** é o da lixeira simulada REN-012: abriu em 2026-10-16 às 00:29 UTC e fechou em 2026-10-21 às 10:14 UTC, **129,75 horas, aproximadamente 5,4 dias consecutivos em estado de atenção**. Dentro dele houve um alerta crítico de 114,5 h (aberto em 2026-10-16 às 15:45 UTC e fechado no mesmo instante).
+
+A causa foi **confirmada**, não suposta: o simulador não grava o nível verdadeiro em arquivo, então o `mundo.py` foi executado com a mesma semente (`renvia-sim|REN-012|1`) e o mesmo período. As rondas de coleta de sexta (16/10) e de segunda (19/10), às 06:30 locais, foram **puladas** pelo modelo (a chance de pular uma ronda é de 10 %, um palpite do simulador; duas seguidas na mesma lixeira são raras, mas há 19 lixeiras e um mês de rondas). Entre a abertura e a ronda de quarta (21/10) o nível verdadeiro ficou entre 70,7 % e 100 %. A ronda de quarta esvaziou a lixeira, e o alerta fechou cerca de 45 min depois, quando a 3ª leitura abaixo de 65 % confirmou.
+
+Serve como exemplo concreto de **permanência prolongada em condição operacional indesejada**. É dado sintético: ilustra como a lógica se comporta, não estima uma operação real.
 
 ---
 
@@ -272,7 +328,7 @@ Os caminhos abaixo são relativos a `RenVia/backend/`.
 |---|---|---|
 | `Organizacao` | tem muitos `usuarios`, `lixeiras`, `dispositivos` | raiz do multi-tenancy |
 | `Usuario` | pertence a `organizacao`; tem muitas `coletas` | estende `Authenticatable` para a futura autenticação; `password` com cast `hashed` e escondido (`$hidden`) |
-| `Lixeira` | pertence a `organizacao`; tem muitas `instalacoes`, `alertas`, `coletas` | tem `ocupacaoPara()` (abaixo) |
+| `Lixeira` | pertence a `organizacao`; tem muitas `instalacoes`, `alertas`, `coletas` | tem `ocupacaoPara()` e `limiaresDeNivel()` (abaixo) |
 | `Dispositivo` | pertence a `organizacao`; tem muitas `instalacoes` | `token_hash` em `$hidden`: nunca sai em JSON; online/offline **não é coluna** (deriva de `ultimo_contato_em`) |
 | `Instalacao` | pertence a `dispositivo` e `lixeira`; tem muitas `leituras` e `eventos` | tem `pesoKgPara()` (abaixo) e o escopo `ativa()` |
 | `Leitura` | pertence a `instalacao`; tem muitos `alertas` (os que ela abriu) | `$timestamps = false`: registro imutável |
@@ -286,9 +342,9 @@ Os caminhos abaixo são relativos a `RenVia/backend/`.
 - **`$timestamps = false` em `Leitura` e `Evento`:** o Eloquent costuma gerir `created_at` e `updated_at`. Essas duas tabelas não têm as colunas (nunca são alteradas), então o Model precisa avisar.
 - **Nomes de coluna em português** (`codigo`, `ocupacao_pct`, `encerrada_em`). A exceção é `Usuario`, cuja coluna do nome é `name`, e não `nome`.
 
-#### Os dois métodos de cálculo
+#### Os métodos de cálculo
 
-São funções puras (dependem só dos próprios dados do Model, não consultam o banco), por isso são testadas sem banco em `tests/Unit/CalculoLeituraTest.php`.
+São funções puras (dependem só dos próprios dados do Model, não consultam o banco). `ocupacaoPara()` e `pesoKgPara()` são testadas sem banco em `tests/Unit/CalculoLeituraTest.php`; `limiaresDeNivel()`, em `tests/Unit/AlertaTransicoesTest.php`.
 
 **`Lixeira::ocupacaoPara(int $distanciaMm): int`**
 
@@ -305,6 +361,17 @@ peso_kg = (peso_raw − peso_offset) / peso_escala
 ```
 
 Devolve `NULL` quando falta o `peso_raw` ou a calibração (módulo de peso não instalado ou não calibrado) ou quando o resultado passa de 999,999 (não cabe em `NUMERIC(6,3)`). Resultado negativo (deriva do zero) vira 0. Ordem: calcular, arredondar para 3 casas, só então aplicar os limites. Devolve **texto** com 3 casas para gravar o valor exato, sem representação binária de `float`. Regra: `CLAUDE.md` §11.4, contrato §9.2.
+
+**`Lixeira::limiaresDeNivel(): array`**
+
+Devolve, para os dois tipos de alerta de nível, a severidade e os dois limites daquela lixeira: `abre` é o limiar e `fecha` é o limiar menos `histerese_pct`.
+
+```php
+['nivel_atencao' => ['severidade' => 'atencao', 'abre' => 70, 'fecha' => 65],
+ 'nivel_critico' => ['severidade' => 'critico', 'abre' => 90, 'fecha' => 85]]
+```
+
+Os valores vêm **sempre** das colunas da lixeira (`limiar_atencao`, `limiar_critico`, `histerese_pct`), nunca fixos no código. É o que o `AlertaService` consulta.
 
 ---
 
@@ -402,7 +469,7 @@ A conexão com o Laravel é feita em `withExceptions` no `bootstrap/app.php`: to
 
 **Por que usamos.** Regra de negócio dentro do controller só é testável fazendo requisição HTTP. Num Service dá para testar a lógica direto, sem subir rota nem autenticar: é o que `tests/Feature/TelemetriaServiceTest.php` faz, passando um dispositivo e uma instalação diretamente.
 
-**O que nós colocamos.** Um arquivo.
+**O que nós colocamos.** Dois arquivos: `TelemetriaService` (a chegada das leituras) e `AlertaService` (os alertas que as leituras abrem e fecham). O primeiro chama o segundo.
 
 #### `TelemetriaService.php`
 
@@ -418,16 +485,44 @@ Concentra tudo o que acontece quando uma leitura chega. Não depende de HTTP: re
 
 **Fase 2: uma transação curta**
 
-1. `SELECT … FOR UPDATE` na linha do dispositivo. Isso **serializa** requisições do mesmo dispositivo: se duas chegam juntas com as mesmas leituras, a segunda espera a primeira terminar e as vê como `duplicada`.
+1. `SELECT … FOR UPDATE` na linha do dispositivo. Isso **serializa** requisições do mesmo dispositivo: se duas chegam juntas com as mesmas leituras, a segunda espera a primeira terminar e as vê como `duplicada`. Em seguida, o mesmo `FOR UPDATE` na linha da **lixeira**, sempre nessa ordem (dispositivo → lixeira, para não haver *deadlock*): o alerta é da lixeira, e numa troca de dispositivo a última requisição do antigo pode estar em andamento junto com a do novo.
 2. Lê o maior `medido_em` já conhecido do dispositivo (**todas** as instalações dele, não só a ativa).
-3. **Um único** `INSERT … ON CONFLICT (instalacao_id, boot_count, sequencia) DO NOTHING RETURNING` para o lote todo. O `RETURNING` devolve só as linhas realmente inseridas: é assim que se sabe `aceita` ou `duplicada`.
+3. **Um único** `INSERT … ON CONFLICT (instalacao_id, boot_count, sequencia) DO NOTHING RETURNING` para o lote todo. O `RETURNING` devolve só as linhas realmente inseridas (com o `id` delas): é assim que se sabe `aceita` ou `duplicada`.
 4. Atualiza `dispositivos.rssi` **somente** se a leitura aceita é estritamente mais recente que a mais recente já conhecida (`CLAUDE.md` §10.3). Sem essa regra, um lote retroativo (store-and-forward após uma queda longa de Wi-Fi) sobrescreveria o sinal atual com um valor antigo. Também atualiza `firmware`, se enviado e diferente.
+5. **Chama o `AlertaService`** com as leituras aceitas, ainda dentro da transação, num *savepoint* (`avaliarAlertas()`). Depois disso vem o commit.
 
 **Por que a fase 1 fica fora da transação:** o lock da fase 2 bloqueia até o `UPDATE ultimo_contato_em` de uma requisição concorrente do middleware. Quanto menos tempo durar a transação, menos essa espera pesa.
 
 **O fallback item a item.** Se o banco recusar o lote por causa dos **dados** (erro SQLSTATE de classe 22 ou 23, por exemplo um `CHECK`), isso é um bug nosso: a validação deveria ter barrado. Devolver 500 faria o ESP32 reenviar o mesmo lote para sempre e a fila nunca esvaziaria. O Service então registra um log `error` com as linhas e tenta item a item (cada um em um *savepoint*, para que a falha de um não aborte a transação inteira do PostgreSQL). O item problemático volta `rejeitada` com `erro_persistencia`; os demais são gravados. Erros que não vêm dos dados (conexão, *deadlock*) seguem como 500.
 
 **Tempos como texto.** Os instantes vão ao banco como texto ISO com `Z` e microssegundos (`2026-10-30T18:38:49.199644Z`), nunca como objeto Carbon. Um Carbon vira `Y-m-d H:i:s`, sem fuso e sem frações de segundo, o que reabriria o bug da Etapa 13 (ver [`config/`](#config)) e faria duas leituras do mesmo segundo parecerem iguais.
+
+#### `AlertaService.php`
+
+Decide quando uma lixeira abre e fecha alertas de nível. Chamado só pelo `TelemetriaService`, **depois do INSERT e dentro da mesma transação**; não abre transação própria nem conhece HTTP. O conceito (histerese e debounce) está na [seção 2](#histerese-e-debounce-por-que-o-alerta-abre-em-90--e-fecha-em-85-); aqui, como o código se divide:
+
+- **`transicoes()`** é uma função **pura**: recebe os limiares, quais alertas já estão abertos, as últimas leituras anteriores ao lote e as leituras novas, e devolve a lista do que abrir e fechar. Não consulta banco. É onde mora a regra, e por isso é testada sem banco (`tests/Unit/AlertaTransicoesTest.php`).
+- **`avaliar()`** é a parte que consulta e grava: busca as N − 1 leituras anteriores da lixeira (de **todas** as instalações dela) e os alertas abertos, descarta as leituras retroativas (anteriores à "fronteira", o maior `medido_em` já gravado), chama `transicoes()` e grava o resultado. Testado com banco em `tests/Feature/AlertaServiceTest.php`.
+- **Custo:** 3 consultas por **lote**, não por leitura (lock da lixeira, últimas leituras, alertas abertos).
+- Grava pelo *query builder*, não pelo Eloquent, pelo mesmo motivo do `TelemetriaService`: os instantes vão como texto ISO com `Z` e microssegundos. Como o Eloquent não participa, `created_at` e `updated_at` são preenchidos no próprio código.
+- `leitura_abertura_id` aponta para a 3ª leitura (a que confirmou); `valor_disparo` é a ocupação dela; `motivo_resolucao` é sempre `'histerese'` por enquanto (quando existirem coletas, a coleta resolverá os alertas abertos com o motivo `'coleta'`).
+
+**O que ainda não existe:** `temperatura_anomala`, `dispositivo_silencioso`, e a diferença entre **reconhecer** e **resolver** um alerta (`CLAUDE.md` §12.1, pendências). Hoje todo alerta só fecha pela própria leitura.
+
+---
+
+### `app/Console/Commands/`
+
+**O que é.** Comandos de terminal próprios, no estilo de `php artisan migrate`. O Laravel descobre sozinho qualquer classe de `Commands/` que estenda `Command`; o nome vem do `$signature`. (Não confundir com `routes/console.php`, que define comandos como funções e aqui só tem o exemplo `inspire`.)
+
+**O que nós colocamos.** Dois comandos que preparam e desfazem os **dispositivos simulados** usados pelo simulador (`RenVia/simulador/`):
+
+| Comando | O que faz |
+|---|---|
+| `php artisan renvia:provisionar-simulados --ate=N` | Cria as lixeiras `REN-002..REN-N` e os dispositivos `SIM-002..SIM-N` (`tipo = 'simulado'`), com a instalação ativa, e grava os tokens em `storage/app/private/simulador-credenciais.json` (ignorado pelo Git; os tokens **não** são impressos no terminal). É idempotente e valida que dispositivo e lixeira são da mesma organização. Recusa tocar em dispositivo `real`. |
+| `php artisan renvia:limpar-simulados` | Apaga as **leituras** dos dispositivos simulados, para o histórico sintético poder ser refeito (não há unicidade em `(instalacao_id, medido_em)`, então reenviar um período duplicaria as linhas). Sem `--confirmar` só mostra o que apagaria. Com `--incluir-alertas`, apaga também os alertas abertos por essas leituras, porque a FK `RESTRICT` de `alertas.leitura_abertura_id` impede apagar a leitura. |
+
+Ambos só rodam em ambiente `local` ou `testing` (o `provisionar` aceita `--force` para sair disso; o `limpar` não tem como forçar), e nenhum toca na REN-001 nem no ESP32-001, o dispositivo **real**. A cadeia completa para regenerar o histórico está no README do simulador, e o conceito é: limpar → zerar o estado do simulador → reenviar numa passada cronológica única, para que toda leitura seja avaliada pelo `AlertaService`.
 
 ---
 
@@ -573,13 +668,16 @@ Outras convenções de tradução (cada uma corrige uma diferença real que a va
 | `Feature/Api/TelemetriaApiTest.php` | O endpoint pela rota: estrutura da resposta, lote parcial, 400/413/415/422/429, e a **ordem dos middlewares** (autenticação antes do corpo, throttle depois da autenticação). |
 | `Feature/TelemetriaServiceTest.php` | A regra de negócio chamando o Service direto: validação por item, idempotência, derivados, tempo (modos A e B, limites inclusivos), atualização do `rssi`/`firmware` e o fallback item a item. O maior arquivo de testes. |
 | `Feature/FusoHorarioTest.php` | Regressão do bug de fuso (Etapa 13): sessão em UTC, Eloquent contra `clock_timestamp()`, binding Carbon e round-trip. |
+| `Unit/AlertaTransicoesTest.php` | A lógica dos alertas sem banco: `Lixeira::limiaresDeNivel()` e `AlertaService::transicoes()` (fronteiras de abertura e fechamento, debounce de 3, saltos de NORMAL direto a CRÍTICO e de volta, episódio que abre e fecha no mesmo lote, alerta que já estava aberto, limiares configuráveis). |
+| `Feature/AlertaServiceTest.php` | Os alertas gravados de verdade, entrando pelo `TelemetriaService` como na API: campos e instantes exatos, debounce atravessando lotes e instalações da mesma lixeira, leituras duplicadas, rejeitadas e retroativas que não avaliam, índice único dos alertas abertos, e a falha da avaliação (leituras gravadas, log e recuperação no lote seguinte). |
+| `Feature/Console/ProvisionarSimuladosTest.php`, `Feature/Console/LimparSimuladosTest.php` | Os dois comandos dos simulados, com leituras **reais e simuladas no mesmo banco** de teste: só as simuladas saem, e tudo o que é de dispositivo real fica idêntico. O arquivo de credenciais vai para um caminho temporário. |
 | `Feature/PreparaTelemetria.php` | **Não é teste:** é um *trait* (bloco de código reaproveitável) que monta o cenário comum (organização, lixeira, dispositivo, instalação) e **congela o relógio** com `travelTo`, para os limites de plausibilidade serem testados com exatidão. |
 | `Feature/Api/VerificaErroApi.php` | Também um trait: a asserção `assertErroApi()`, que confere o formato de erro no JSON **bruto** (o `assertJson` do Laravel aceitaria `"detalhes": []` no lugar de `{}`). |
 | `Feature/ExampleTest.php`, `Unit/ExampleTest.php` | Sobras do scaffold do Laravel. |
 
 > **Um detalhe sobre os testes de datas:** os testes de telemetria conferem instantes contra um **literal ISO com `Z`** interpretado pelo próprio PostgreSQL, e não contra a serialização do Laravel. Se escrita e leitura estiverem deslocadas igualmente, elas "se encontram" e um teste ingênuo passa mesmo com o bug. Comparar com uma referência independente é o que pega o erro.
 
-**Lacuna conhecida:** não há teste automatizado de concorrência real (o PHPUnit usa uma conexão só). O `CLAUDE.md` registra um script manual pendente para verificar o lock com duas requisições em paralelo.
+**Lacuna conhecida:** não há teste automatizado de concorrência real (o PHPUnit usa uma conexão só), o que vale para o lock do dispositivo e para o da lixeira. O `CLAUDE.md` registra um script manual pendente para verificar o lock com duas requisições em paralelo.
 
 ---
 
@@ -598,6 +696,19 @@ Outras convenções de tradução (cada uma corrige uma diferença real que a va
 
 ---
 
+### `backend/scripts/alertas/`
+
+**O que é.** Também **pasta nossa**. Fica separada de `validacao/` porque o propósito é outro: aquela prova que o **schema** das migrations é o dos scripts SQL (e só mexe em `renvia_test`/`renvia_ref`); esta confere **dados** do banco de desenvolvimento (`renvia`) e **só lê**.
+
+| Arquivo | O que faz |
+|---|---|
+| `exportar_leituras_alertas.php` | Só `SELECT`: exporta as leituras e os alertas das lixeiras simuladas para `storage/app/private/export-alertas.json` (ignorado pelo Git). |
+| `reconstruir_alertas.py` | Reconstrói os episódios esperados pela regra do `CLAUDE.md` §12.1 e compara com os alertas gravados. Código de saída 0 se forem idênticos, 1 se houver diferença. Com `--log`, relata os lotes do simulador que tiveram timeout e retentativa. |
+
+**O que prova e o que não prova:** confere a implementação (`AlertaService`) **contra a especificação** do §12.1; não é um oráculo independente dela (é uma segunda implementação da mesma regra). Só vale para histórico enviado numa passada cronológica: leituras retroativas não avaliam alertas por design, então um histórico fora de ordem diverge sem que haja bug. O cabeçalho do script detalha. O uso está no README do simulador ("Regenerar o histórico com alertas").
+
+---
+
 ## 4. Coisas que surpreendem
 
 Resumo de armadilhas que já apareceram:
@@ -610,3 +721,8 @@ Resumo de armadilhas que já apareceram:
 6. **O token do dispositivo só existe em claro na saída do seeder.** O banco guarda o hash, que não é reversível. Se perdeu o token, não há como recuperá-lo; é preciso emitir outro (rotação ainda não implementada).
 7. **Há duas pastas `database/`.** `RenVia/database/` (scripts SQL, fonte de verdade) e `RenVia/backend/database/` (migrations e seeders do Laravel). Não confundir nem juntar.
 8. **O `/api/v1/health` não toca no banco.** Ele responde 200 mesmo com o PostgreSQL parado. Serve para saber se a **API** está de pé, não se o sistema inteiro funciona.
+9. **O alerta nasce depois da 3ª leitura, não da primeira.** A lixeira cruza 90 % às 10:00 e o alerta crítico só aparece, com `aberto_em` de 10:30, quando a 3ª leitura seguida confirma (na lixeira padrão, de 900 s). Do mesmo modo, fecha 3 leituras depois de cair abaixo de 85 %. É deliberado (seção 2, debounce).
+10. **Um alerta pode ter `aberto_em` muito anterior a `created_at`.** `aberto_em` e `resolvido_em` usam o `medido_em` da leitura, e `created_at` o instante em que o backend gravou. Num histórico enviado de uma vez, a diferença chega a semanas. Séries e durações usam `aberto_em`/`resolvido_em`.
+11. **Lote retroativo não abre nem fecha alerta.** Leitura com `medido_em` anterior ao maior já gravado da lixeira entra no histórico, mas não é avaliada (e nenhum alerta já gravado é reescrito). Por isso o histórico simulado só gera alertas certos se for enviado **do mais antigo para o mais recente, numa passada única** (README do simulador).
+12. **`duplicada` num lote do simulador não é defeito.** Se uma resposta demora mais que o timeout do cliente, ele reenvia o mesmo lote e recebe `duplicada`. Aconteceu na regeneração de 02/11/2026 (11 lotes) com o `php artisan serve` de processo único saturado; os dados e os alertas ficaram corretos (README do simulador, seção "Timeouts, retentativas e idempotência").
+13. **Um bug na avaliação dos alertas não derruba a ingestão.** O erro vai para o log (`storage/logs`) com nível `error`, e a resposta ao dispositivo é 200. Para saber se algo falhou em silêncio, olhe o log, não a resposta.

@@ -141,6 +141,84 @@ Procedimento correto:
    coberto e não envia nada.
 3. `python -m renvia_sim historico --todos --dias 30`, numa passada cronológica única. Cada dispositivo envia do
    dia mais antigo para o mais recente, então toda leitura chega depois da fronteira e é avaliada.
+4. Conferir os alertas: `cd backend`, depois `php scripts/alertas/exportar_leituras_alertas.php` e
+   `python scripts/alertas/reconstruir_alertas.py` (acrescente `--log historico.log` se a saída do `historico` foi
+   redirecionada para um arquivo, para relatar os lotes com timeout). A reconstrução recalcula os episódios a partir das
+   leituras gravadas e compara com `alertas`; termina com código 0 se forem idênticos. Detalhes, e o que ela **não**
+   prova, no cabeçalho de `backend/scripts/alertas/reconstruir_alertas.py`.
+
+## Timeouts, retentativas e idempotência
+
+Esta seção registra o que apareceu na regeneração do histórico de 30 dias (2026-11-02, `historico --todos --dias 30`,
+19 dispositivos) e como interpretar o resumo do simulador.
+
+### O que aconteceu
+
+O `php artisan serve` é de processo único e atendia 19 dispositivos (`concorrencia = 3`, `timeout_s = 10`). A latência
+das requisições que responderam foi de 2,0 s em média, 3,7 s no p95 e 9,8 s no máximo, contra o timeout de 10 s.
+Onze requisições estouraram o timeout: **uma por dispositivo**, em SIM-002 a SIM-011 (no 2º lote, `sequencia 50..99`) e em
+SIM-016 (no 1º lote, `sequencia 0..49`). O que se observou foi isto:
+
+```
+cliente envia → servidor persiste a requisição → resposta não chega a tempo
+              → cliente retenta, com as mesmas chaves → API responde "duplicada"
+```
+
+Em todos os 11 casos a retentativa voltou com `aceitas=0` e `duplicadas=N` (de 48 a 50 itens): o lote já estava gravado,
+e o simulador só não recebeu a resposta. É por isso que o resumo final mostra 48 a 50 `duplicadas` nesses dispositivos
+numa execução que partiu de um banco limpo.
+
+**Leitura correta:** nesta execução, as duplicatas foram associadas aos timeouts. Os mesmos 11 dispositivos tiveram timeout e
+lote duplicado, e não houve outro aviso no log. Isso descreve esta execução; não significa que toda `duplicada`
+resulte de timeout (um reenvio deliberado, uma retomada de lote em voo ou outra falha de rede também produzem uma).
+`duplicadas > 0` após um `historico` não é erro, e sim a idempotência do contrato §8 funcionando.
+
+É o primeiro caso registrado em que o reenvio idempotente foi exercitado **sem ter sido provocado de propósito**, em
+condições parecidas com as de uma conexão instável do ESP32 (a resposta se perde, o cliente reenvia). Ressalva: é um
+reenvio dentro da mesma execução, não uma fila guardada durante uma queda de Wi-Fi; o que se comprova é o mecanismo
+comum aos dois (reenviar com as mesmas chaves).
+
+### Duas verificações, com finalidades diferentes
+
+Depois de uma campanha com retentativas, convém rodar as duas. Nesta execução as duas deram **0**.
+
+| Verificação | O que garante | Consulta (resultado esperado: 0) |
+|---|---|---|
+| **Chave de idempotência** `(instalacao_id, boot_count, sequencia)` | É a garantia real do contrato §8: o mesmo envio nunca vira duas linhas. O banco a impõe (`uq_leituras_idempotencia`), então a consulta confirma o que a constraint já exige. | `SELECT count(*) FROM (SELECT 1 FROM leituras GROUP BY instalacao_id, boot_count, sequencia HAVING count(*) > 1) x;` |
+| **Sobreposição temporal** `(instalacao_id, medido_em)` | Verificação **complementar**, não é a chave. Pega o que a chave não pega: o mesmo instante gravado duas vezes com outro `boot_count` (o período repetido que a seção "Campanhas" descreve). O banco **não** tem unicidade aqui. | `SELECT count(*) FROM (SELECT 1 FROM leituras GROUP BY instalacao_id, medido_em HAVING count(*) > 1) x;` |
+
+A primeira pode passar com a segunda falhando (período repetido com outro `boot_count`); é essa combinação que a
+segunda existe para detectar.
+
+### Os alertas do lote com timeout
+
+"Leitura sem alerta" **não** é sintoma de falha: com debounce N = 3 a esmagadora maioria das leituras não gera alerta
+(54.450 leituras produziram 244 episódios). O sintoma é **transição esperada sem registro correspondente**.
+
+Como o log traz o intervalo de `sequencia` de cada lote e o banco tem a série completa, foi possível reconstruir:
+
+1. a partir das leituras gravadas, em ordem de `medido_em`, por lixeira, aplicou-se a regra de `CLAUDE.md` §12.1
+   (histerese, N = 3 para abrir e para fechar) e obtiveram-se os episódios esperados;
+2. comparou-se com os `alertas` persistidos nos quatro campos que definem um episódio (`aberto_em`, `resolvido_em`,
+   `valor_disparo`, `leitura_abertura_id`).
+
+Resultado: **244 episódios esperados, 244 persistidos, os 244 idênticos; 0 transições sem registro e 0 registros sem
+transição.** Os 11 intervalos afetados pelos timeouts (2026-10-03/04, de 7h30 a 19h45 UTC em 10 deles e de 19h00 a 7h15 no
+de SIM-016) **não continham nenhuma transição**; em SIM-005 e SIM-009 há episódios que atravessam o intervalo (abertos antes,
+fechados depois) e estão corretos.
+
+Limites desta verificação: a regra foi reimplementada a partir do documento, em Python
+(`backend/scripts/alertas/reconstruir_alertas.py`, ver o passo 4 da seção "Regenerar o histórico com alertas"); ela confere
+a implementação contra a especificação, mas não é um oráculo independente da especificação. O script cobriu a campanha
+inteira, não só o intervalo afetado.
+
+### Como evitar os timeouts
+
+- No `config.toml`, reduzir `concorrencia` (1 ou 2) e/ou aumentar `timeout_s` é o que está ao alcance do simulador.
+- Para o servidor, `PHP_CLI_SERVER_WORKERS=N php artisan serve` põe vários processos para atender, e é uma alternativa de
+  desenvolvimento. **Não é suportado no Windows**, então nesta máquina de referência não é opção; só vale para quem
+  rodar o servidor fora do Windows. Não foi testado aqui.
+- O resultado dos dados não depende disso: com ou sem timeouts a idempotência produz o mesmo banco.
 
 ## Notas e desvios registrados
 

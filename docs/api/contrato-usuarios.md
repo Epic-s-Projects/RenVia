@@ -43,6 +43,8 @@ Para o cookie (`SameSite=Lax`), `localhost` e `127.0.0.1` são **sites diferente
 
 Configuração do backend (`.env`): `FRONTEND_URL=http://localhost:5173` (CORS) e `SANCTUM_STATEFUL_DOMAINS=localhost:5173` (origens que recebem sessão). A porta 5173 é o padrão do Vite, ainda sem decisão registrada.
 
+**Verificação do fluxo de cookie e CSRF:** `bash backend/scripts/fumaca/fumaca_sanctum.sh`. O PHPUnit desliga o CSRF, então só este script (servidor real + curl, 11 verificações, só em `renvia_test`, apaga o que cria) prova esse fluxo. Rode depois de mexer em sessão, CORS, CSRF, `SANCTUM_STATEFUL_DOMAINS`/`FRONTEND_URL` ou no grupo de rotas de usuário. Detalhes no cabeçalho do script.
+
 ---
 
 ## 2. Endpoints

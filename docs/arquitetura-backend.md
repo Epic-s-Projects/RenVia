@@ -289,7 +289,30 @@ Regras (`CLAUDE.md` §7):
 
 O risco do scope explícito é alguém esquecer de chamá-lo. Há três barreiras: a **Policy** de cada ação (seção [`app/Policies/`](#apppolicies)), que nega mesmo sem o scope; o teste `ArquiteturaRotasTest`, que falha se alguma rota de usuário ficar sem autenticação; e a regra de que todo endpoint novo tem um teste "recurso de outra organização por ID → 404".
 
+**Tabelas indiretas (Etapa 19):** `instalacoes` e `alertas` (que têm `lixeira_id`) e `leituras` (que chega por `instalacoes`) recebem o mesmo `visivelPara`, pelo trait `IsoladoPorLixeira` e por um scope em `Leitura`. Eles **delegam** a `Lixeira::visivelPara()`: a regra do papel continua em um lugar só. Uso: `Alerta::visivelPara($request->user())->where(...)->paginate()`. **Regra:** consultas com `DB::table()` ou SQL cru (como as do `ConsultaLixeiras`) não herdam scope nenhum, então só podem receber ids que saíram de uma consulta que **já** passou por `visivelPara()`, nunca ids vindos do request.
+
 > **A armadilha do superadmin.** `organizacao_id` NULL do superadmin quer dizer "vê todas as organizações", e não "vê os registros sem organização". Um `where('organizacao_id', $usuario->organizacao_id)` com esse NULL vira, no Eloquent, `organizacao_id IS NULL`: em lixeiras volta vazio sem erro, e em usuários devolve **exatamente os superadmins**. A tela pareceria funcionar, com os dados errados. Por isso o scope decide pelo **papel**, nunca por `organizacao_id` ser nulo (`CLAUDE.md` §7).
+
+### Consultas do dashboard: ordenar por `medido_em`, última leitura em lote e gráficos
+
+As rotas de leitura da Etapa 19 (`docs/api/contrato-consultas.md`) têm três decisões que valem explicar.
+
+**1. Ordenar sempre por `medido_em`, nunca por `recebido_em` nem só por `id`.** A regra (c) da Etapa 17 permite gravar leituras **retroativas**: uma fila descarregada depois de uma queda de rede chega agora com `medido_em` de horas atrás, `recebido_em` recente e `id` maior. Ordenar pelo que chegou por último mostraria 95 % para uma lixeira que está em 40 %. O desempate é o `id` (a PK é única, então a ordem é determinística, inclusive na fronteira entre páginas).
+
+**2. A "última leitura" de cada lixeira vem em lote, com `LATERAL`.** É o problema de desempenho real da etapa. As leituras referenciam a instalação, não a lixeira, e uma lixeira pode ter mais de uma instalação. A consulta (`ConsultaLixeiras::ultimasLeituras()`) pega, **por instalação**, a primeira linha de `idx_leituras_instalacao_medido` (`ORDER BY medido_em DESC, id DESC LIMIT 1`) e escolhe a melhor entre as instalações da lixeira com `DISTINCT ON`. Medido com 54.451 leituras e 20 lixeiras (`EXPLAIN ANALYZE`):
+
+| Abordagem | Tempo | Buffers | Observação |
+|---|---|---|---|
+| **`LATERAL` + `DISTINCT ON` (a nossa)** | **0,7 ms** | **94** | Usa `idx_leituras_instalacao_medido`; o trabalho **não cresce** com o histórico. |
+| Subquery correlacionada por lixeira | 22,9 ms | 2.044 | **Não usa o índice**: lê ~2.700 leituras por lixeira e ordena. Degrada com o histórico. |
+| `row_number()` sobre todas as leituras | 45,8 ms | 647 | Varre e ordena as 54 mil. |
+
+Com isso a listagem de 20 lixeiras faz **6 consultas** (mais 2 da autenticação), a mesma quantidade com 3 ou com 20 lixeiras. A versão ingênua (uma consulta por lixeira para organização, instalação, dispositivo, leitura e alertas) faria 102. O número é travado por teste (`LixeirasListagemTest`).
+
+**3. Gráficos, sem tabela nova.** O rollup horário (`leituras_hora`) foi modelado e descartado na Etapa 6; não é reintroduzido. Duas alternativas foram medidas:
+
+- **A (a adotada):** o próprio `GET /lixeiras/{id}/leituras` com `ordem=asc`, período curto e `por_pagina=500`. Zero endpoint e zero SQL novos. 24 h (96 pontos a cada 15 min) cabem em 1 chamada; 7 dias em 2.
+- **B (se for preciso um gráfico de 30 dias em 1 chamada):** agregar no PostgreSQL sob demanda, por exemplo `SELECT date_bin('1 hour', medido_em, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bloco, avg(ocupacao_pct), min(ocupacao_pct), max(ocupacao_pct) FROM leituras WHERE instalacao_id IN (…) AND medido_em >= … AND medido_em < … GROUP BY 1 ORDER BY 1`. Medido: 2,9 ms para 30 dias de uma instalação (712 pontos). Seria um endpoint novo, sem migration. Reconferir o plano com mais histórico: neste tamanho o planejador usou o índice de idempotência e filtrou por data.
 
 ### Histerese e debounce: por que o alerta abre em 90 % e fecha em 85 %
 
@@ -441,6 +464,15 @@ Rotas de **usuário** (Etapa 18), também invocáveis:
 | `Auth/AlterarPropriaSenhaController.php` | `PUT /api/v1/auth/senha` | Troca a própria senha (exige a atual). |
 | `RedefinirSenhaController.php` | `PUT /api/v1/usuarios/{id}/senha` | Redefinição administrativa. Busca o alvo com o scope (outra organização = 404), autoriza pela Policy (403) e grava só a senha. **Sem route-model binding de propósito**: o binding buscaria o usuário sem o scope. |
 
+Rotas de **consulta do dashboard** (Etapa 19), só `GET`, no mesmo grupo `auth:sanctum` + `usuario.ativo`:
+
+| Arquivo | Rota | O que faz |
+|---|---|---|
+| `ListarLixeirasController.php` | `GET /api/v1/lixeiras` | A primeira tela: lixeiras com origem (real/simulado), dispositivo, conectividade, última leitura e estado. Filtros `estado`, `origem` e `ativo`. 6 consultas, qualquer que seja o tamanho da página. |
+| `MostrarLixeiraController.php` | `GET /api/v1/lixeiras/{id}` | Detalhe: cadastro, geometria, limiares, instalações, última leitura e alertas abertos. Scope (404) e Policy (403), como o `RedefinirSenhaController`. |
+| `ListarLeiturasController.php` | `GET /api/v1/lixeiras/{id}/leituras` | Histórico paginado de **todas** as instalações da lixeira, com o dispositivo certo em cada leitura. Período `[de, ate)` de no máximo 31 dias. |
+| `ListarAlertasController.php` | `GET /api/v1/alertas` | Episódios abertos e resolvidos, com filtros. Com nenhum aberto, `situacao=aberto` responde 200 e lista vazia. |
+
 O `Controller.php` (classe-base, vazia) vem do Laravel.
 
 Os controllers pegam o dispositivo e a instalação com `$request->attributes->get('dispositivo')` e `->get('instalacao')`, **não** com `$request->user()`: o ESP32 não é um usuário (`CLAUDE.md` §9).
@@ -523,6 +555,8 @@ A conexão com o Laravel é feita em `withExceptions` no `bootstrap/app.php`: to
 
 `UsuarioJson.php` (Etapa 18) define como um usuário aparece nas respostas (login e `/auth/me`): uma lista **explícita** de campos (`id`, `name`, `email`, `papel`, `organizacao`), para que `password` e `tag_rfid_uid` nunca saiam, mesmo que o Model ganhe colunas novas.
 
+**As consultas da Etapa 19 seguem o mesmo padrão:** `LixeiraJson`, `LeituraJson` e `AlertaJson` montam cada resposta com uma lista **explícita** de campos, e nenhum Model nem relacionamento é serializado automaticamente. É assim que `token_hash`, `password` e `tag_rfid_uid` não saem, **sem depender dos `$hidden`** dos Models (o `Dispositivo` esconde `token_hash` e o `Usuario` esconde `password`, mas o `tag_rfid_uid` do `Usuario` não está escondido). `NenhumaCredencialVazaTest` varre o JSON bruto de todas as rotas. `Tempo.php` formata os instantes (UTC, milissegundos, truncados; os microssegundos ficam no banco) e prepara os instantes que vão para o `where()` como **texto ISO com `Z`**, nunca como Carbon (`CLAUDE.md` §6.6). `PaginacaoJson.php` monta o bloco `paginacao`. Em `ConsultaLixeiras` (pasta `app/Services/`) está o que decide o **estado** (derivado dos alertas abertos) e a **conectividade** (derivada de `ultimo_contato_em`).
+
 ---
 
 ### `app/Policies/`
@@ -548,7 +582,9 @@ Não há um `before()` que libere tudo ao superadmin: as restrições dele ficam
 
 **Por que usamos.** Regra de negócio dentro do controller só é testável fazendo requisição HTTP. Num Service dá para testar a lógica direto, sem subir rota nem autenticar: é o que `tests/Feature/TelemetriaServiceTest.php` faz, passando um dispositivo e uma instalação diretamente.
 
-**O que nós colocamos.** Dois arquivos: `TelemetriaService` (a chegada das leituras) e `AlertaService` (os alertas que as leituras abrem e fecham). O primeiro chama o segundo.
+**O que nós colocamos.** Três arquivos: `TelemetriaService` (a chegada das leituras), `AlertaService` (os alertas que as leituras abrem e fecham) e `ConsultaLixeiras` (Etapa 19: o que o dashboard lê). O primeiro chama o segundo; o terceiro só **lê** e a ingestão não o usa.
+
+- **`ConsultaLixeiras`** concentra as 3 consultas em lote da listagem (instalações com dispositivo, últimas leituras com `LATERAL`, alertas abertos) e as regras puras do dashboard, testadas sem banco em `tests/Unit/ConsultaLixeirasTest.php`: `estado()` (o mais grave entre os alertas abertos), `origem()` (`real`, `simulado` ou `sem_dispositivo`, nunca `null`) e `conectividade()`. A conectividade usa a constante nomeada **`FATOR_OFFLINE = 3`**: offline quando passam mais de 3 × `intervalo_envio_s` sem contato. O `CLAUDE.md` §10.2 nunca fixou o valor; a constante existe para ser ajustada depois dos testes com o ESP32 real.
 
 #### `TelemetriaService.php`
 
@@ -668,6 +704,12 @@ Route::prefix('v1')->group(function () {
             Route::get('/auth/me', UsuarioAtualController::class);
             Route::put('/auth/senha', AlterarPropriaSenhaController::class);
             Route::put('/usuarios/{id}/senha', RedefinirSenhaController::class);
+
+            // Consultas do dashboard (Etapa 19): só leitura.
+            Route::get('/lixeiras', ListarLixeirasController::class);
+            Route::get('/lixeiras/{id}', MostrarLixeiraController::class);
+            Route::get('/lixeiras/{id}/leituras', ListarLeiturasController::class);
+            Route::get('/alertas', ListarAlertasController::class);
         });
     });
 });
@@ -776,10 +818,19 @@ Outras convenções de tradução (cada uma corrige uma diferença real que a va
 | `Feature/AlertaServiceTest.php` | Os alertas gravados de verdade, entrando pelo `TelemetriaService` como na API: campos e instantes exatos, debounce atravessando lotes e instalações da mesma lixeira, leituras duplicadas, rejeitadas e retroativas que não avaliam, índice único dos alertas abertos, e a falha da avaliação (leituras gravadas, log e recuperação no lote seguinte). |
 | `Feature/Console/ProvisionarSimuladosTest.php`, `Feature/Console/LimparSimuladosTest.php` | Os dois comandos dos simulados, com leituras **reais e simuladas no mesmo banco** de teste: só as simuladas saem, e tudo o que é de dispositivo real fica idêntico. O arquivo de credenciais vai para um caminho temporário. |
 | `Feature/Auth/LoginTest.php` | Login, logout e `/auth/me`: falhas com resposta idêntica, 429 no 6º erro, troca da identificação da sessão, sessão real com cookie entre requisições, desativação no meio da sessão, e as armadilhas que dariam 500 (sem `Accept`; `Bearer` do ESP32 numa rota de usuário). |
-| `Feature/Auth/IsolamentoOrganizacaoTest.php` | O critério da Etapa 18: usuário de A não acessa lixeira de B nem conhecendo o id; superadmin acessa as duas. Usa uma rota registrada **só dentro do teste**: a Etapa 19 deve substituí-la pela rota real e repetir as asserções. Inclui a armadilha do `IS NULL` registrada como teste. |
+| `Feature/Auth/IsolamentoOrganizacaoTest.php` | O critério da Etapa 18: usuário de A não acessa lixeira de B nem conhecendo o id; superadmin acessa as duas. **Desde a Etapa 19 roda contra as rotas reais** `GET /lixeiras` e `/lixeiras/{id}` (a rota artificial `_teste` foi removida). Inclui a armadilha do `IS NULL` registrada como teste. |
+| `Feature/Auth/IsolamentoIndiretoTest.php` | O `visivelPara` de `instalacoes`, `alertas` e `leituras` (isolamento pela lixeira): cada organização vê só o seu, superadmin vê tudo, e não superadmin sem organização lança exceção. |
+| `Unit/ConsultaLixeirasTest.php` | Sem banco: `conectividade()` (incluindo a borda do limite e o fator nomeado), `estado()` e `origem()`. |
+| `Feature/Api/LixeirasListagemTest.php` | `GET /lixeiras`: formato, origem real/simulado/sem dispositivo, estado derivado, conectividade, **leitura retroativa que não vira a última**, empate de `medido_em`, troca de ESP32, filtros, paginação com 422 nos limites, lista vazia e a **trava de N+1** (6 consultas com 3 ou com 20 lixeiras). |
+| `Feature/Api/LixeiraDetalheTest.php` | `GET /lixeiras/{id}`: cadastro, geometria, limiares, instalações, última leitura com bruto separado de derivado, calibração de peso que não sai, e o 404 idêntico entre outra organização e id inexistente. |
+| `Feature/Api/LeiturasHistoricoTest.php` | `GET /lixeiras/{id}/leituras`: ordem por `medido_em`, retroativa, empate com paginação um a um, instalações históricas com o dispositivo certo, período `[de, ate)` com precisão de milissegundos, 422 de período e de paginação. |
+| `Feature/Api/AlertasListagemTest.php` | `GET /alertas`: abertos e resolvidos, filtros, **lista de abertos vazia com 200**, e o filtro por lixeira de outra organização igual ao de uma inexistente. |
+| `Feature/Api/NenhumaCredencialVazaTest.php` | Varre o JSON bruto das quatro rotas (como superadmin) atrás de chaves e valores sensíveis. |
+| `Feature/Api/TelemetriaAlimentaConsultasTest.php` | Ponta a ponta: o dispositivo envia pela API e o dashboard enxerga; retroativa real não vira a última; as duas autenticações continuam independentes. |
+| `Feature/PreparaConsultas.php` | **Não é teste:** trait com dispositivos, instalações, leituras (com instante exato, por `DB::table()`, para criar retroativas e empates) e alertas. |
 | `Feature/Auth/RedefinirSenhaTest.php` | Cada regra de papel da redefinição de senha, `papel`/`organizacao_id` proibidos no corpo, e o encerramento das sessões do alvo. |
 | `Feature/Auth/RegressaoDispositivoTest.php` | A telemetria não foi afetada: sem cookie nenhum na resposta, mesmo com `Origin` do frontend; sessão de usuário não autentica rota de dispositivo. |
-| `Feature/ArquiteturaRotasTest.php` | Regras conferidas por teste: toda rota de `/api/v1` é de dispositivo, pública listada, ou exige `auth:sanctum` + `usuario.ativo`; o stateful do Sanctum não está no grupo `api`; `personal_access_tokens` não existe; o broker de senha é `null`. |
+| `Feature/ArquiteturaRotasTest.php` | Regras conferidas por teste: toda rota de `/api/v1` é de dispositivo, pública listada, ou exige `auth:sanctum` + `usuario.ativo`; o stateful do Sanctum não está no grupo `api`; `personal_access_tokens` não existe; o broker de senha é `null`; nenhuma rota `_teste`; e as consultas do dashboard só aceitam `GET`. |
 | `Feature/PreparaDuasOrganizacoes.php` | **Não é teste:** trait com duas organizações, cinco usuários e os helpers de sessão (`login`, `novaRequisicao`, `outroNavegador`, `usarCookieDeSessaoDe`). |
 | `Feature/PreparaTelemetria.php` | **Não é teste:** é um *trait* (bloco de código reaproveitável) que monta o cenário comum (organização, lixeira, dispositivo, instalação) e **congela o relógio** com `travelTo`, para os limites de plausibilidade serem testados com exatidão. |
 | `Feature/Api/VerificaErroApi.php` | Também um trait: a asserção `assertErroApi()`, que confere o formato de erro no JSON **bruto** (o `assertJson` do Laravel aceitaria `"detalhes": []` no lugar de `{}`). |

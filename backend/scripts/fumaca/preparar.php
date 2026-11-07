@@ -9,9 +9,12 @@
  *
  * Trava: confirma current_database() = renvia_test e aborta se não for (a fumaça cria e apaga dados).
  *
- * "limpar" apaga os usuários fumaca-*@teste.invalid (inclusive restos de execuções
- * interrompidas) e a organização da fumaça, e sai com erro se sobrar algum registro.
+ * "limpar" apaga os usuários fumaca-*@teste.invalid e as organizações "Organização da fumaça*"
+ * (inclusive restos de execuções interrompidas), e sai com erro se sobrar algum registro.
  * Não toca em nenhuma outra linha do banco.
+ *
+ * Cada execução cria uma organização com CNPJ próprio (ver cnpjAleatorio()), do mesmo jeito que o
+ * e-mail do usuário é novo a cada vez.
  */
 
 require __DIR__.'/forcar_renvia_test.php';
@@ -26,8 +29,31 @@ use App\Models\Organizacao;
 use App\Models\Usuario;
 use Illuminate\Support\Facades\DB;
 
-const CNPJ_FUMACA = '22.222.222/0001-91';
 const PADRAO_EMAIL = 'fumaca-%@teste.invalid';
+const PADRAO_NOME_ORGANIZACAO = 'Organização da fumaça%';
+
+/**
+ * CNPJ sintético, formatado e com dígitos verificadores válidos, novo a cada execução.
+ *
+ * Fixo, ele colidiria com o CNPJ da Organização B de tests/Feature/PreparaDuasOrganizacoes.php
+ * (22.222.222/0001-91, UNIQUE em organizacoes) e a falha pareceria um bug intermitente. A raiz
+ * começa em 9 (os seeders e os testes usam 1xxxxxxx e 2xxxxxxx), então as faixas nunca se cruzam.
+ */
+function cnpjAleatorio(): string
+{
+    $digitos = '9'.str_pad((string) random_int(0, 9999999), 7, '0', STR_PAD_LEFT).'0001';
+
+    foreach ([[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]] as $pesos) {
+        $soma = 0;
+        foreach ($pesos as $i => $peso) {
+            $soma += (int) $digitos[$i] * $peso;
+        }
+        $resto = $soma % 11;
+        $digitos .= $resto < 2 ? '0' : (string) (11 - $resto);
+    }
+
+    return sprintf('%s.%s.%s/%s-%s', substr($digitos, 0, 2), substr($digitos, 2, 3), substr($digitos, 5, 3), substr($digitos, 8, 4), substr($digitos, 12, 2));
+}
 
 function abortar(string $motivo): never
 {
@@ -51,10 +77,10 @@ $modo = $argv[1] ?? '';
 
 if ($modo === 'limpar') {
     Usuario::where('email', 'like', PADRAO_EMAIL)->delete();
-    Organizacao::where('cnpj', CNPJ_FUMACA)->delete();
+    Organizacao::where('nome', 'like', PADRAO_NOME_ORGANIZACAO)->delete();
 
     $restam = Usuario::where('email', 'like', PADRAO_EMAIL)->count()
-        + Organizacao::where('cnpj', CNPJ_FUMACA)->count();
+        + Organizacao::where('nome', 'like', PADRAO_NOME_ORGANIZACAO)->count();
 
     echo "limpo em {$bancoConectado}; restam {$restam} registro(s) da fumaça\n";
     exit($restam === 0 ? 0 : 1);
@@ -69,8 +95,9 @@ if ($modo === 'criar') {
         abortar('uso: criar <email no padrão fumaca-*@teste.invalid> <senha>.');
     }
 
-    $org = Organizacao::firstOrCreate(['cnpj' => CNPJ_FUMACA], [
-        'nome' => 'Organização da fumaça', 'tipo' => 'universidade', 'email' => 'f@teste.invalid',
+    $org = Organizacao::create([
+        'nome' => 'Organização da fumaça '.substr(md5($email), 0, 8), 'cnpj' => cnpjAleatorio(),
+        'tipo' => 'universidade', 'email' => 'f@teste.invalid',
         'telefone' => '(00) 00000-0000', 'cidade' => 'Araras', 'estado' => 'SP',
     ]);
     Usuario::create([

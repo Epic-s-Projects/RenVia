@@ -6,11 +6,8 @@ use App\Models\Dispositivo;
 use App\Models\Lixeira;
 use App\Models\Usuario;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Route;
-use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 use LogicException;
 use Tests\Feature\Api\VerificaErroApi;
 use Tests\Feature\PreparaDuasOrganizacoes;
@@ -20,11 +17,11 @@ use Tests\TestCase;
  * Critério de aprovação da Etapa 18: um usuário da Organização A não acessa uma lixeira da
  * Organização B MESMO CONHECENDO O ID; o superadmin consulta as duas.
  *
- * ROTA SÓ DE TESTE (decisão 6): os endpoints de lixeiras são da Etapa 19. Aqui a rota é registrada
- * dentro do teste, com o MESMO grupo de middleware das rotas de usuário reais e o MESMO caminho de
- * código que um controller real deve seguir (scope visivelPara + LixeiraPolicy).
- * A ETAPA 19 DEVE SUBSTITUIR esta rota pela rota real de lixeiras e repetir estas asserções contra
- * ela; senão a prova fica, para sempre, sobre uma rota artificial (CLAUDE.md §15).
+ * ETAPA 19: as asserções abaixo rodam contra as rotas REAIS de lixeiras (GET /api/v1/lixeiras e
+ * GET /api/v1/lixeiras/{id}). Na Etapa 18 elas foram provadas sobre uma rota registrada só dentro
+ * do teste (/api/v1/lixeiras), porque os endpoints ainda não existiam; essa rota foi
+ * removida e ArquiteturaRotasTest falha se alguma rota "_teste" voltar a existir. Os testes que
+ * exercitam o scope e a Policy diretamente (sem HTTP) continuam como estavam.
  */
 class IsolamentoOrganizacaoTest extends TestCase
 {
@@ -32,81 +29,75 @@ class IsolamentoOrganizacaoTest extends TestCase
     use RefreshDatabase;
     use VerificaErroApi;
 
-    private const MIDDLEWARE_DE_USUARIO = ['api', EnsureFrontendRequestsAreStateful::class, 'auth:sanctum', 'usuario.ativo'];
-
     protected function setUp(): void
     {
         parent::setUp();
         $this->prepararDuasOrganizacoes();
+    }
 
-        Route::middleware(self::MIDDLEWARE_DE_USUARIO)->prefix('api/v1/_teste')->group(function () {
-            Route::get('/lixeiras', fn (Request $request) => Lixeira::visivelPara($request->user())
-                ->orderBy('codigo')->pluck('codigo'));
-
-            Route::get('/lixeiras/{id}', function (Request $request, int $id) {
-                $lixeira = Lixeira::visivelPara($request->user())->findOrFail($id);
-                Gate::authorize('view', $lixeira);
-
-                return ['id' => $lixeira->id, 'codigo' => $lixeira->codigo];
-            });
-        });
+    /** Os códigos das lixeiras que a resposta de GET /lixeiras trouxe, na ordem da resposta. */
+    private function codigos(\Illuminate\Testing\TestResponse $resposta): array
+    {
+        return $resposta->assertOk()->json('lixeiras.*.codigo');
     }
 
     // ---- listagem ------------------------------------------------------------------------------
 
     public function test_cada_admin_lista_so_as_lixeiras_da_propria_organizacao(): void
     {
-        $this->actingAs($this->adminA, 'web')->getJson('/api/v1/_teste/lixeiras')->assertExactJson(['REN-001']);
-        $this->novaRequisicao()->actingAs($this->adminB, 'web')->getJson('/api/v1/_teste/lixeiras')->assertExactJson(['LXB-001']);
-        $this->novaRequisicao()->actingAs($this->operadorA, 'web')->getJson('/api/v1/_teste/lixeiras')->assertExactJson(['REN-001']);
+        $this->assertSame(['REN-001'], $this->codigos($this->actingAs($this->adminA, 'web')->getJson('/api/v1/lixeiras')));
+        $this->assertSame(['LXB-001'], $this->codigos($this->novaRequisicao()->actingAs($this->adminB, 'web')->getJson('/api/v1/lixeiras')));
+        $this->assertSame(['REN-001'], $this->codigos($this->novaRequisicao()->actingAs($this->operadorA, 'web')->getJson('/api/v1/lixeiras')));
     }
 
     public function test_superadmin_lista_as_lixeiras_das_duas_organizacoes(): void
     {
-        $this->actingAs($this->superadmin, 'web')->getJson('/api/v1/_teste/lixeiras')
-            ->assertExactJson(['LXB-001', 'REN-001']);
+        $this->assertSame(
+            ['LXB-001', 'REN-001'],
+            $this->codigos($this->actingAs($this->superadmin, 'web')->getJson('/api/v1/lixeiras')),
+        );
     }
 
     // ---- acesso por ID direto -------------------------------------------------------------------
 
     public function test_usuario_de_a_nao_acessa_lixeira_de_b_mesmo_conhecendo_o_id(): void
     {
-        $deOutraOrganizacao = $this->actingAs($this->adminA, 'web')->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraB->id}");
+        $deOutraOrganizacao = $this->actingAs($this->adminA, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraB->id}");
         $this->assertErroApiSemDetalhes($deOutraOrganizacao, 404, 'recurso_nao_encontrado');
 
         // Mesma resposta de um id que não existe: não revela que a lixeira existe em outra organização.
-        $inexistente = $this->novaRequisicao()->actingAs($this->adminA, 'web')->getJson('/api/v1/_teste/lixeiras/999999');
+        $inexistente = $this->novaRequisicao()->actingAs($this->adminA, 'web')->getJson('/api/v1/lixeiras/999999');
         $this->assertSame($inexistente->getContent(), $deOutraOrganizacao->getContent());
 
         $this->assertErroApiSemDetalhes(
-            $this->novaRequisicao()->actingAs($this->operadorA, 'web')->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraB->id}"),
+            $this->novaRequisicao()->actingAs($this->operadorA, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraB->id}"),
             404, 'recurso_nao_encontrado'
         );
         $this->assertErroApiSemDetalhes(
-            $this->novaRequisicao()->actingAs($this->adminB, 'web')->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraA->id}"),
+            $this->novaRequisicao()->actingAs($this->adminB, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}"),
             404, 'recurso_nao_encontrado'
         );
     }
 
     public function test_usuario_acessa_a_lixeira_da_propria_organizacao(): void
     {
-        $this->actingAs($this->operadorA, 'web')->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraA->id}")
-            ->assertOk()->assertJsonPath('codigo', 'REN-001');
+        $this->actingAs($this->operadorA, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}")
+            ->assertOk()->assertJsonPath('lixeira.codigo', 'REN-001');
     }
 
     public function test_superadmin_acessa_as_lixeiras_das_duas_organizacoes_por_id(): void
     {
-        $this->actingAs($this->superadmin, 'web')->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraA->id}")
-            ->assertOk()->assertJsonPath('codigo', 'REN-001');
-        $this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraB->id}")
-            ->assertOk()->assertJsonPath('codigo', 'LXB-001');
+        $this->actingAs($this->superadmin, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}")
+            ->assertOk()->assertJsonPath('lixeira.codigo', 'REN-001');
+        $this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraB->id}")
+            ->assertOk()->assertJsonPath('lixeira.codigo', 'LXB-001');
     }
 
     public function test_sem_sessao_nada_e_acessivel(): void
     {
-        $this->assertErroApiSemDetalhes($this->daSpa()->getJson('/api/v1/_teste/lixeiras'), 401, 'nao_autenticado');
+        $this->assertErroApiSemDetalhes($this->daSpa()->getJson('/api/v1/lixeiras'), 401, 'nao_autenticado');
         $this->assertErroApiSemDetalhes(
-            $this->daSpa()->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraA->id}"), 401, 'nao_autenticado'
+            $this->daSpa()->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}"), 401, 'nao_autenticado'
         );
     }
 
@@ -116,9 +107,9 @@ class IsolamentoOrganizacaoTest extends TestCase
         $login = $this->login('admin-b@teste.invalid');
 
         $this->novaRequisicao()->usarCookieDeSessaoDe($login)->daSpa()
-            ->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraB->id}")->assertOk();
+            ->getJson("/api/v1/lixeiras/{$this->lixeiraB->id}")->assertOk();
         $this->assertErroApiSemDetalhes(
-            $this->novaRequisicao()->usarCookieDeSessaoDe($login)->daSpa()->getJson("/api/v1/_teste/lixeiras/{$this->lixeiraA->id}"),
+            $this->novaRequisicao()->usarCookieDeSessaoDe($login)->daSpa()->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}"),
             404, 'recurso_nao_encontrado'
         );
     }

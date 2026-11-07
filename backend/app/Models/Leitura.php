@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -39,6 +40,19 @@ class Leitura extends Model
             'temperatura_c' => 'decimal:1',
             'peso_kg' => 'decimal:3',
         ];
+    }
+
+    /**
+     * Isolamento por organização (Etapa 19): a leitura chega à organização pela instalação, e a
+     * instalação pela lixeira. Delega a Instalacao::visivelPara(), que delega a Lixeira::visivelPara():
+     * a regra do papel continua em um lugar só (ver IsoladoPorLixeira). Scope local, não Global Scope.
+     */
+    public function scopeVisivelPara(Builder $query, Usuario $usuario): Builder
+    {
+        return $query->whereIn(
+            $query->qualifyColumn('instalacao_id'),
+            Instalacao::visivelPara($usuario)->select('instalacoes.id'),
+        );
     }
 
     public function instalacao(): BelongsTo

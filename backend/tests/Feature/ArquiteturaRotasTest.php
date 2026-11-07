@@ -80,6 +80,40 @@ class ArquiteturaRotasTest extends TestCase
     }
 
     /**
+     * Etapa 19: a prova de isolamento da Etapa 18 foi movida da rota artificial /api/v1/_teste/...
+     * para as rotas reais de lixeiras. Nenhuma rota "_teste" pode existir: ela voltaria a ser uma
+     * prova sobre algo que o frontend nunca chama.
+     */
+    public function test_nenhuma_rota_de_teste_esta_registrada(): void
+    {
+        foreach (Route::getRoutes()->getRoutes() as $rota) {
+            $this->assertStringNotContainsString('_teste', $rota->uri(), 'Rota de teste registrada: '.$rota->uri());
+        }
+    }
+
+    /**
+     * As consultas do dashboard (Etapa 19) são SÓ de leitura. Gestão de usuários, reconhecimento e
+     * resolução de alertas são de etapas futuras: se alguém registrar um POST/PUT/DELETE nestes
+     * caminhos sem decisão, este teste avisa.
+     */
+    public function test_consultas_do_dashboard_existem_e_so_aceitam_get(): void
+    {
+        $esperadas = ['GET api/v1/lixeiras', 'GET api/v1/lixeiras/{id}', 'GET api/v1/lixeiras/{id}/leituras', 'GET api/v1/alertas'];
+        $encontradas = [];
+
+        foreach ($this->rotasDaApi() as $rota) {
+            if (preg_match('#^api/v1/(lixeiras|alertas)#', $rota->uri())) {
+                $encontradas[] = $this->nome($rota);
+                $this->assertSame(['GET', 'HEAD'], $rota->methods(), $rota->uri().' devia aceitar só GET.');
+            }
+        }
+
+        sort($esperadas);
+        sort($encontradas);
+        $this->assertSame($esperadas, $encontradas);
+    }
+
+    /**
      * O broker de redefinição por e-mail está desligado. Precisa ser NULL: sem a chave, o Laravel
      * mesclaria o broker padrão do framework, que aponta para password_reset_tokens (inexistente).
      */

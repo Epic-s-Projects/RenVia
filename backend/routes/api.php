@@ -6,6 +6,10 @@ use App\Http\Controllers\Api\V1\Auth\LogoutController;
 use App\Http\Controllers\Api\V1\Auth\UsuarioAtualController;
 use App\Http\Controllers\Api\V1\DispositivoController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\ListarAlertasController;
+use App\Http\Controllers\Api\V1\ListarLeiturasController;
+use App\Http\Controllers\Api\V1\ListarLixeirasController;
+use App\Http\Controllers\Api\V1\MostrarLixeiraController;
 use App\Http\Controllers\Api\V1\RedefinirSenhaController;
 use App\Http\Controllers\Api\V1\TelemetriaController;
 use Illuminate\Support\Facades\Route;
@@ -40,6 +44,15 @@ Route::prefix('v1')->group(function () {
 
             Route::put('/usuarios/{id}/senha', RedefinirSenhaController::class)
                 ->where('id', '[1-9][0-9]{0,17}');
+
+            // Consultas do dashboard (Etapa 19, docs/api/contrato-consultas.md). Só leitura. O
+            // isolamento por organização é feito em cada controller (scope visivelPara, §7).
+            Route::get('/lixeiras', ListarLixeirasController::class);
+            Route::get('/lixeiras/{id}', MostrarLixeiraController::class)
+                ->where('id', '[1-9][0-9]{0,17}');
+            Route::get('/lixeiras/{id}/leituras', ListarLeiturasController::class)
+                ->where('id', '[1-9][0-9]{0,17}');
+            Route::get('/alertas', ListarAlertasController::class);
         });
     });
 });

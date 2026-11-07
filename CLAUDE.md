@@ -168,7 +168,7 @@ As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `
 - **Outra organização = 404, idêntico a id inexistente** (`recurso_nao_encontrado`). Sem route-model binding implícito para modelos isolados: o controller recebe o id e usa o scope.
 - **Policy como segunda camada** (`app/Policies/`): se um controller esquecer o scope, a Policy nega (403).
 - **Barreiras contra esquecer o scope:** `tests/Feature/ArquiteturaRotasTest.php` falha se alguma rota de `/api/v1` não for de dispositivo, pública listada, ou protegida por `auth:sanctum` + `usuario.ativo`. **Todo endpoint de usuário novo precisa de um teste "recurso de outra organização por ID → 404".**
-- As tabelas indiretas (leituras, alertas, instalações) recebem o isolamento via lixeira na Etapa 19, junto com os endpoints que as consultam.
+- **As tabelas indiretas (Etapa 19):** `Instalacao` e `Alerta` (trait `IsoladoPorLixeira`) e `Leitura` (scope próprio, via instalação) têm `visivelPara`, que **delega** a `Lixeira::visivelPara()`: a regra do papel continua em um lugar só. `DB::table()` e SQL cru (como `ConsultaLixeiras`) NÃO herdam scope: só recebem ids de uma consulta que já passou por `visivelPara()`, nunca ids do request. Prova em `tests/Feature/Auth/IsolamentoIndiretoTest.php` e nos testes de cada endpoint.
 - **Regra obrigatória de aplicação:** o schema NÃO garante que `dispositivos.organizacao_id` seja igual a `lixeiras.organizacao_id` (um CHECK não consulta outras tabelas). Ao criar uma instalação, o backend DEVE validar que dispositivo e lixeira pertencem à mesma organização. Sem isso há vazamento entre organizações.
 
 ## 8. Papéis de usuário
@@ -253,6 +253,8 @@ As leituras referenciam `instalacao_id`, não `lixeira_id` nem `dispositivo_id`.
 ### 10.2 Online/offline
 
 NÃO armazenar como booleano. Derivar de `ultimo_contato_em` + intervalo esperado de envio + margem de tolerância.
+
+**Decidido na Etapa 19:** offline quando `agora − ultimo_contato_em > ConsultaLixeiras::FATOR_OFFLINE × lixeiras.intervalo_envio_s`, com `FATOR_OFFLINE = 3` (45 min no padrão de 900 s). Com 2×, uma única transmissão perdida já marcaria offline, e o store-and-forward do contrato prevê isso. Sem `ultimo_contato_em`: `nunca_comunicou`. É uma **constante nomeada, a ajustar depois dos testes com o ESP32 real**; este parágrafo é a fonte do valor (o §10.2 nunca o havia fixado).
 
 ### 10.3 firmware e rssi
 
@@ -478,14 +480,27 @@ PUT  /api/v1/auth/senha           autenticado (usuário): troca a própria senha
 PUT  /api/v1/usuarios/{id}/senha  autenticado (admin/superadmin): redefinição administrativa
 ```
 
+Implementados (Etapa 19, consultas do dashboard, só leitura; detalhe em `docs/api/contrato-consultas.md`):
+
+```
+GET  /api/v1/lixeiras                  autenticado (usuário): lista com origem real/simulado, conectividade, última leitura e estado
+GET  /api/v1/lixeiras/{id}             autenticado (usuário): detalhe, instalações e alertas abertos
+GET  /api/v1/lixeiras/{id}/leituras    autenticado (usuário): histórico paginado, período [de, ate) de até 31 dias
+GET  /api/v1/alertas                   autenticado (usuário): episódios abertos e resolvidos, com filtros
+```
+
+Pontos que não podem ser "simplificados" (decididos na Etapa 19):
+- **Ordenação sempre por `medido_em`** (desempate por `id`), nunca por `recebido_em` nem só por `id`: leituras retroativas (§12.1, regra c) chegam com `medido_em` antigo e `id` maior. Vale para o histórico e para a `ultima_leitura`.
+- **A última leitura da lixeira** é a de maior `medido_em` entre TODAS as instalações dela, em lote (`ConsultaLixeiras::ultimasLeituras()`, LATERAL + DISTINCT ON, usa `idx_leituras_instalacao_medido`: 0,7 ms contra 23 ms da subquery correlacionada, que degrada com o histórico). A listagem faz 6 consultas (+2 de autenticação), com 3 ou com 20 lixeiras; travado por teste.
+- **`origem`** (`real` | `simulado` | `sem_dispositivo`) é sempre um texto, nunca `null` (`null` é falsy no JavaScript e some na tela sem aviso). Lixeira sem leitura: `ultima_leitura: null` e `estado: "normal"` (sem quarto estado, §12.1).
+- **422, nunca ajuste silencioso**, para paginação e período fora do limite (`por_pagina` máx. 100 em listas e 500 em leituras; período máx. 31 dias).
+- **A saída trunca os instantes para milissegundos** (`...:00.000Z`); o banco guarda microssegundos. Decisão consciente (contrato §1.1).
+- Respostas por **mappers de campos explícitos** (`LixeiraJson`, `LeituraJson`, `AlertaJson`), nunca `toArray()` de Model ou de relacionamento: `token_hash`, `password` e `tag_rfid_uid` não saem, sem depender de `$hidden`.
+
 Previstos (NÃO implementar antes da etapa própria):
 
 ```
 POST /api/v1/eventos
-GET  /api/v1/lixeiras
-GET  /api/v1/lixeiras/{id}
-GET  /api/v1/lixeiras/{id}/leituras
-GET  /api/v1/alertas
 ```
 
 O formato exato dos dois endpoints POST (telemetria e eventos) está definido em `docs/api/contrato-telemetria.md`.
@@ -515,6 +530,9 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 - NÃO usar `$middleware->statefulApi()`: o stateful do Sanctum fica só no grupo de rotas de usuário (§9.1)
 - NÃO usar Global Scope para o isolamento por organização; NÃO decidir o escopo por `organizacao_id` ser nulo (§7)
 - NÃO criar rota de usuário fora do grupo `auth:sanctum` + `usuario.ativo` sem incluí-la, justificada, na lista de públicas do `ArquiteturaRotasTest`
+- NÃO ordenar leituras por `recebido_em` nem só por `id`: a ordem é por `medido_em` (§13)
+- NÃO serializar Models nem relacionamentos direto nas respostas de consulta (`toArray()`, `response()->json($model)`): usar os mappers de campos explícitos
+- NÃO passar ao `ConsultaLixeiras` (ou a qualquer `DB::table()`/SQL cru) ids vindos do request sem passar antes por `visivelPara()` (§7)
 
 ## 15. Sequência de etapas
 
@@ -537,7 +555,9 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 17. AlertaService: alertas de nível com histerese e debounce (§12.1) — concluída. O histórico simulado de 30 dias foi regenerado no banco `renvia` em 2026-11-02 (166 alertas de atenção e 78 críticos, todos fechados; REN-001 intacta). Documentação fechada em `docs/arquitetura-backend.md` e `simulador/README.md`
 
 18. Autenticação de usuários (Sanctum SPA) e isolamento por organização (§7, §8, §9.1) — concluída
-19. APIs de consulta para o dashboard (lixeiras, leituras, alertas) — próxima. **Obrigatório:** o critério da Etapa 18 ("usuário da organização A não acessa lixeira da B mesmo conhecendo o ID; superadmin acessa as duas") foi provado sobre uma rota registrada SÓ DENTRO do teste (`tests/Feature/Auth/IsolamentoOrganizacaoTest.php`), porque os endpoints de lixeiras não existiam. A Etapa 19 deve SUBSTITUIR essa rota de teste pela rota real de lixeiras e repetir as mesmas asserções contra ela; senão a prova fica, para sempre, sobre uma rota artificial.
+19. APIs de consulta para o dashboard (lixeiras, leituras, alertas; §13) — concluída. A rota artificial `/api/v1/_teste/lixeiras` da Etapa 18 foi **removida**: as asserções do critério da Etapa 18 ("usuário da organização A não acessa lixeira da B mesmo conhecendo o ID; superadmin acessa as duas") rodam agora contra `GET /api/v1/lixeiras` e `/lixeiras/{id}` em `tests/Feature/Auth/IsolamentoOrganizacaoTest.php`, e `ArquiteturaRotasTest` falha se alguma rota `_teste` voltar. Contrato: `docs/api/contrato-consultas.md`.
+
+**Pendência (Etapa 19):** `/alertas` filtrado por `situacao=resolvido` ou sem filtro faz Seq Scan. Aceitável abaixo de alguns milhares de linhas (hoje 244 e 0,3 ms). **Gatilho:** quando `alertas` passar de alguns milhares de linhas, ou quando a resposta de `/alertas` sem filtro passar a ser perceptível, avaliar índice em `(aberto_em DESC)` ou `(lixeira_id, aberto_em DESC)`. É mudança de schema: começa pelo script SQL (`database/07_alertas.sql`) e só depois a migration, com `validar_schema.sh` passando (§6.1, §6.5). Não fazer agora está certo; sem este registro virava descoberta tardia.
 
 As etapas seguintes serão definidas conforme o projeto avançar.
 

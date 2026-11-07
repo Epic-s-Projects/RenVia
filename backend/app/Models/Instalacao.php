@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\IsoladoPorLixeira;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,6 +14,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Instalacao extends Model
 {
+    use IsoladoPorLixeira;
+
     /** Maior valor de NUMERIC(6,3), a coluna leituras.peso_kg. */
     public const PESO_KG_MAXIMO = 999.999;
 

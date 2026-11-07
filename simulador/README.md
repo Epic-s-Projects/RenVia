@@ -229,7 +229,8 @@ inteira, não só o intervalo afetado.
   `UPDATE` em `lixeiras.latitude/longitude`.
 - **`erro_sensor` (decisão D13).** O contrato §13.3 pede eventos `erro_sensor` nas falhas de sensor. Como
   `POST /api/v1/eventos` ainda não existe, o simulador só omite a leitura e deixa um buraco na `sequencia`
-  (como o firmware, contrato §12.2). **É um desvio temporário do contrato** e volta quando o endpoint existir.
+  (como o firmware, contrato §12.2). **É um desvio temporário do contrato.** O endpoint passou a existir na
+  Etapa 20, mas o simulador ainda **não** foi alterado para enviar `erro_sensor` nem `boot`: pendência registrada.
 - **Histórico e `recebido_em`.** O histórico é gravado de uma vez, então o `recebido_em` de todas as linhas é o
   instante do envio, semanas depois do `medido_em`. Séries temporais devem usar `medido_em`.
 - **Online/offline.** Depois de um histórico o dispositivo aparece online por um tempo mesmo sem o simulador rodando

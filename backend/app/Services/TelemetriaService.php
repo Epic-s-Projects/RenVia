@@ -34,20 +34,8 @@ class TelemetriaService
 {
     public function __construct(private readonly AlertaService $alertas) {}
 
-    /** Contrato §7.2: tolerância para relógio adiantado, para todos os tipos. */
-    private const LIMITE_FUTURO_MINUTOS = 5;
-
-    /** Contrato §7.2: dispositivo real aceita até 30 dias (30 × 24 h) antes de recebido_em. */
-    private const LIMITE_RETROATIVO_REAL_DIAS = 30;
-
-    /** Contrato §7.2: dispositivo simulado aceita a partir deste instante. */
-    private const LIMITE_RETROATIVO_SIMULADO = '2025-01-01T00:00:00Z';
-
-    /**
-     * ISO 8601 em UTC com "Z" (contrato §1). Frações de segundo opcionais, até microssegundos.
-     * Qualquer outro offset, inclusive "+00:00", é rejeitado (Etapa 14).
-     */
-    private const FORMATO_MEDIDO_EM = '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,6})?Z$/D';
+    // A regra de tempo (modos A/B, plausibilidade §7.2, formato ISO com Z) fica em RegraDeTempo,
+    // compartilhada com POST /eventos (Etapa 20).
 
     /**
      * Formato dos instantes enviados ao banco. Vão como TEXTO com "Z", e o PostgreSQL os
@@ -57,7 +45,7 @@ class TelemetriaService
     public const FORMATO_BANCO = 'Y-m-d\TH:i:s.u\Z';
 
     /** Formato dos instantes nas mensagens e na resposta. */
-    public const FORMATO_RESPOSTA = 'Y-m-d\TH:i:s\Z';
+    public const FORMATO_RESPOSTA = RegraDeTempo::FORMATO_RESPOSTA;
 
     /** Colunas de uq_leituras_idempotencia. */
     private const CHAVE_IDEMPOTENCIA = ['instalacao_id', 'boot_count', 'sequencia'];
@@ -77,7 +65,7 @@ class TelemetriaService
         'sequencia' => ['bail', 'required', 'integer:strict', 'between:0,2147483647'],
         'distancia_mm' => ['bail', 'required', 'integer:strict', 'between:0,10000'],
         'rssi' => ['bail', 'required', 'integer:strict', 'between:-127,0'],
-        'medido_em' => ['bail', 'sometimes', 'string', 'regex:'.self::FORMATO_MEDIDO_EM],
+        'medido_em' => ['bail', 'sometimes', 'string', 'regex:'.RegraDeTempo::FORMATO_ISO_UTC],
         'uptime_ms' => ['bail', 'sometimes', 'integer:strict', 'min:0'],
         'distancia_desvio_mm' => ['bail', 'sometimes', 'integer:strict', 'between:0,32767'],
         'leituras_rejeitadas' => ['bail', 'sometimes', 'integer:strict', 'between:0,32767'],
@@ -111,7 +99,7 @@ class TelemetriaService
         // Um único instante por requisição: coluna recebido_em, cálculo do modo B,
         // plausibilidade e resposta usam o mesmo valor.
         $recebidoEm = CarbonImmutable::now('UTC');
-        $limites = $this->limitesDePlausibilidade($dispositivo, $recebidoEm);
+        $limites = RegraDeTempo::limites($dispositivo, $recebidoEm);
         $lixeira = $instalacao->lixeira;
 
         $resultados = [];
@@ -188,23 +176,6 @@ class TelemetriaService
     }
 
     /**
-     * Contrato §7.2. Limites INCLUSIVOS nas duas pontas (Etapa 14): o próprio limite é aceito.
-     * O tipo vem de dispositivos.tipo, nunca do payload.
-     *
-     * @return array{retroativo: CarbonImmutable, futuro: CarbonImmutable}
-     */
-    private function limitesDePlausibilidade(Dispositivo $dispositivo, CarbonImmutable $recebidoEm): array
-    {
-        return [
-            'retroativo' => match ($dispositivo->tipo) {
-                'real' => $recebidoEm->subDays(self::LIMITE_RETROATIVO_REAL_DIAS),
-                'simulado' => CarbonImmutable::parse(self::LIMITE_RETROATIVO_SIMULADO),
-            },
-            'futuro' => $recebidoEm->addMinutes(self::LIMITE_FUTURO_MINUTOS),
-        ];
-    }
-
-    /**
      * Valida um item e monta a linha a gravar.
      *
      * @return array{erro: array<string, mixed>}|array{medido_em: CarbonImmutable, linha: array<string, mixed>}
@@ -228,48 +199,19 @@ class TelemetriaService
             ->toArray();
 
         // Contrato §5.10: exatamente um entre medido_em (modo A) e uptime_ms (modo B).
-        $modoA = array_key_exists('medido_em', $item);
-        $modoB = array_key_exists('uptime_ms', $item);
-
-        if (! $modoA && ! $modoB) {
-            $detalhes['medido_em'][] = 'Informe medido_em ou uptime_ms.';
-        } elseif ($modoA && $modoB) {
-            $detalhes['medido_em'][] = 'Informe apenas um entre medido_em e uptime_ms.';
-        } elseif ($modoA && ! isset($detalhes['medido_em']) && ! self::dataExiste($item['medido_em'])) {
-            $detalhes['medido_em'][] = 'O campo medido_em não é uma data válida.';
-        } elseif ($modoB && ! isset($detalhes['uptime_ms'])) {
-            if (! array_key_exists('uptime_envio_ms', $envelope)) {
-                $detalhes['uptime_ms'][] = 'uptime_ms exige uptime_envio_ms no envelope.';
-            } elseif ($item['uptime_ms'] > $envelope['uptime_envio_ms']) {
-                $detalhes['uptime_ms'][] = 'uptime_ms não pode ser maior que uptime_envio_ms.';
-            }
-        }
+        $detalhes = RegraDeTempo::errosDeEstrutura($item, 'medido_em', $envelope, 'no envelope', $detalhes);
 
         if ($detalhes !== []) {
             return self::erroDeValidacao($detalhes);
         }
 
-        if ($modoA) {
-            $campoTempo = 'medido_em';
-            $medidoEm = CarbonImmutable::parse($item['medido_em'])->utc();
-        } else {
-            // Modo B (contrato §7.2): medido_em = recebido_em − (uptime_envio_ms − uptime_ms).
-            $campoTempo = 'uptime_ms';
-            $atrasoMs = $envelope['uptime_envio_ms'] - $item['uptime_ms'];
+        $tempo = RegraDeTempo::resolver($item, 'medido_em', $envelope, $recebidoEm, $limites);
 
-            // Um atraso absurdo é rejeitado antes de construir a data, para não estourar o
-            // Carbon. A comparação em ms inteiros é exata: só barra o que de fato cairia
-            // antes do limite retroativo.
-            if ($atrasoMs > $recebidoEm->getTimestampMs() - $limites['retroativo']->getTimestampMs()) {
-                return self::erroDeTempo($campoTempo, $limites);
-            }
-
-            $medidoEm = $recebidoEm->subMilliseconds($atrasoMs);
+        if (isset($tempo['fora_da_faixa'])) {
+            return self::erroDeTempo($tempo['fora_da_faixa'], $limites);
         }
 
-        if ($medidoEm->lt($limites['retroativo']) || $medidoEm->gt($limites['futuro'])) {
-            return self::erroDeTempo($campoTempo, $limites);
-        }
+        $medidoEm = $tempo['instante'];
 
         return [
             'medido_em' => $medidoEm,
@@ -523,17 +465,6 @@ class TelemetriaService
         return $linha['boot_count'].'.'.$linha['sequencia'];
     }
 
-    /** O regex já garantiu o formato; aqui confere se a data existe (barra 2026-02-30, 25:00 etc.). */
-    private static function dataExiste(string $valor): bool
-    {
-        preg_match(self::FORMATO_MEDIDO_EM, $valor, $partes);
-
-        return checkdate((int) $partes[2], (int) $partes[3], (int) $partes[1])
-            && (int) $partes[4] <= 23
-            && (int) $partes[5] <= 59
-            && (int) $partes[6] <= 59;
-    }
-
     /**
      * boot_count/sequencia de um item, para ecoar na resposta. Item rejeitado sem o valor (ou
      * com um valor que não é inteiro JSON) devolve null (Etapa 14).
@@ -562,16 +493,10 @@ class TelemetriaService
 
     private static function erroDeTempo(string $campo, array $limites): array
     {
-        $faixa = sprintf(
-            'de %s a %s',
-            $limites['retroativo']->format(self::FORMATO_RESPOSTA),
-            $limites['futuro']->format(self::FORMATO_RESPOSTA),
-        );
-
         return ['erro' => [
             'codigo' => 'tempo_invalido',
             'mensagem' => 'O horário da medição está fora da faixa aceita para este dispositivo.',
-            'detalhes' => (object) [$campo => ["O horário resultante deve estar {$faixa} (limites inclusivos)."]],
+            'detalhes' => (object) [$campo => [RegraDeTempo::mensagemForaDaFaixa($limites)]],
         ]];
     }
 }

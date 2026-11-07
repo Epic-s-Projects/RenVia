@@ -84,6 +84,53 @@ class Lixeira extends Model
      *
      * @return array<string, array{severidade: string, abre: int, fecha: int}>
      */
+    /**
+     * Defaults das colunas (database/03_lixeiras.sql), usados na criação pela API quando o campo não
+     * é enviado (Etapa 20). Precisam ser IGUAIS aos do script: a checagem entre campos é feita com eles.
+     */
+    public const PADROES = [
+        'zona_morta_mm' => 20,
+        'limiar_atencao' => 70,
+        'limiar_critico' => 90,
+        'histerese_pct' => 5,
+        'intervalo_envio_s' => 900,
+    ];
+
+    /**
+     * Regras ENTRE campos da configuração (Etapa 20), as mesmas dos CHECKs de lixeiras, para a API
+     * responder 422 com mensagem em vez de deixar o banco recusar (23514, 500). Função pura.
+     *
+     * @param  array{altura_util_mm: int, zona_morta_mm: int, limiar_atencao: int, limiar_critico: int, histerese_pct: int}  $v  valores FINAIS (atuais mesclados com os enviados)
+     * @return array<string, list<string>> campo => mensagens; vazio = válido
+     */
+    public static function errosDeConfiguracao(array $v): array
+    {
+        $erros = [];
+
+        // chk_lixeiras_zona_morta
+        if ($v['zona_morta_mm'] >= $v['altura_util_mm']) {
+            $erros['zona_morta_mm'][] = 'zona_morta_mm deve ser menor que altura_util_mm.';
+        }
+
+        // chk_lixeiras_ordem_limiares
+        if ($v['limiar_atencao'] >= $v['limiar_critico']) {
+            $erros['limiar_atencao'][] = 'limiar_atencao deve ser menor que limiar_critico.';
+        }
+
+        // chk_lixeiras_histerese_atencao
+        if ($v['limiar_atencao'] - $v['histerese_pct'] < 0) {
+            $erros['histerese_pct'][] = 'limiar_atencao − histerese_pct não pode ser negativo.';
+        }
+
+        // chk_lixeiras_histerese_critico: o fechamento do crítico fica ACIMA da abertura da atenção
+        // (é o que mantém os alertas aninhados, CLAUDE.md §12.1).
+        if ($v['limiar_atencao'] >= $v['limiar_critico'] - $v['histerese_pct']) {
+            $erros['histerese_pct'][] = 'limiar_critico − histerese_pct deve ser maior que limiar_atencao.';
+        }
+
+        return $erros;
+    }
+
     public function limiaresDeNivel(): array
     {
         $atencao = (int) $this->limiar_atencao;

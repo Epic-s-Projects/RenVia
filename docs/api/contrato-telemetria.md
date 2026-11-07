@@ -689,6 +689,17 @@ Mesma tabela do §4.2. Os específicos: **422** para `tipo` inexistente, `payloa
 }
 ```
 
+### 6.5.1 Implementação (Etapa 20)
+
+O endpoint está implementado (`EventoController` → `EventoRequest` → `EventoService`). Pontos decididos na implementação:
+
+- **Mesmo grupo e mesmo balde da telemetria:** autenticação, 401/403/409, `ultimo_contato_em` e 400/413/415 iguais aos do §5. O limite de **10 requisições por minuto por dispositivo vale para as duas rotas juntas**: um `boot` mais uma fila de telemetria descarregada no mesmo minuto podem dar 429. Trate pelo `Retry-After` (§12.3).
+- **Tempo:** a mesma regra de `medido_em` (`RegraDeTempo`, compartilhada com a telemetria). Erro estrutural é `validacao_falhou`; fora da faixa (§7.2) é **422 `tempo_invalido`**, com o campo (`ocorrido_em` ou `uptime_ms`) em `detalhes`.
+- **`payload`:** conferido no **corpo cru**, porque o PHP decodifica `{}` e `[]` para o mesmo array vazio. `{}` é aceito; `[]`, lista, texto, número, booleano e `null` dão 422. Os **2 KB** são medidos no JSON compacto gravado no banco. O caractere `\u0000` dá 422, porque o `jsonb` do PostgreSQL não o guarda. O `jsonb` não preserva a ordem das chaves.
+- **`boot` não atualiza `dispositivos.firmware`:** a telemetria é a única fonte (§5.7).
+- **`rfid_lido` só é registrado:** não cria coleta (RFID fora do MVP). Um backfill futuro pode criá-las a partir destes eventos; `coletas.evento_id` é UNIQUE.
+- A resposta traz `ocorrido_em` e `recebido_em` sem fração (como o `recebido_em` da telemetria); o banco guarda microssegundos.
+
 ### 6.6 Eventos não têm idempotência: é um problema?
 
 A tabela `eventos` **não tem** chave única de idempotência. Se o ESP32 enviar, o backend gravar e a resposta se perder, o reenvio cria **um segundo registro idêntico**.

@@ -167,9 +167,14 @@ class AlertaService
             ];
 
             if ($operacao['abertura'] === null) {
-                DB::table('alertas')
-                    ->where('id', $abertos[$operacao['tipo']])
-                    ->update($resolucao + ['updated_at' => $agora]);
+                // Etapa 20: GREATEST com reconhecido_em. Uma fila retroativa descarregada depois de um
+                // reconhecimento traz leituras medidas ANTES dele; resolvido_em = medido_em violaria
+                // chk_alertas_ordem_ciclo, a avaliação cairia no savepoint e o alerta não fecharia.
+                // Sem reconhecimento (NULL), o GREATEST do PostgreSQL ignora o NULL: nada muda.
+                DB::update(
+                    'UPDATE alertas SET resolvido_em = GREATEST(CAST(? AS timestamptz), reconhecido_em), motivo_resolucao = ?, updated_at = ? WHERE id = ?',
+                    [$resolucao['resolvido_em'], $resolucao['motivo_resolucao'], $agora, $abertos[$operacao['tipo']]],
+                );
 
                 continue;
             }

@@ -189,9 +189,9 @@ Regras:
 | Regra | Onde |
 |---|---|
 | Usuário não escolhe o próprio papel | **Form Request**: `papel` e `organizacao_id` são `prohibited` (422 explícito) em todo corpo que mexe em usuário. Controllers só usam `validated()` + `forceFill` do campo permitido. `$fillable` NÃO é barreira (§14) |
-| Admin não cria nem promove superadmin | Hoje: admin não redefine senha de superadmin (scope → 404, Policy → 403). Com o CRUD de usuários (etapa futura): Form Request `papel ∈ {admin, operador}` + Policy |
-| Operador não cria usuários | **Policy** (`UsuarioPolicy`) → 403 |
-| Organização com ≥ 1 admin ativo | **Ainda inalcançável** (não há desativar, rebaixar nem excluir usuário). Quando houver: **Service** com `SELECT … FOR UPDATE` nos admins da organização; Policy e Form Request não seguram duas rebaixas simultâneas |
+| Admin não cria nem promove superadmin | **Form Request** (Etapa 20): `papel ∈ {admin, operador}` na criação e no PATCH; **nenhum** superadmin é criado pela API (nem pelo superadmin). Admin não enxerga superadmin (scope → 404) |
+| Operador não cria usuários | **`CadastroRequest::authorize()`** (403 antes de validar) + **Policy** (`UsuarioPolicy`) → 403 em toda rota de usuário |
+| Organização com ≥ 1 admin ativo | **Service** `GestaoDeUsuarios` (Etapa 20): `SELECT … FOR UPDATE` nos admins ativos da organização antes de rebaixar/desativar → 409 `ultimo_admin`. Ninguém muda o próprio papel nem se desativa (Policy `administrar`). Sem teste de concorrência real (uma conexão no PHPUnit) |
 
 Redefinição de senha (decisão 8): admin redefine admins e operadores da PRÓPRIA organização; superadmin redefine admin e operador de qualquer organização, NUNCA outro superadmin; operador ninguém; ninguém a própria por essa rota (usa `PUT /api/v1/auth/senha`, que exige a senha atual). Usuário inativo (qualquer papel), ou admin/operador de organização inativa, não faz login e perde a sessão na próxima requisição.
 
@@ -348,8 +348,7 @@ O dispositivo envia só dados brutos. O backend calcula `ocupacao_pct` e `peso_k
 
 **Onde ficam as fórmulas:** `Lixeira::ocupacaoPara(int)` e `Instalacao::pesoKgPara(?int)`, funções puras testadas sem banco em `tests/Unit/CalculoLeituraTest.php`. `temperatura_c` é arredondada para 1 casa no Service.
 
-**Pendência para a etapa de coletas (não decidir antes):**
-- onde a janela de deduplicação de coleta (§11.5) é configurada (`.env`, `config/` ou tabela).
+**Decidido na Etapa 20:** a janela de deduplicação de coleta (§11.5) é a constante `ColetaService::JANELA_DEDUPLICACAO_S = 60` (como `AlertaService::N` e `FATOR_OFFLINE`), não `.env`/`config/`/tabela.
 
 ### 11.5 Deduplicação de coletas por RFID
 
@@ -452,8 +451,12 @@ Debounce só na abertura não basta: um único eco desviado para baixo fecha o a
 
 **Onde fica:** `Lixeira::limiaresDeNivel()` e `AlertaService::transicoes()` são funções puras, testadas sem banco em `tests/Unit/AlertaTransicoesTest.php`; `AlertaService::avaliar()` consulta e grava, testado em `tests/Feature/AlertaServiceTest.php`.
 
+**Reconhecimento e coleta (Etapa 20):**
+- **Reconhecer ≠ resolver.** `POST /alertas/{id}/reconhecer` só preenche `reconhecido_em = GREATEST(agora, aberto_em)` (o primeiro vence; resolvido → 409). Não existe resolução manual: a máquina de estados, o debounce e a histerese não mudaram.
+- **Mudança mínima no `AlertaService`** (autorizada na Etapa 20): o UPDATE de resolução grava `resolvido_em = GREATEST(medido_em, reconhecido_em)`. Uma fila retroativa descarregada DEPOIS de um reconhecimento violava `chk_alertas_ordem_ciclo` (confirmado por teste: a avaliação caía no savepoint e o alerta não fechava). Sem reconhecimento, nada muda. Regressão em `tests/Feature/ReconhecimentoEResolucaoTest.php`. Consequência: nesse caso raro `resolvido_em` ≠ `medido_em` da leitura confirmadora (o `reconstruir_alertas.py` não modela reconhecimento).
+- **A coleta manual resolve** os alertas abertos ATÉ `ocorrida_em` com `motivo = 'coleta'` e o mesmo GREATEST. A análise "% resolvido por coleta" só vale para dados posteriores à Etapa 20.
+
 **Pendências (não implementar antes da etapa própria):**
-- **`reconhecido_em` × `resolvido_em`:** os dois campos continuam distintos. Se um usuário RESOLVER um crítico com a lixeira ainda em 95 %, as próximas leituras o reabrem (o estado é derivado). A decisão fica para a etapa de gestão de alertas, com a direção já apontada: provavelmente o usuário quer RECONHECER, não resolver.
 - `dispositivo_silencioso` e `temperatura_anomala` (ver Escopo).
 - Desempenho: a consulta das últimas leituras da lixeira (`whereIn` por subconsulta de instalações, como em `maiorMedidoEmConhecido`) ordena todas as leituras da lixeira. Suficiente no MVP; revisar se o histórico por lixeira crescer muito.
 
@@ -497,13 +500,29 @@ Pontos que não podem ser "simplificados" (decididos na Etapa 19):
 - **A saída trunca os instantes para milissegundos** (`...:00.000Z`); o banco guarda microssegundos. Decisão consciente (contrato §1.1).
 - Respostas por **mappers de campos explícitos** (`LixeiraJson`, `LeituraJson`, `AlertaJson`), nunca `toArray()` de Model ou de relacionamento: `token_hash`, `password` e `tag_rfid_uid` não saem, sem depender de `$hidden`.
 
-Previstos (NÃO implementar antes da etapa própria):
+Implementados (Etapa 20; dispositivo em `docs/api/contrato-telemetria.md` §6, o resto em `docs/api/contrato-administracao.md`):
 
 ```
-POST /api/v1/eventos
+POST  /api/v1/eventos                         dispositivo: um evento por requisição (mesmo balde de 10/min da telemetria)
+POST  /api/v1/alertas/{id}/reconhecer         qualquer papel
+GET   /api/v1/lixeiras/{id}/coletas           qualquer papel
+POST  /api/v1/lixeiras/{id}/coletas           qualquer papel: coleta MANUAL
+POST  /api/v1/lixeiras | PATCH /lixeiras/{id} | POST /lixeiras/{id}/ativar|desativar       admin/superadmin
+GET   /api/v1/dispositivos | GET /dispositivos/{id}                                         qualquer papel
+POST  /api/v1/dispositivos | PATCH /dispositivos/{id} | POST /dispositivos/{id}/ativar|desativar|token   admin/superadmin
+POST  /api/v1/instalacoes | GET /instalacoes/{id} | POST /instalacoes/{id}/encerrar | GET /lixeiras/{id}/instalacoes
+GET   /api/v1/usuarios | GET /usuarios/{id} | POST /usuarios | PATCH /usuarios/{id} | POST /usuarios/{id}/ativar|desativar   admin/superadmin
+GET   /api/v1/organizacoes | GET /organizacoes/{id} | POST /organizacoes | PATCH /organizacoes/{id} | POST /organizacoes/{id}/ativar|desativar   SÓ superadmin
 ```
 
-O formato exato dos dois endpoints POST (telemetria e eventos) está definido em `docs/api/contrato-telemetria.md`.
+Decisões da Etapa 20 que não podem ser "simplificadas":
+- **Sem DELETE** em nenhuma rota de `/api/v1` (desativação lógica). `ArquiteturaRotasTest` tem o **inventário exato** das rotas e falha com qualquer rota nova sem decisão.
+- **Ordem das checagens:** papel (`CadastroRequest::authorize()`, 403 antes de validar) → validação (422) → scope `visivelPara` (404) → Policy (403) → regra (409). Ids do CORPO (`dispositivo_id`, `lixeira_id`) também passam pelo scope: outra organização = a mesma mensagem 422 de inexistente.
+- **Geometria com leituras: 409 `geometria_com_leituras`** (decisão (a)): `altura_util_mm`/`zona_morta_mm` não mudam numa lixeira que já tem leituras; recalcular o histórico (c) exige decisão própria. Calibração de peso não se edita: recalibrar = encerrar e criar outra instalação.
+- **Token do dispositivo em claro só na resposta de criar e de rotacionar** (`Cache-Control: no-store`), via `CredencialDeDispositivo` (formato do §2.3, bcrypt). `tipo` e `organizacao_id` do dispositivo não mudam depois da criação.
+- **Instalação:** dispositivo e lixeira da mesma organização (422); locks dispositivo → lixeira (a mesma ordem da telemetria); `iniciada_em`/`encerrada_em` = agora, pelo servidor.
+- **Coleta sem leitura até `ocorrida_em` → 422 `sem_leitura`** (`ocupacao_antes` é NOT NULL; dado não se inventa).
+- A regra de tempo dos dispositivos foi extraída para `App\Services\RegraDeTempo` (telemetria e eventos), sem mudar o comportamento da telemetria.
 
 ## 14. O que NÃO fazer sem decisão explícita
 
@@ -533,6 +552,10 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 - NÃO ordenar leituras por `recebido_em` nem só por `id`: a ordem é por `medido_em` (§13)
 - NÃO serializar Models nem relacionamentos direto nas respostas de consulta (`toArray()`, `response()->json($model)`): usar os mappers de campos explícitos
 - NÃO passar ao `ConsultaLixeiras` (ou a qualquer `DB::table()`/SQL cru) ids vindos do request sem passar antes por `visivelPara()` (§7)
+- NÃO criar rota DELETE para entidades cadastrais: desativação lógica (§13, Etapa 20)
+- NÃO permitir mudar a geometria de lixeira com leituras nem recalcular `ocupacao_pct` do histórico sem nova decisão (§13, Etapa 20)
+- NÃO devolver, gravar ou logar o token de dispositivo em claro fora da resposta de criação/rotação (§13, Etapa 20)
+- NÃO criar superadmin pela API (§8)
 
 ## 15. Sequência de etapas
 
@@ -556,6 +579,8 @@ O formato exato dos dois endpoints POST (telemetria e eventos) está definido em
 
 18. Autenticação de usuários (Sanctum SPA) e isolamento por organização (§7, §8, §9.1) — concluída
 19. APIs de consulta para o dashboard (lixeiras, leituras, alertas; §13) — concluída. A rota artificial `/api/v1/_teste/lixeiras` da Etapa 18 foi **removida**: as asserções do critério da Etapa 18 ("usuário da organização A não acessa lixeira da B mesmo conhecendo o ID; superadmin acessa as duas") rodam agora contra `GET /api/v1/lixeiras` e `/lixeiras/{id}` em `tests/Feature/Auth/IsolamentoOrganizacaoTest.php`, e `ArquiteturaRotasTest` falha se alguma rota `_teste` voltar. Contrato: `docs/api/contrato-consultas.md`.
+
+20. APIs administrativas (eventos, reconhecimento de alerta, coletas manuais, lixeiras, dispositivos, instalações, usuários, organizações; §13) — implementada, aguardando aprovação. Contrato: `docs/api/contrato-administracao.md`. Pendências registradas: o simulador ainda não envia `boot`/`erro_sensor` (desvio D13, `simulador/README.md`); coletas `rfid` e `inferida`; recálculo de geometria (c); teste de concorrência real.
 
 **Pendência (Etapa 19):** `/alertas` filtrado por `situacao=resolvido` ou sem filtro faz Seq Scan. Aceitável abaixo de alguns milhares de linhas (hoje 244 e 0,3 ms). **Gatilho:** quando `alertas` passar de alguns milhares de linhas, ou quando a resposta de `/alertas` sem filtro passar a ser perceptível, avaliar índice em `(aberto_em DESC)` ou `(lixeira_id, aberto_em DESC)`. É mudança de schema: começa pelo script SQL (`database/07_alertas.sql`) e só depois a migration, com `validar_schema.sh` passando (§6.1, §6.5). Não fazer agora está certo; sem este registro virava descoberta tardia.
 

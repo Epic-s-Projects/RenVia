@@ -126,4 +126,4 @@ Além dos erros gerais do contrato de telemetria §4.2 (404 de rota, 405, 413, 4
 
 ## 4. Fora deste contrato (etapas futuras)
 
-Criar, editar, desativar e listar usuários; organizações; dispositivos e instalações pela API; e as consultas de lixeiras, leituras e alertas (Etapa 19). Todo endpoint novo de usuário segue as regras deste documento: sessão + `usuario.ativo`, isolamento por organização com 404 para outra organização, e o formato único de erro.
+As consultas de lixeiras, leituras e alertas estão em `contrato-consultas.md` (Etapa 19). Criar, editar, desativar e listar usuários, organizações, lixeiras, dispositivos e instalações estão em `contrato-administracao.md` (Etapa 20). Todo endpoint novo de usuário segue as regras deste documento: sessão + `usuario.ativo`, isolamento por organização com 404 para outra organização, e o formato único de erro.

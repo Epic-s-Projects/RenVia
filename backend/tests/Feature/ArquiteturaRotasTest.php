@@ -92,25 +92,82 @@ class ArquiteturaRotasTest extends TestCase
     }
 
     /**
-     * As consultas do dashboard (Etapa 19) são SÓ de leitura. Gestão de usuários, reconhecimento e
-     * resolução de alertas são de etapas futuras: se alguém registrar um POST/PUT/DELETE nestes
-     * caminhos sem decisão, este teste avisa.
+     * Inventário EXATO das rotas de /api/v1 (Etapa 20). Uma rota nova sem decisão (inclusive um
+     * método novo num caminho existente) faz este teste falhar: acrescentar aqui é a decisão.
+     * As consultas do dashboard (Etapa 19) continuam só GET; a escrita entrou na Etapa 20 com
+     * decisão explícita (reconhecer alerta, coletas e as rotas administrativas).
      */
-    public function test_consultas_do_dashboard_existem_e_so_aceitam_get(): void
+    public function test_inventario_exato_das_rotas_da_api(): void
     {
-        $esperadas = ['GET api/v1/lixeiras', 'GET api/v1/lixeiras/{id}', 'GET api/v1/lixeiras/{id}/leituras', 'GET api/v1/alertas'];
-        $encontradas = [];
+        $esperadas = [
+            // Etapa 12/14/20: dispositivo.
+            'GET api/v1/health',
+            'GET api/v1/dispositivo',
+            'POST api/v1/telemetria',
+            'POST api/v1/eventos',
+            // Etapa 18: autenticação de usuário.
+            'POST api/v1/auth/login',
+            'POST api/v1/auth/logout',
+            'GET api/v1/auth/me',
+            'PUT api/v1/auth/senha',
+            'PUT api/v1/usuarios/{id}/senha',
+            // Etapa 19: consultas do dashboard.
+            'GET api/v1/lixeiras',
+            'GET api/v1/lixeiras/{id}',
+            'GET api/v1/lixeiras/{id}/leituras',
+            'GET api/v1/alertas',
+            // Etapa 20, bloco D.
+            'POST api/v1/alertas/{id}/reconhecer',
+            'GET api/v1/lixeiras/{id}/coletas',
+            'POST api/v1/lixeiras/{id}/coletas',
+            // Etapa 20, bloco A: lixeiras e dispositivos.
+            'POST api/v1/lixeiras',
+            'PATCH api/v1/lixeiras/{id}',
+            'POST api/v1/lixeiras/{id}/ativar',
+            'POST api/v1/lixeiras/{id}/desativar',
+            'GET api/v1/dispositivos',
+            'POST api/v1/dispositivos',
+            'GET api/v1/dispositivos/{id}',
+            'PATCH api/v1/dispositivos/{id}',
+            'POST api/v1/dispositivos/{id}/ativar',
+            'POST api/v1/dispositivos/{id}/desativar',
+            'POST api/v1/dispositivos/{id}/token',
+            // Etapa 20, bloco B: instalações.
+            'POST api/v1/instalacoes',
+            'GET api/v1/instalacoes/{id}',
+            'POST api/v1/instalacoes/{id}/encerrar',
+            'GET api/v1/lixeiras/{id}/instalacoes',
+            // Etapa 20, bloco C: usuários e organizações.
+            'GET api/v1/usuarios',
+            'POST api/v1/usuarios',
+            'GET api/v1/usuarios/{id}',
+            'PATCH api/v1/usuarios/{id}',
+            'POST api/v1/usuarios/{id}/ativar',
+            'POST api/v1/usuarios/{id}/desativar',
+            'GET api/v1/organizacoes',
+            'POST api/v1/organizacoes',
+            'GET api/v1/organizacoes/{id}',
+            'PATCH api/v1/organizacoes/{id}',
+            'POST api/v1/organizacoes/{id}/ativar',
+            'POST api/v1/organizacoes/{id}/desativar',
+        ];
 
-        foreach ($this->rotasDaApi() as $rota) {
-            if (preg_match('#^api/v1/(lixeiras|alertas)#', $rota->uri())) {
-                $encontradas[] = $this->nome($rota);
-                $this->assertSame(['GET', 'HEAD'], $rota->methods(), $rota->uri().' devia aceitar só GET.');
-            }
-        }
+        $encontradas = array_map(fn (Rota $rota) => $this->nome($rota), $this->rotasDaApi());
 
         sort($esperadas);
         sort($encontradas);
         $this->assertSame($esperadas, $encontradas);
+    }
+
+    /**
+     * Etapa 20: o projeto usa desativação lógica e preserva o histórico (FKs ON DELETE RESTRICT).
+     * Nenhuma rota de /api/v1 aceita DELETE.
+     */
+    public function test_nenhuma_rota_da_api_aceita_delete(): void
+    {
+        foreach ($this->rotasDaApi() as $rota) {
+            $this->assertNotContains('DELETE', $rota->methods(), $rota->uri().' não pode aceitar DELETE.');
+        }
     }
 
     /**

@@ -221,7 +221,7 @@ Histórico de medições da lixeira, **de todas as suas instalações**. As leit
 
 ## 6. `GET /api/v1/alertas`
 
-Episódios de alerta, **abertos e resolvidos** (o histórico inclui os encerrados). Só leitura: **reconhecer e resolver manualmente não existem nesta etapa** (`reconhecido_em` vem como está, `null`). Ordenada por `aberto_em` decrescente, depois `id`.
+Episódios de alerta, **abertos e resolvidos** (o histórico inclui os encerrados). Esta rota é só leitura. Desde a Etapa 20, `reconhecido_em` é preenchido por `POST /alertas/{id}/reconhecer` (`contrato-administracao.md` §2), e `motivo_resolucao` pode ser `"coleta"`. Resolver manualmente continua não existindo. Ordenada por `aberto_em` decrescente, depois `id`.
 
 | Parâmetro | Valores | Padrão |
 |---|---|---|
@@ -256,4 +256,4 @@ Hoje só `nivel_atencao` e `nivel_critico` são gerados (`CLAUDE.md` §12.1); os
 
 ## 7. O que este contrato não cobre
 
-Gestão de usuários, de organizações e de dispositivos pela API; reconhecimento e resolução manual de alertas; novos tipos de alerta; coletas; exportação de relatórios. Todo endpoint novo de usuário segue as regras do contrato de usuários (sessão + `usuario.ativo`, isolamento por organização com 404, formato único de erro).
+Resolução manual de alertas, novos tipos de alerta e exportação de relatórios. A gestão de usuários, organizações, lixeiras, dispositivos e instalações, o reconhecimento de alertas e as coletas manuais estão em `contrato-administracao.md` (Etapa 20). Todo endpoint novo de usuário segue as regras do contrato de usuários (sessão + `usuario.ativo`, isolamento por organização com 404, formato único de erro).

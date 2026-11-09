@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { memo } from 'react'
 import { RadioTower } from 'lucide-react'
 import type { LixeiraResumo } from '@/api/tipos'
@@ -36,7 +37,12 @@ const Linha = memo(function Linha({ lixeira: l, mostrarOrganizacao }: { lixeira:
     <tr className={cn('border-b border-border/70 transition-colors last:border-0 hover:bg-verde-50/80', !l.ativo && 'text-muted-foreground', alerta && 'bg-status-critico/[0.07]')}>
       <td className="py-3 pr-3 pl-5">
         <div className="flex items-center gap-2">
-          <span className="font-heading text-[15px] font-semibold text-verde-900">{l.codigo}</span>
+          <Link
+            to={`/lixeiras/${l.id}`}
+            className="font-heading text-[15px] font-semibold text-verde-900 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            {l.codigo}
+          </Link>
           {!l.ativo && <span className="rounded-full border border-border px-1.5 text-[10px] font-semibold uppercase">Desativada</span>}
         </div>
         <p className="max-w-[340px] truncate text-[13px] text-muted-foreground" title={l.descricao}>

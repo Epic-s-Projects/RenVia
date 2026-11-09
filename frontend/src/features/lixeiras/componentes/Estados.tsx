@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
 import { CloudOff, PackageOpen, RefreshCw, SearchX } from 'lucide-react'
 import { ErroApi, ErroConexao } from '@/api/cliente'
 import { Button } from '@/components/ui/button'
+import { Moldura } from '@/components/dominio/Moldura'
 import { Skeleton } from '@/components/ui/skeleton'
 
 /** Carregamento: a forma da tela, nunca um spinner. */
@@ -33,19 +33,6 @@ export function EsqueletoLixeiras() {
           </div>
         ))}
       </div>
-    </div>
-  )
-}
-
-function Moldura({ icone, titulo, texto, acao }: { icone: ReactNode; titulo: string; texto: string; acao?: ReactNode }) {
-  return (
-    <div className="flex flex-col items-center rounded-2xl border border-dashed border-verde-700/25 bg-card/60 px-6 py-14 text-center animate-entrada">
-      <span className="flex size-14 items-center justify-center rounded-2xl bg-verde-100 text-verde-700" aria-hidden>
-        {icone}
-      </span>
-      <h2 className="mt-5 text-xl font-semibold text-verde-900">{titulo}</h2>
-      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted-foreground">{texto}</p>
-      {acao && <div className="mt-6">{acao}</div>}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate, useNavigation } from 'react-router'
 import { Building2, ChevronDown, Globe2, LogOut, Menu } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Usuario } from '@/api/tipos'
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { useAlertasAbertos } from '@/features/alertas/consulta'
 import { ROTULO_PAPEL, useSair, useUsuario } from '@/features/auth/sessao'
 import { cn } from '@/lib/utils'
 import { navegacaoPara } from './navegacao'
@@ -26,9 +27,14 @@ export function AppShell() {
   const usuario = useUsuario()
   const location = useLocation()
   const [menuAberto, setMenuAberto] = useState(false)
+  const navegando = useNavigation().state === 'loading'
 
   return (
     <div className="min-h-dvh bg-verde-900 lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
+      {/* Barra fina de progresso enquanto o código da próxima tela é baixado (chunks por rota). */}
+      <div aria-hidden className={cn('pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5 overflow-hidden', !navegando && 'hidden')}>
+        <div className="h-full w-1/3 animate-brilho bg-roxo-claro motion-reduce:animate-none" style={{ backgroundSize: '300% 100%' }} />
+      </div>
       <a
         href="#conteudo"
         className="sr-only z-50 rounded-md bg-white px-3 py-2 text-sm font-medium text-verde-900 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
@@ -139,6 +145,7 @@ function BarraLateral({ usuario, aoNavegar }: { usuario: Usuario; aoNavegar?: ()
                         <>
                           <Icone className={cn('size-[18px]', isActive && 'text-roxo-claro')} aria-hidden />
                           {item.rotulo}
+                          {item.contador === 'alertas' && <ContadorAlertas />}
                         </>
                       )}
                     </NavLink>
@@ -155,6 +162,28 @@ function BarraLateral({ usuario, aoNavegar }: { usuario: Usuario; aoNavegar?: ()
         <span>Alinhado à ODS 9: indústria, inovação e infraestrutura</span>
       </div>
     </nav>
+  )
+}
+
+/**
+ * Alertas abertos ao lado do item "Alertas". Preenchimento com texto escuro (como os selos de estado):
+ * crítico se houver algum crítico aberto, senão atenção. Zero alertas = nada (sem selo "0").
+ */
+function ContadorAlertas() {
+  const abertos = useAlertasAbertos()
+  const dados = abertos.data
+  if (!dados || dados.paginacao.total === 0) return null
+  const critico = dados.alertas.some((a) => a.severidade === 'critico')
+  return (
+    <span
+      className={cn(
+        'ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums',
+        critico ? 'bg-status-critico text-status-critico-texto' : 'bg-status-atencao text-status-atencao-texto',
+      )}
+    >
+      {dados.paginacao.total}
+      <span className="sr-only"> {dados.paginacao.total === 1 ? 'alerta aberto' : 'alertas abertos'}</span>
+    </span>
   )
 }
 

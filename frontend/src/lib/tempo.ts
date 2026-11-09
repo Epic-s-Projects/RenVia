@@ -96,3 +96,34 @@ export function useAgora(intervaloMs = 1000): number {
   const r = relogio(intervaloMs)
   return useSyncExternalStore(r.inscrever, r.ler)
 }
+
+/** "45 s", "12 min", "1 h 15 min", "2 d 3 h": duração de um episódio (`duracao_s`). */
+export function formatarDuracao(segundos: number): string {
+  const s = Math.max(0, Math.round(segundos))
+  if (s < 60) return `${s} s`
+  const minutos = Math.floor(s / 60)
+  if (minutos < 60) return `${minutos} min`
+  const horas = Math.floor(minutos / 60)
+  if (horas < 24) {
+    const resto = minutos % 60
+    return resto ? `${horas} h ${resto} min` : `${horas} h`
+  }
+  const dias = Math.floor(horas / 24)
+  const restoHoras = horas % 24
+  return restoHoras ? `${dias} d ${restoHoras} h` : `${dias} d`
+}
+
+const formatoDiaMes = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' })
+const formatoHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' })
+const formatoHoraSeg = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+/** Rótulo curto dos eixos de tempo: "14:00" para 24 h, "02/11" para períodos longos. */
+export function formatarMarcaEixo(t: number, comHora: boolean): string {
+  return (comHora ? formatoHora : formatoDiaMes).format(new Date(t))
+}
+
+/** "02/11 16:07:12": tooltips do gráfico. */
+export function formatarDiaHoraSegundos(t: number): string {
+  const d = new Date(t)
+  return `${formatoDiaMes.format(d)} ${formatoHoraSeg.format(d)}`
+}

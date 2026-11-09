@@ -55,7 +55,7 @@ export function ehErroApi(erro: unknown, status?: number, codigo?: string): erro
   )
 }
 
-function lerCookie(nome: string): string | null {
+export function lerCookie(nome: string): string | null {
   const par = document.cookie.split('; ').find((c) => c.startsWith(`${nome}=`))
   return par ? decodeURIComponent(par.slice(nome.length + 1)) : null
 }
@@ -93,7 +93,22 @@ function montarUrl(caminho: string, parametros?: Parametros): string {
   return texto ? `${caminho}?${texto}` : caminho
 }
 
-async function requisitar<T>(metodo: Metodo, caminho: string, opcoes: Opcoes = {}, repetida = false): Promise<T> {
+export interface RespostaHttp<T> {
+  dados: T
+  /** Status HTTP de sucesso. Importa quando o contrato distingue 200 de 201 (ex.: coleta duplicada). */
+  status: number
+}
+
+async function requisitar<T>(metodo: Metodo, caminho: string, opcoes: Opcoes = {}): Promise<T> {
+  return (await requisitarCompleto<T>(metodo, caminho, opcoes)).dados
+}
+
+async function requisitarCompleto<T>(
+  metodo: Metodo,
+  caminho: string,
+  opcoes: Opcoes = {},
+  repetida = false,
+): Promise<RespostaHttp<T>> {
   const alteraEstado = metodo !== 'GET'
   if (alteraEstado && lerCookie('XSRF-TOKEN') === null) await renovarCsrf()
 
@@ -118,13 +133,13 @@ async function requisitar<T>(metodo: Metodo, caminho: string, opcoes: Opcoes = {
     throw new ErroConexao(null)
   }
 
-  if (resposta.status === 204) return undefined as T
+  if (resposta.status === 204) return { dados: undefined as T, status: 204 }
 
   const corpo: unknown = await resposta.json().catch(() => null)
 
   if (resposta.ok) {
     if (corpo === null) throw new ErroConexao(resposta.status)
-    return corpo as T
+    return { dados: corpo as T, status: resposta.status }
   }
 
   if (!corpo || typeof corpo !== 'object' || !('erro' in corpo)) {
@@ -138,7 +153,7 @@ async function requisitar<T>(metodo: Metodo, caminho: string, opcoes: Opcoes = {
   // 419: token CSRF ausente ou expirado. Renova e repete uma única vez (contrato-usuarios §3).
   if (erro.status === 419 && !repetida) {
     await renovarCsrf()
-    return requisitar<T>(metodo, caminho, opcoes, true)
+    return requisitarCompleto<T>(metodo, caminho, opcoes, true)
   }
 
   throw erro
@@ -148,4 +163,6 @@ export const api = {
   get: <T>(caminho: string, parametros?: Parametros, signal?: AbortSignal) =>
     requisitar<T>('GET', caminho, { parametros, signal }),
   post: <T>(caminho: string, corpo?: unknown) => requisitar<T>('POST', caminho, { corpo }),
+  /** POST que devolve também o status HTTP (200 × 201). */
+  postCompleto: <T>(caminho: string, corpo?: unknown) => requisitarCompleto<T>('POST', caminho, { corpo }),
 }

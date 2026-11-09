@@ -1,0 +1,311 @@
+import { useEffect } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { ArrowLeft, BellRing, CircleOff, CloudOff, History, RadioTower, RefreshCw, SearchX, ShieldCheck } from 'lucide-react'
+import { toast } from 'sonner'
+import { ErroApi, ErroConexao } from '@/api/cliente'
+import type { LixeiraDetalhe } from '@/api/tipos'
+import { Moldura } from '@/components/dominio/Moldura'
+import { IndicadorConectividade, SeloEstado, SeloOrigem, TempoRelativo } from '@/components/dominio/indicadores'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { LinhaAlerta } from '@/features/alertas/componentes/LinhaAlerta'
+import { useAlertasAbertos } from '@/features/alertas/consulta'
+import { PainelColetas } from '@/features/coletas/PainelColetas'
+import { formatarRelativo, useAgora } from '@/lib/tempo'
+import { useTituloPagina } from '@/lib/titulo'
+import { cn } from '@/lib/utils'
+import { PainelHistorico } from '../historico/PainelHistorico'
+import { ehPeriodo, type PeriodoGrafico } from '../historico/periodos'
+import { CartaoGeometria, CartaoInstalacao, CartaoUltimaLeitura, Secao } from './componentes/Cartoes'
+import { MedidorOcupacao } from './componentes/MedidorOcupacao'
+import { useLixeira } from './consulta'
+
+export function DetalheLixeiraPage() {
+  const { id: idTexto } = useParams()
+  // O contrato devolve 404 `rota_nao_encontrada` para id não numérico ou com zero à esquerda: nem consulta.
+  const idValido = idTexto !== undefined && /^[1-9]\d*$/.test(idTexto)
+  const id = idValido ? Number(idTexto) : 0
+
+  if (!idValido) return <NaoEncontrada />
+  return <Detalhe id={id} />
+}
+
+function NaoEncontrada() {
+  useTituloPagina('Lixeira não encontrada')
+  return (
+    <div className="space-y-6">
+      <VoltarParaLixeiras />
+      <Moldura
+        icone={<SearchX className="size-7" />}
+        titulo="Lixeira não encontrada"
+        texto="Ela não existe, ou não pertence à sua organização. Por segurança, o sistema responde igual nos dois casos."
+        acao={
+          <Button asChild variant="outline">
+            <Link to="/lixeiras">Ver todas as lixeiras</Link>
+          </Button>
+        }
+      />
+    </div>
+  )
+}
+
+function VoltarParaLixeiras() {
+  return (
+    <Link
+      to="/lixeiras"
+      className="inline-flex items-center gap-1.5 rounded text-sm font-medium text-verde-700 hover:text-verde-900 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      <ArrowLeft className="size-4" aria-hidden /> Lixeiras
+    </Link>
+  )
+}
+
+function Detalhe({ id }: { id: number }) {
+  const consulta = useLixeira(id)
+  const lixeira = consulta.data
+  useTituloPagina(lixeira ? lixeira.codigo : 'Lixeira')
+
+  // Falha numa atualização automática: mantém os dados e avisa uma vez.
+  const falhaAoAtualizar = consulta.isError && lixeira !== undefined
+  useEffect(() => {
+    if (falhaAoAtualizar) {
+      toast.error('Não foi possível atualizar a lixeira.', {
+        id: 'lixeira-falha-atualizacao',
+        description: 'Os dados exibidos são da última atualização bem-sucedida.',
+      })
+    }
+  }, [falhaAoAtualizar, consulta.errorUpdatedAt])
+
+  if (consulta.isPending) return <EsqueletoDetalhe />
+
+  if (consulta.isError && !lixeira) {
+    if (consulta.error instanceof ErroApi && consulta.error.status === 404) return <NaoEncontrada />
+    const texto =
+      consulta.error instanceof ErroConexao
+        ? 'A API do RenVia não respondeu. Confira se o servidor está em execução e tente de novo.'
+        : consulta.error instanceof ErroApi
+          ? `O servidor respondeu com erro (${consulta.error.status} · ${consulta.error.codigo}).`
+          : 'Ocorreu um erro inesperado ao carregar a lixeira.'
+    return (
+      <div className="space-y-6">
+        <VoltarParaLixeiras />
+        <Moldura
+          icone={<CloudOff className="size-7" />}
+          titulo="Não foi possível carregar a lixeira"
+          texto={texto}
+          acao={
+            <Button variant="outline" onClick={() => void consulta.refetch()} disabled={consulta.isFetching}>
+              <RefreshCw className="size-4" />
+              {consulta.isFetching ? 'Tentando…' : 'Tentar novamente'}
+            </Button>
+          }
+        />
+      </div>
+    )
+  }
+  if (!lixeira) return null
+
+  return (
+    <ConteudoDetalhe
+      lixeira={lixeira}
+      atualizadoEm={consulta.dataUpdatedAt}
+      atualizando={consulta.isFetching}
+      falhou={falhaAoAtualizar}
+      atualizar={() => void consulta.refetch()}
+    />
+  )
+}
+
+function ConteudoDetalhe({
+  lixeira,
+  atualizadoEm,
+  atualizando,
+  falhou,
+  atualizar,
+}: {
+  lixeira: LixeiraDetalhe
+  atualizadoEm: number
+  atualizando: boolean
+  falhou: boolean
+  atualizar: () => void
+}) {
+  const [params, setParams] = useSearchParams()
+  const periodoParam = params.get('periodo')
+  const periodo: PeriodoGrafico = ehPeriodo(periodoParam) ? periodoParam : '24h'
+  const abertos = useAlertasAbertos(lixeira.id)
+
+  function mudarPeriodo(p: PeriodoGrafico) {
+    setParams(
+      (atual) => {
+        const novo = new URLSearchParams(atual)
+        if (p === '24h') novo.delete('periodo')
+        else novo.set('periodo', p)
+        return novo
+      },
+      { replace: true },
+    )
+  }
+
+  const leitura = lixeira.ultima_leitura
+  const dispositivo = lixeira.instalacao_ativa?.dispositivo ?? null
+  const semComunicacao = dispositivo === null || dispositivo.conectividade !== 'online'
+  const alertaSemComunicacao = lixeira.estado !== 'normal' && semComunicacao
+
+  return (
+    <div className="space-y-6">
+      <VoltarParaLixeiras />
+
+      <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <h1 className="text-[34px] leading-none font-semibold text-verde-900 sm:text-[40px]">{lixeira.codigo}</h1>
+            <SeloOrigem origem={lixeira.origem} codigoDispositivo={dispositivo?.codigo} />
+            {!lixeira.ativo && (
+              <span className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-white px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <CircleOff className="size-3" aria-hidden /> Desativada
+              </span>
+            )}
+          </div>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{lixeira.descricao}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{lixeira.organizacao.nome}</p>
+        </div>
+        <Atualizacao atualizadoEm={atualizadoEm} atualizando={atualizando} falhou={falhou} atualizar={atualizar} />
+      </header>
+
+      {/* Situação atual */}
+      <section
+        aria-label="Situação atual"
+        className={cn(
+          'grid gap-6 rounded-xl border bg-card p-5 shadow-[0_1px_2px_rgb(16_35_27/0.04)] sm:p-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-10',
+          alertaSemComunicacao ? 'border-barra-critico/60 ring-2 ring-status-critico/35' : 'border-border',
+        )}
+      >
+        <MedidorOcupacao valor={leitura?.derivado.ocupacao_pct ?? null} estado={lixeira.estado} limiares={lixeira.limiares} />
+
+        <dl className="grid content-start gap-x-6 gap-y-4 sm:grid-cols-2">
+          <div>
+            <dt className="text-xs text-muted-foreground">Estado</dt>
+            <dd className="mt-1.5 flex items-center gap-2">
+              <SeloEstado estado={lixeira.estado} />
+              {lixeira.alertas_abertos.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-verde-900 tabular-nums">
+                  <BellRing className="size-3.5" aria-hidden />
+                  {lixeira.alertas_abertos.length}
+                  <span className="sr-only">alertas abertos</span>
+                </span>
+              )}
+            </dd>
+            <dd className="mt-1 text-xs text-muted-foreground">Calculado pelos alertas abertos.</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Conectividade</dt>
+            <dd className="mt-1.5 text-sm">
+              <IndicadorConectividade dispositivo={dispositivo} />
+            </dd>
+            <dd className="mt-1 text-xs text-muted-foreground">É independente do estado.</dd>
+          </div>
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-muted-foreground">Última medição</dt>
+            <dd className="mt-1 text-sm font-medium">
+              {leitura ? <TempoRelativo iso={leitura.medido_em} detalhe={`por ${leitura.dispositivo.codigo}`} /> : <span className="text-muted-foreground">Nenhuma leitura</span>}
+            </dd>
+          </div>
+        </dl>
+
+        {alertaSemComunicacao && (
+          <p className="flex items-start gap-1.5 rounded-md bg-status-critico/15 px-3 py-2 text-[13px] leading-snug font-medium text-status-critico-texto lg:col-span-2">
+            <RadioTower className="mt-px size-4 shrink-0" aria-hidden />
+            Sem comunicação com o dispositivo: o nível real pode ser maior que o último medido.
+          </p>
+        )}
+      </section>
+
+      <SecaoAlertas lixeira={lixeira} consulta={abertos} />
+
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="min-w-0 space-y-6">
+          <PainelHistorico lixeira={lixeira} periodo={periodo} aoMudarPeriodo={mudarPeriodo} />
+          <PainelColetas lixeira={lixeira} alertasAbertos={abertos.data?.paginacao.total ?? lixeira.alertas_abertos.length} />
+        </div>
+        <div className="min-w-0 space-y-6">
+          <CartaoUltimaLeitura lixeira={lixeira} />
+          <CartaoInstalacao lixeira={lixeira} />
+          <CartaoGeometria lixeira={lixeira} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SecaoAlertas({ lixeira, consulta }: { lixeira: LixeiraDetalhe; consulta: ReturnType<typeof useAlertasAbertos> }) {
+  const lista = consulta.data?.alertas ?? []
+  return (
+    <Secao titulo="Alertas abertos" icone={<BellRing className="size-4" />}>
+      {consulta.isPending ? (
+        <Skeleton className="h-16 w-full" />
+      ) : consulta.isError && !consulta.data ? (
+        <p className="text-sm text-muted-foreground">Não foi possível carregar os alertas desta lixeira.</p>
+      ) : lista.length === 0 ? (
+        <div className="flex items-start gap-3 text-sm text-muted-foreground">
+          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-verde-700" aria-hidden />
+          <p className="leading-relaxed">
+            <strong className="font-medium text-foreground">Nenhum alerta aberto nesta lixeira.</strong> Isto reflete as leituras que o sistema recebeu; sem
+            comunicação do dispositivo, nada novo abre.
+          </p>
+        </div>
+      ) : (
+        <ul className="-mx-5 -mb-5 divide-y divide-border/70 border-t border-border/70">
+          {lista.map((a) => (
+            <LinhaAlerta key={a.id} alerta={a} semLixeira />
+          ))}
+        </ul>
+      )}
+      <p className={cn('text-[13px]', lista.length > 0 ? 'mt-5' : 'mt-3')}>
+        <Link
+          to={`/alertas?lixeira=${lixeira.id}`}
+          className="inline-flex items-center gap-1.5 rounded font-medium text-verde-800 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <History className="size-3.5" aria-hidden /> Histórico de alertas desta lixeira
+        </Link>
+      </p>
+    </Secao>
+  )
+}
+
+function Atualizacao({ atualizadoEm, atualizando, falhou, atualizar }: { atualizadoEm: number; atualizando: boolean; falhou: boolean; atualizar: () => void }) {
+  const agora = useAgora(1000)
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <span className={cn('tabular-nums', falhou ? 'text-foreground' : 'text-muted-foreground')}>
+        {atualizando ? 'Atualizando…' : `Atualizado ${formatarRelativo(atualizadoEm, agora)}`}
+      </span>
+      <Button variant="ghost" size="icon-sm" onClick={atualizar} disabled={atualizando} aria-label="Atualizar agora" title="Atualizar agora">
+        <RefreshCw className="size-4" />
+      </Button>
+    </div>
+  )
+}
+
+function EsqueletoDetalhe() {
+  return (
+    <div aria-busy="true" aria-label="Carregando lixeira" className="space-y-6">
+      <Skeleton className="h-4 w-20" />
+      <div className="space-y-2.5">
+        <Skeleton className="h-10 w-48" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+      </div>
+      <Skeleton className="h-[190px] rounded-xl" />
+      <Skeleton className="h-[88px] rounded-xl" />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="space-y-6">
+          <Skeleton className="h-[460px] rounded-xl" />
+          <Skeleton className="h-[320px] rounded-xl" />
+        </div>
+        <div className="space-y-6">
+          <Skeleton className="h-[420px] rounded-xl" />
+          <Skeleton className="h-[260px] rounded-xl" />
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -17,6 +17,8 @@ export interface ItemNavegacao {
   disponivel: boolean
   /** Etapa prevista (apenas documentação). */
   etapa?: number
+  /** Mostra um contador ao lado do rótulo (alertas abertos). */
+  contador?: 'alertas'
 }
 
 export interface SecaoNavegacao {
@@ -31,7 +33,7 @@ export const NAVEGACAO: SecaoNavegacao[] = [
     titulo: 'Monitoramento',
     itens: [
       { rotulo: 'Lixeiras', caminho: '/lixeiras', icone: Trash2, papeis: TODOS, disponivel: true },
-      { rotulo: 'Alertas', caminho: '/alertas', icone: BellRing, papeis: TODOS, disponivel: false, etapa: 22 },
+      { rotulo: 'Alertas', caminho: '/alertas', icone: BellRing, papeis: TODOS, disponivel: true, contador: 'alertas' },
       // Mapa: depende de coordenadas reais (hoje todas em 0,0). Ver plano da Etapa 24.
       { rotulo: 'Mapa', caminho: '/mapa', icone: MapIcon, papeis: TODOS, disponivel: false, etapa: 24 },
     ],

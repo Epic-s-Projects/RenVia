@@ -98,3 +98,164 @@ export interface CorpoErro {
     detalhes: Record<string, unknown>
   }
 }
+
+// ── Detalhe, leituras, alertas e coletas (contrato-consultas §4–§6, contrato-administracao §2–§3) ──
+
+export interface Limiar {
+  abre: number
+  fecha: number
+}
+
+export interface Limiares {
+  atencao: Limiar
+  critico: Limiar
+  histerese_pct: number
+}
+
+/** Dispositivo da instalação ativa, como vem no DETALHE (mais campos que na listagem). */
+export interface DispositivoDetalhado extends DispositivoInstalado {
+  firmware: string
+  /** Snapshot da última medição válida conhecida, não o sinal neste instante. `null` = nunca reportou. */
+  rssi: number | null
+  ativo: boolean
+}
+
+export interface InstalacaoAtiva {
+  id: number
+  iniciada_em: string
+  /** Só diz SE há calibração; offset e escala não são expostos. */
+  peso_calibrado: boolean
+  dispositivo: DispositivoDetalhado
+}
+
+export interface InstalacaoAnterior {
+  id: number
+  iniciada_em: string
+  encerrada_em: string
+  dispositivo: DispositivoResumo
+}
+
+/** O que o dispositivo mediu. Nunca sobrescrito (CLAUDE.md §11.1). */
+export interface LeituraBruta {
+  distancia_mm: number
+  distancia_desvio_mm: number | null
+  leituras_rejeitadas: number | null
+  peso_raw: number | null
+  temperatura_c: number | null
+  rssi: number | null
+}
+
+/** O que o backend calculou (CLAUDE.md §11.4). `peso_kg: null` = sem calibração, nunca 0 kg. */
+export interface LeituraDerivada {
+  ocupacao_pct: number
+  peso_kg: number | null
+}
+
+export interface Leitura {
+  id: number
+  /** Quando o dispositivo mediu. É o eixo do gráfico. */
+  medido_em: string
+  /** Quando a API recebeu. Nunca usar como eixo. */
+  recebido_em: string
+  instalacao_id: number
+  dispositivo: DispositivoResumo
+  bruto: LeituraBruta
+  derivado: LeituraDerivada
+}
+
+export interface AlertaAbertoResumo {
+  id: number
+  tipo: TipoAlerta
+  severidade: SeveridadeAlerta
+  aberto_em: string
+  valor_disparo: number
+}
+
+export interface LixeiraDetalhe {
+  id: number
+  codigo: string
+  descricao: string
+  ativo: boolean
+  organizacao: OrganizacaoResumo
+  latitude: number
+  longitude: number
+  criado_em: string
+  altura_util_mm: number
+  zona_morta_mm: number
+  volume_util_l: number
+  intervalo_envio_s: number
+  limiares: Limiares
+  origem: Origem
+  instalacao_ativa: InstalacaoAtiva | null
+  instalacoes_anteriores: InstalacaoAnterior[]
+  ultima_leitura: Leitura | null
+  estado: EstadoLixeira
+  alertas_abertos: AlertaAbertoResumo[]
+}
+
+export interface RespostaLixeira {
+  lixeira: LixeiraDetalhe
+}
+
+export interface PeriodoEfetivo {
+  de: string
+  ate: string
+}
+
+export interface ListaLeituras {
+  leituras: Leitura[]
+  periodo: PeriodoEfetivo
+  ordem: 'asc' | 'desc'
+  paginacao: Paginacao
+}
+
+export type TipoAlerta = 'nivel_atencao' | 'nivel_critico' | 'temperatura_anomala' | 'dispositivo_silencioso'
+export type SeveridadeAlerta = 'atencao' | 'critico'
+export type SituacaoAlerta = 'aberto' | 'resolvido'
+export type MotivoResolucao = 'histerese' | 'coleta' | (string & {})
+
+export interface Alerta {
+  id: number
+  tipo: TipoAlerta
+  severidade: SeveridadeAlerta
+  estado: SituacaoAlerta
+  aberto_em: string
+  /** Ciência de um usuário. NÃO é resolução. */
+  reconhecido_em: string | null
+  resolvido_em: string | null
+  motivo_resolucao: MotivoResolucao | null
+  valor_disparo: number
+  /** Segundos; `null` enquanto aberto. */
+  duracao_s: number | null
+  lixeira: { id: number; codigo: string; descricao: string; origem: Origem }
+}
+
+export interface ListaAlertas {
+  alertas: Alerta[]
+  paginacao: Paginacao
+}
+
+export interface RespostaAlerta {
+  alerta: Alerta
+}
+
+export interface Coleta {
+  id: number
+  lixeira_id: number
+  origem: string
+  ocorrida_em: string
+  ocupacao_antes: number
+  peso_antes_kg: number | null
+  usuario: { id: number; name: string } | null
+  evento_id: number | null
+  registrada_em: string
+}
+
+export interface ListaColetas {
+  coletas: Coleta[]
+  paginacao: Paginacao
+}
+
+export interface RespostaColeta {
+  coleta: Coleta
+}

@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { Link } from 'react-router'
 import { BellRing, CircleOff, RadioTower } from 'lucide-react'
 import type { LixeiraResumo } from '@/api/tipos'
 import {
@@ -37,13 +38,18 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 id={`lixeira-${lixeira.id}`} className="truncate text-lg leading-tight font-semibold text-verde-900">
-            {lixeira.codigo}
+            <Link
+              to={`/lixeiras/${lixeira.id}`}
+              className="rounded after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring/60"
+            >
+              {lixeira.codigo}
+            </Link>
           </h3>
           <p className="mt-1 line-clamp-2 min-h-10 text-[13px] leading-5 text-muted-foreground" title={lixeira.descricao}>
             {lixeira.descricao}
           </p>
         </div>
-        <SeloOrigem origem={lixeira.origem} codigoDispositivo={dispositivo?.codigo} />
+        <SeloOrigem origem={lixeira.origem} codigoDispositivo={dispositivo?.codigo} className="relative z-10" />
       </header>
 
       <div className="mt-4 flex items-end justify-between gap-3">
@@ -72,7 +78,7 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
         </p>
       )}
 
-      <footer className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/70 pt-3 text-xs">
+      <footer className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/70 pt-3 text-xs">
         <IndicadorConectividade dispositivo={dispositivo} />
         {leitura ? (
           <TempoRelativo

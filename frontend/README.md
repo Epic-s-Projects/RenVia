@@ -15,7 +15,7 @@ npm run dev                  # http://localhost:5173  ← abra SEMPRE em "localh
 
 Entre com um usuário do seeder (`admin@renvia.invalid`, `operador@renvia.invalid`, `superadmin@renvia.invalid`; as senhas são as `SEED_*_PASSWORD` do `backend/.env`).
 
-Outros comandos: `npm run build` (typecheck + build), `npm run lint` (oxlint).
+Outros comandos: `npm run build` (typecheck + build), `npm run lint` (oxlint), `npm test` (Vitest, sem rede e sem banco).
 
 ## Comunicação com o Laravel
 
@@ -39,7 +39,9 @@ src/
 │   └── marca/      logo e assinatura
 ├── features/
 │   ├── auth/       sessão, login, rota protegida
-│   └── lixeiras/   listagem (consulta, regras de apresentação, componentes)
+│   ├── alertas/    central de alertas, reconhecimento
+│   ├── coletas/    coletas manuais (formulário e histórico)
+│   └── lixeiras/   listagem, detalhe (detalhe/) e gráfico de ocupação (historico/)
 └── lib/            tempo (formatação e relógio compartilhado), animação, título
 ```
 

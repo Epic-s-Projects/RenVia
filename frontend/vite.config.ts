@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
@@ -29,7 +30,15 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { '@': path.resolve(import.meta.dirname, './src') },
     },
-    server: {
+    // Vitest (Etapa 22): suíte pequena sobre as regras que falhariam em silêncio. Sem rede, sem banco:
+  // `fetch` é simulado nos testes.
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    include: ['src/**/*.test.{ts,tsx}'],
+    css: false,
+  },
+  server: {
       host: 'localhost',
       port: 5173,
       strictPort: true,

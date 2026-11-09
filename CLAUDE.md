@@ -585,6 +585,8 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 
 21. Frontend React, primeira entrega (login Sanctum SPA, shell autenticado, listagem de lixeiras; §16) — implementada, aguardando aprovação.
 
+22. Frontend, monitoramento completo (detalhe `/lixeiras/:id`, gráfico de ocupação, central de alertas, coletas manuais; §16) — implementada, aguardando aprovação.
+
 **Pendência (Etapa 19):** `/alertas` filtrado por `situacao=resolvido` ou sem filtro faz Seq Scan. Aceitável abaixo de alguns milhares de linhas (hoje 244 e 0,3 ms). **Gatilho:** quando `alertas` passar de alguns milhares de linhas, ou quando a resposta de `/alertas` sem filtro passar a ser perceptível, avaliar índice em `(aberto_em DESC)` ou `(lixeira_id, aberto_em DESC)`. É mudança de schema: começa pelo script SQL (`database/07_alertas.sql`) e só depois a migration, com `validar_schema.sh` passando (§6.1, §6.5). Não fazer agora está certo; sem este registro virava descoberta tardia.
 
 As etapas seguintes serão definidas conforme o projeto avançar.
@@ -605,4 +607,11 @@ Trabalhamos uma etapa por vez.
 - **Modelo mental que a UI não pode perder:** estado (alertas) e conectividade (`ultimo_contato_em`) são dimensões INDEPENDENTES; "em alerta + sem comunicação" é destacado como o caso mais grave. Origem real × simulado pela FORMA (selo sólido × selo e borda tracejados), não só pela cor. `ultima_leitura: null` → "Sem leitura", nunca 0 %. Superadmin com `organizacao: null` → "Todas as organizações". Com os dispositivos calados, "nenhum alerta" aparece como aviso neutro (estado da última leitura conhecida), não como "tudo em ordem".
 - **Listagem:** carrega todas as lixeiras (`por_pagina=100`, até 20 páginas) e filtra/busca/ordena no cliente, porque a API não tem busca textual e o resumo precisa do conjunto inteiro. Filtros na URL. Atualização automática a cada 30 s. **Gatilho:** acima de algumas centenas de lixeiras, passar a usar os filtros `estado`/`origem`/`ativo` do servidor.
 - **Navegação** por papel em `src/components/layout/navegacao.ts`; telas futuras aparecem desabilitadas ("em breve").
+
+**Etapa 22 (monitoramento):**
+- **Rotas por chunk** (`lazy` do React Router). O Recharts (~108 kB gzip) só é baixado dentro do detalhe da lixeira (`React.lazy` em `PainelHistorico`).
+- **Gráfico** (`features/lixeiras/historico/`): `GET /lixeiras/{id}/leituras` com `ordem=asc`, `por_pagina=500`, via `experimental_streamedQuery` do TanStack (a 1ª página já desenha; progresso = páginas lidas ÷ `ultima_pagina`; trocar de período cancela pelo `signal`). Eixo X = `medido_em`; lacunas maiores que 3 × `intervalo_envio_s` QUEBRAM a linha (nada de interpolar ou preencher com zero); real e simulado são séries separadas (simulado tracejado). Limiares vêm de `lixeira.limiares`. **Sem animação acima de 300 pontos** (o Recharts trava a aba com ~2 mil pontos tracejados animados) e o gráfico é `memo`: nenhum relógio que re-renderiza a cada segundo pode viver acima dele.
+- **Alertas** (`features/alertas/`): todas as consultas sob `['alertas', …]`; o contador da sidebar usa `GET /alertas?situacao=aberto`. **Reconhecer ≠ resolver**: a mutação só invalida o cache, nunca edita o alerta; a UI mostra "Aberto" e "Reconhecido" como dimensões separadas.
+- **Coletas** (`features/coletas/`): o servidor resolve os alertas abertos até `ocorrida_em` (`ColetaService`); a tela avisa antes e só afirma depois o que o servidor confirmou (compara os abertos antes e depois). `200` = deduplicação (60 s), não erro; `422 sem_leitura` é explicado.
+- **Testes:** Vitest (`npm test`), sem rede e sem banco (`fetch` simulado em `src/test/`).
 

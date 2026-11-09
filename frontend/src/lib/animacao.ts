@@ -29,3 +29,8 @@ export function useNumeroAnimado(alvo: number, duracaoMs = 600): number {
   // Sem animação (movimento reduzido), o valor exibido é sempre o alvo.
   return movimentoReduzido() ? alvo : valor
 }
+
+/** `true` quando o sistema pede menos movimento. Usado onde a animação vem de uma biblioteca (gráficos). */
+export function usaMovimentoReduzido(): boolean {
+  return typeof window !== 'undefined' && movimentoReduzido()
+}

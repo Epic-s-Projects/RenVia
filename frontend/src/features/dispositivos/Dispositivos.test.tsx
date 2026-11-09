@@ -1,0 +1,237 @@
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { dispositivoAdm, erroApi, paginaUnica, resposta } from '@/test/fabricas'
+import { USUARIOS, renderizar, simularRede } from '@/test/ambiente'
+import { DispositivosPage } from './DispositivosPage'
+import { ModalToken } from './ModalToken'
+
+const SEGREDO = '7.Qm9hX2RlbW9uc3RyYWNhb19maWN0aWNpYV8xMjM0NTY3OA'
+
+const lista = (...d: ReturnType<typeof dispositivoAdm>[]) => (r: { metodo: string; url: string }) =>
+  r.metodo === 'GET' && r.url.startsWith('/api/v1/dispositivos') ? paginaUnica('dispositivos', d) : undefined
+
+const abrirMenu = (nome: RegExp) => {
+  const gatilho = screen.getByRole('button', { name: nome })
+  fireEvent.keyDown(gatilho, { key: 'Enter' })
+}
+
+/** Procura o segredo em TUDO que poderia guardá-lo: DOM, storages, URL, cache de consultas e de mutações. */
+function ondeEstaOSegredo(cliente: ReturnType<typeof renderizar>['cliente']): string[] {
+  const achados: string[] = []
+  if (document.body.textContent?.includes(SEGREDO)) achados.push('DOM')
+  if (JSON.stringify({ ...localStorage }).includes(SEGREDO)) achados.push('localStorage')
+  if (JSON.stringify({ ...sessionStorage }).includes(SEGREDO)) achados.push('sessionStorage')
+  if (window.location.href.includes(SEGREDO)) achados.push('URL')
+  if (JSON.stringify(cliente.getQueryCache().getAll().map((q) => q.state.data)).includes(SEGREDO)) achados.push('cache de consultas')
+  if (JSON.stringify(cliente.getMutationCache().getAll().map((m) => m.state)).includes(SEGREDO)) achados.push('cache de mutações')
+  return achados
+}
+
+describe('ModalToken: o segredo aparece uma vez e não persiste', () => {
+  it('mostra o token, avisa que não será mostrado de novo e que o caminho em caso de perda é rotacionar', () => {
+    renderizar(<ModalToken emissao={{ codigo: 'ESP32-002', token: SEGREDO, motivo: 'criado' }} aoConcluir={() => {}} />)
+    expect(screen.getByTestId('token-em-claro').textContent).toBe(SEGREDO)
+    expect(screen.getByText(/não será mostrado de novo/)).toBeTruthy()
+    expect(screen.getByText(/rotacionar/)).toBeTruthy()
+    expect(screen.getByText(/secrets\.h/)).toBeTruthy()
+  })
+
+  it('Esc e clique fora NÃO fecham (um clique errado não pode queimar o único exemplo do segredo)', () => {
+    const concluir = vi.fn()
+    renderizar(<ModalToken emissao={{ codigo: 'ESP32-002', token: SEGREDO, motivo: 'criado' }} aoConcluir={concluir} />)
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.getByTestId('token-em-claro')).toBeTruthy()
+    expect(concluir).not.toHaveBeenCalled()
+  })
+
+  it('só conclui depois de copiar ou de confirmar que guardou', async () => {
+    const copiar = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: copiar }, configurable: true })
+    const concluir = vi.fn()
+    renderizar(<ModalToken emissao={{ codigo: 'ESP32-002', token: SEGREDO, motivo: 'criado' }} aoConcluir={concluir} />)
+    const botao = screen.getByRole('button', { name: /Concluir e apagar da tela/ }) as HTMLButtonElement
+    expect(botao.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Copiar token/ }))
+    await waitFor(() => expect(botao.disabled).toBe(false))
+    expect(copiar).toHaveBeenCalledWith(SEGREDO)
+    fireEvent.click(botao)
+    expect(concluir).toHaveBeenCalledTimes(1)
+  })
+
+  it('se copiar falhar, orienta a copiar à mão e libera pela confirmação manual', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('negado')) }, configurable: true })
+    renderizar(<ModalToken emissao={{ codigo: 'ESP32-002', token: SEGREDO, motivo: 'criado' }} aoConcluir={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /Copiar token/ }))
+    expect(await screen.findByText(/Selecione o texto acima e copie à mão/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect((screen.getByRole('button', { name: /Concluir e apagar da tela/ }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('rotação lembra que o token ANTERIOR já não funciona', () => {
+    renderizar(<ModalToken emissao={{ codigo: 'ESP32-001', token: SEGREDO, motivo: 'rotacionado' }} aoConcluir={() => {}} />)
+    expect(screen.getByText(/já não funciona/)).toBeTruthy()
+  })
+
+  it('sem emissão, nada do token existe no DOM', () => {
+    renderizar(<ModalToken emissao={null} aoConcluir={() => {}} />)
+    expect(document.body.textContent).not.toContain(SEGREDO)
+  })
+})
+
+describe('criar dispositivo: o token não vaza para estado global, storage nem URL', () => {
+  it('fluxo completo: cria, mostra o token uma vez, conclui — e o segredo não está em lugar nenhum', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true })
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const novo = dispositivoAdm({ id: 7, codigo: 'ESP32-002' })
+    const vistas = simularRede([
+      (r) => (r.metodo === 'POST' && r.url === '/api/v1/dispositivos' ? resposta(201, { dispositivo: novo, token: SEGREDO }, { 'Cache-Control': 'no-store' }) : undefined),
+      lista(dispositivoAdm()),
+    ])
+    const { cliente } = renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'ESP32-002' } })
+    fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'real' } })
+    fireEvent.click(within(formulario).getByRole('button', { name: /Criar e emitir token/ }))
+
+    // O token aparece num modal dedicado…
+    expect((await screen.findByTestId('token-em-claro')).textContent).toBe(SEGREDO)
+    // …o admin NÃO envia organizacao_id (a organização vem da sessão)…
+    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toEqual({ codigo: 'ESP32-002', tipo: 'real' })
+    // …e enquanto o modal está aberto o segredo está SÓ no DOM do modal: nunca em cache, storage ou URL.
+    expect(ondeEstaOSegredo(cliente)).toEqual(['DOM'])
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: /Concluir e apagar da tela/ }))
+    await waitFor(() => expect(screen.queryByTestId('token-em-claro')).toBeNull())
+
+    // Depois de concluir, o segredo não existe mais em lugar nenhum.
+    expect(ondeEstaOSegredo(cliente)).toEqual([])
+  })
+
+  it('a lista (GET) nunca traz token nem token_hash: o que sai da API é só o cadastro', async () => {
+    simularRede([lista(dispositivoAdm())])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    await screen.findByText('ESP32-001')
+    expect(document.body.textContent).not.toMatch(/\d+\.[A-Za-z0-9_-]{20,}/) // formato do token: <id>.<segredo>
+    expect(document.body.textContent).not.toMatch(/token_hash/)
+  })
+
+  it('403 na criação (papel) mostra só "seu papel não permite", SEM erros de campo (o corpo nem foi validado)', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([(r) => (r.metodo === 'POST' ? erroApi(403, 'acesso_negado', 'Acesso negado.', { codigo: ['campo obrigatório'] }) : undefined), lista(dispositivoAdm())])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'X' } })
+    fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'simulado' } })
+    fireEvent.click(within(formulario).getByRole('button', { name: /Criar e emitir token/ }))
+    const aviso = await within(formulario).findByRole('alert')
+    expect(aviso.textContent).toMatch(/Seu papel não permite esta ação/)
+    expect(formulario.textContent).not.toMatch(/campo obrigatório/)
+    expect(screen.queryByTestId('token-em-claro')).toBeNull()
+  })
+
+  it('422 mostra o erro junto ao campo e NÃO abre o modal de token', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([(r) => (r.metodo === 'POST' ? erroApi(422, 'validacao_falhou', 'inválido', { codigo: ['O código já está em uso.'] }) : undefined), lista(dispositivoAdm())])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'ESP32-001' } })
+    fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'real' } })
+    fireEvent.click(within(formulario).getByRole('button', { name: /Criar e emitir token/ }))
+    expect(await within(formulario).findByText('O código já está em uso.')).toBeTruthy()
+    expect(screen.queryByTestId('token-em-claro')).toBeNull()
+  })
+
+  it('superadmin escolhe a organização (e ela vai no corpo); admin não', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const vistas = simularRede([
+      (r) => (r.metodo === 'POST' ? resposta(201, { dispositivo: dispositivoAdm({ id: 8, codigo: 'SIM-1', tipo: 'simulado' }), token: SEGREDO }) : undefined),
+      (r) => (r.url.startsWith('/api/v1/organizacoes') ? paginaUnica('organizacoes', [{ id: 5, nome: 'Org Cinco', ativo: true }]) : undefined),
+      lista(),
+    ])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.superadmin })
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    await within(formulario).findByRole('option', { name: 'Org Cinco' })
+    fireEvent.change(within(formulario).getByLabelText(/Organização/), { target: { value: '5' } })
+    fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'SIM-1' } })
+    fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'simulado' } })
+    fireEvent.click(within(formulario).getByRole('button', { name: /Criar e emitir token/ }))
+    await screen.findByTestId('token-em-claro')
+    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toEqual({ codigo: 'SIM-1', tipo: 'simulado', organizacao_id: 5 })
+  })
+})
+
+describe('rotacionar token: confirmação explícita, nomeando o dispositivo', () => {
+  const instalado = dispositivoAdm({ id: 1, codigo: 'ESP32-001', instalacao_ativa: { id: 4, lixeira: { id: 1, codigo: 'REN-001' } } })
+
+  it('pede confirmação, avisa que o token atual deixa de valer na hora e NÃO rotaciona antes de confirmar', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const vistas = simularRede([lista(instalado)])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    await screen.findByText('ESP32-001')
+    abrirMenu(/Ações de ESP32-001/)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Rotacionar token/ }))
+
+    const dialogo = await screen.findByRole('dialog')
+    expect(dialogo.textContent).toMatch(/Rotacionar o token de ESP32-001/)
+    expect(dialogo.textContent).toMatch(/deixa de valer na hora/)
+    expect(dialogo.textContent).toMatch(/instalado em REN-001/)
+    expect(within(dialogo).getByRole('button', { name: /Rotacionar token de ESP32-001/ })).toBeTruthy()
+    expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(0)
+  })
+
+  it('confirmado: mostra o NOVO token uma vez, e depois de concluir ele não está em lugar nenhum', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const vistas = simularRede([(r) => (r.metodo === 'POST' && r.url === '/api/v1/dispositivos/1/token' ? resposta(200, { dispositivo: instalado, token: SEGREDO }) : undefined), lista(instalado)])
+    const { cliente } = renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    await screen.findByText('ESP32-001')
+    abrirMenu(/Ações de ESP32-001/)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Rotacionar token/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Rotacionar token de ESP32-001/ }))
+
+    expect((await screen.findByTestId('token-em-claro')).textContent).toBe(SEGREDO)
+    expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(1)
+    expect(ondeEstaOSegredo(cliente)).toEqual(['DOM'])
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: /Concluir e apagar da tela/ }))
+    await waitFor(() => expect(screen.queryByTestId('token-em-claro')).toBeNull())
+    expect(ondeEstaOSegredo(cliente)).toEqual([])
+  })
+
+  it('falha na rotação (404) explica, e não abre o modal', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([(r) => (r.metodo === 'POST' ? erroApi(404, 'recurso_nao_encontrado') : undefined), lista(instalado)])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    await screen.findByText('ESP32-001')
+    abrirMenu(/Ações de ESP32-001/)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Rotacionar token/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Rotacionar token de ESP32-001/ }))
+    expect((await within(await screen.findByRole('dialog')).findByRole('alert')).textContent).toMatch(/não existe ou não pertence à sua organização/)
+    expect(screen.queryByTestId('token-em-claro')).toBeNull()
+  })
+})
+
+describe('operador: somente leitura', () => {
+  it('vê a lista, mas sem "Novo dispositivo" e sem menu de ações', async () => {
+    simularRede([lista(dispositivoAdm())])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.operador })
+    await screen.findByText('ESP32-001')
+    expect(screen.queryByRole('button', { name: /Novo dispositivo/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Ações de/ })).toBeNull()
+    expect(screen.getByText(/somente leitura/)).toBeTruthy()
+  })
+
+  it('dispositivo sem instalação e nunca comunicou: estados explícitos', async () => {
+    simularRede([lista(dispositivoAdm())])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.operador })
+    expect(await screen.findByText('Sem instalação')).toBeTruthy()
+    expect(screen.getByText('Nunca comunicou')).toBeTruthy()
+  })
+})

@@ -27,7 +27,7 @@ export function Segmentado<T extends string>({
 }) {
   const id = useId()
   return (
-    <div role="radiogroup" aria-label={rotulo} className={cn('inline-flex h-10 items-center rounded-lg border border-border bg-card p-1', className)}>
+    <div role="radiogroup" aria-label={rotulo} className={cn('inline-flex h-10 max-w-full items-center overflow-x-auto rounded-lg border border-border bg-card p-1', className)}>
       {opcoes.map((o) => {
         const ativo = o.valor === valor
         return (

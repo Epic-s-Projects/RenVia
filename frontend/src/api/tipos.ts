@@ -259,3 +259,64 @@ export interface ListaColetas {
 export interface RespostaColeta {
   coleta: Coleta
 }
+
+// ── Administração (contrato-administracao.md) ───────────────────────────────
+
+export type TipoOrganizacao = 'universidade' | 'empresa' | 'escola' | 'orgao_publico' | 'outro'
+
+export interface Organizacao {
+  id: number
+  nome: string
+  /** Sempre formatado: 00.000.000/0000-00 (CLAUDE.md §6.4). */
+  cnpj: string
+  tipo: TipoOrganizacao
+  email: string
+  telefone: string
+  cidade: string
+  estado: string
+  ativo: boolean
+  criado_em: string
+}
+
+/** Usuário como a ADMINISTRAÇÃO o vê. `tag_rfid_uid` e senha nunca saem da API. */
+export interface UsuarioAdm {
+  id: number
+  name: string
+  email: string
+  papel: Papel
+  organizacao: OrganizacaoResumo | null
+  ativo: boolean
+  criado_em: string
+}
+
+/** Dispositivo na administração. `token_hash` nunca sai; a conectividade só existe nas consultas de lixeira. */
+export interface DispositivoAdm {
+  id: number
+  codigo: string
+  tipo: TipoDispositivo
+  ativo: boolean
+  organizacao: OrganizacaoResumo
+  firmware: string
+  rssi: number | null
+  ultimo_contato_em: string | null
+  instalacao_ativa: { id: number; lixeira: { id: number; codigo: string } } | null
+  criado_em: string
+}
+
+/** Resposta de criar e de rotacionar: o ÚNICO lugar em que o token em claro existe. */
+export interface RespostaTokenEmitido {
+  dispositivo: DispositivoAdm
+  token: string
+}
+
+export interface InstalacaoAdm {
+  id: number
+  ativa: boolean
+  iniciada_em: string
+  encerrada_em: string | null
+  lixeira: { id: number; codigo: string }
+  dispositivo: DispositivoResumo
+  peso_offset: number | null
+  peso_escala: number | null
+  observacao: string | null
+}

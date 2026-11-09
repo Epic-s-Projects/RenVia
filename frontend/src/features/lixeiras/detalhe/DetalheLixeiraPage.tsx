@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, BellRing, CircleOff, CloudOff, History, RadioTower, RefreshCw, SearchX, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, BellRing, Pencil, CircleOff, CloudOff, History, RadioTower, RefreshCw, SearchX, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErroApi, ErroConexao } from '@/api/cliente'
 import type { LixeiraDetalhe } from '@/api/tipos'
@@ -10,7 +10,15 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { LinhaAlerta } from '@/features/alertas/componentes/LinhaAlerta'
 import { useAlertasAbertos } from '@/features/alertas/consulta'
+import { MenuAcoes } from '@/components/dominio/admin'
+import { ConfirmarDialogo } from '@/components/formulario/ConfirmarDialogo'
+import { podeAdministrar } from '@/features/auth/permissoes'
+import { useUsuario } from '@/features/auth/sessao'
 import { PainelColetas } from '@/features/coletas/PainelColetas'
+import { EncerrarInstalacaoDialogo, type InstalacaoParaEncerrar } from '@/features/instalacoes/EncerrarInstalacaoDialogo'
+import { FormularioInstalacao } from '@/features/instalacoes/FormularioInstalacao'
+import { FormularioLixeira } from '../admin/FormularioLixeira'
+import { useAlternarLixeira } from '../admin/consulta'
 import { formatarRelativo, useAgora } from '@/lib/tempo'
 import { useTituloPagina } from '@/lib/titulo'
 import { cn } from '@/lib/utils'
@@ -133,6 +141,12 @@ function ConteudoDetalhe({
   const periodoParam = params.get('periodo')
   const periodo: PeriodoGrafico = ehPeriodo(periodoParam) ? periodoParam : '24h'
   const abertos = useAlertasAbertos(lixeira.id)
+  const admin = podeAdministrar(useUsuario().papel)
+  const alternar = useAlternarLixeira()
+  const [editando, setEditando] = useState(false)
+  const [instalando, setInstalando] = useState(false)
+  const [encerrando, setEncerrando] = useState<InstalacaoParaEncerrar | null>(null)
+  const [desativando, setDesativando] = useState(false)
 
   function mudarPeriodo(p: PeriodoGrafico) {
     setParams(
@@ -169,7 +183,27 @@ function ConteudoDetalhe({
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{lixeira.descricao}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{lixeira.organizacao.nome}</p>
         </div>
-        <Atualizacao atualizadoEm={atualizadoEm} atualizando={atualizando} falhou={falhou} atualizar={atualizar} />
+        <div className="flex flex-wrap items-center gap-3">
+          <Atualizacao atualizadoEm={atualizadoEm} atualizando={atualizando} falhou={falhou} atualizar={atualizar} />
+          {admin && (
+            <>
+              <Button type="button" variant="outline" onClick={() => setEditando(true)} className="bg-card">
+                <Pencil className="size-4" /> Editar
+              </Button>
+              <MenuAcoes
+                rotuloAcessivel={`Mais ações de ${lixeira.codigo}`}
+                acoes={[
+                  lixeira.ativo
+                    ? { rotulo: 'Desativar lixeira', aoAcionar: () => setDesativando(true), perigo: true }
+                    : {
+                        rotulo: 'Reativar lixeira',
+                        aoAcionar: () => alternar.mutate({ id: lixeira.id, ativo: true }, { onSuccess: () => toast.success(`${lixeira.codigo} reativada.`) }),
+                      },
+                ]}
+              />
+            </>
+          )}
+        </div>
       </header>
 
       {/* Situação atual */}
@@ -225,14 +259,59 @@ function ConteudoDetalhe({
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-6">
           <PainelHistorico lixeira={lixeira} periodo={periodo} aoMudarPeriodo={mudarPeriodo} />
-          <PainelColetas lixeira={lixeira} alertasAbertos={abertos.data?.paginacao.total ?? lixeira.alertas_abertos.length} />
+          <PainelColetas lixeira={lixeira} alertasAbertos={abertos.data?.alertas ?? []} carregandoAlertas={abertos.isPending} />
         </div>
         <div className="min-w-0 space-y-6">
           <CartaoUltimaLeitura lixeira={lixeira} />
-          <CartaoInstalacao lixeira={lixeira} />
+          <CartaoInstalacao
+            lixeira={lixeira}
+            acoes={
+              admin
+                ? {
+                    aoInstalar: () => setInstalando(true),
+                    aoEncerrar: () => {
+                      const ativa = lixeira.instalacao_ativa
+                      if (ativa) setEncerrando({ id: ativa.id, codigoLixeira: lixeira.codigo, codigoDispositivo: ativa.dispositivo.codigo })
+                    },
+                  }
+                : undefined
+            }
+          />
           <CartaoGeometria lixeira={lixeira} />
         </div>
       </div>
+
+      {admin && (
+        <>
+          <FormularioLixeira aberto={editando} aoFechar={() => setEditando(false)} lixeira={lixeira} />
+          <FormularioInstalacao aberto={instalando} aoFechar={() => setInstalando(false)} lixeiraId={lixeira.id} />
+          <EncerrarInstalacaoDialogo instalacao={encerrando} aoFechar={() => setEncerrando(null)} />
+          <ConfirmarDialogo
+            aberto={desativando}
+            aoFechar={() => {
+              setDesativando(false)
+              alternar.reset()
+            }}
+            titulo={`Desativar ${lixeira.codigo}?`}
+            descricao="A lixeira sai de uso no cadastro, mas continua recebendo telemetria (o dispositivo não sabe que ela foi desativada). Nada é excluído."
+            rotuloConfirmar="Desativar lixeira"
+            perigo
+            pendente={alternar.isPending}
+            erro={alternar.erro}
+            aoConfirmar={() =>
+              alternar.mutate(
+                { id: lixeira.id, ativo: false },
+                {
+                  onSuccess: () => {
+                    toast.success(`${lixeira.codigo} desativada.`)
+                    setDesativando(false)
+                  },
+                },
+              )
+            }
+          />
+        </>
+      )}
     </div>
   )
 }

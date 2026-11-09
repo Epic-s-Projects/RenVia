@@ -42,9 +42,9 @@ export const NAVEGACAO: SecaoNavegacao[] = [
     titulo: 'Administração',
     itens: [
       // Leitura de dispositivos é permitida a todos os papéis; criar/editar só admin e superadmin.
-      { rotulo: 'Dispositivos', caminho: '/dispositivos', icone: Cpu, papeis: TODOS, disponivel: false, etapa: 23 },
-      { rotulo: 'Usuários', caminho: '/usuarios', icone: Users, papeis: ['superadmin', 'admin'], disponivel: false, etapa: 23 },
-      { rotulo: 'Organizações', caminho: '/organizacoes', icone: Building2, papeis: ['superadmin'], disponivel: false, etapa: 23 },
+      { rotulo: 'Dispositivos', caminho: '/dispositivos', icone: Cpu, papeis: TODOS, disponivel: true },
+      { rotulo: 'Usuários', caminho: '/usuarios', icone: Users, papeis: ['superadmin', 'admin'], disponivel: true },
+      { rotulo: 'Organizações', caminho: '/organizacoes', icone: Building2, papeis: ['superadmin'], disponivel: true },
     ],
   },
 ]

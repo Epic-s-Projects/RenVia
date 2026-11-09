@@ -587,6 +587,8 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 
 22. Frontend, monitoramento completo (detalhe `/lixeiras/:id`, gráfico de ocupação, central de alertas, coletas manuais; §16) — implementada, aguardando aprovação.
 
+23. Frontend, telas administrativas (lixeiras, dispositivos, instalações, usuários, organizações; §16) — implementada, aguardando aprovação.
+
 **Pendência (Etapa 19):** `/alertas` filtrado por `situacao=resolvido` ou sem filtro faz Seq Scan. Aceitável abaixo de alguns milhares de linhas (hoje 244 e 0,3 ms). **Gatilho:** quando `alertas` passar de alguns milhares de linhas, ou quando a resposta de `/alertas` sem filtro passar a ser perceptível, avaliar índice em `(aberto_em DESC)` ou `(lixeira_id, aberto_em DESC)`. É mudança de schema: começa pelo script SQL (`database/07_alertas.sql`) e só depois a migration, com `validar_schema.sh` passando (§6.1, §6.5). Não fazer agora está certo; sem este registro virava descoberta tardia.
 
 As etapas seguintes serão definidas conforme o projeto avançar.
@@ -614,4 +616,12 @@ Trabalhamos uma etapa por vez.
 - **Alertas** (`features/alertas/`): todas as consultas sob `['alertas', …]`; o contador da sidebar usa `GET /alertas?situacao=aberto`. **Reconhecer ≠ resolver**: a mutação só invalida o cache, nunca edita o alerta; a UI mostra "Aberto" e "Reconhecido" como dimensões separadas.
 - **Coletas** (`features/coletas/`): o servidor resolve os alertas abertos até `ocorrida_em` (`ColetaService`); a tela avisa antes e só afirma depois o que o servidor confirmou (compara os abertos antes e depois). `200` = deduplicação (60 s), não erro; `422 sem_leitura` é explicado.
 - **Testes:** Vitest (`npm test`), sem rede e sem banco (`fetch` simulado em `src/test/`).
+
+**Etapa 23 (administração):**
+- **Erros** (`src/api/erros.ts`, único ponto): refletem a ordem do backend, papel (403) → validação (422) → scope (404) → Policy (403) → regra (409). 403 NUNCA mostra erro de campo; 404 tem uma mensagem só (não existe = de outra organização); 422 de id do corpo é igual para inexistente e de outra organização; 409 é decidido por `erro.codigo` e vira orientação.
+- **Token do dispositivo:** vem só na resposta de criar e de rotacionar. NÃO passa por `useMutation` (o cache de mutações o reteria): `useEmissaoDeToken` entrega o segredo a um `useState` local da página, o `ModalToken` só o monta enquanto há token (Esc e clique fora não fecham) e zerar o estado o apaga. Testado: nem cache de consultas, nem de mutações, nem storage, nem URL.
+- **Geometria travada:** `altura_util_mm` e `zona_morta_mm` aparecem desabilitados, com explicação, quando a lixeira tem leituras (`ultima_leitura != null`). Não há rota nem tela para apagar leituras (de propósito).
+- **Papéis:** `permissoes.ts` decide o que OFERECER (esconder não é autorização); `ExigePapel` protege a URL. Superadmin nunca é atribuível (`PAPEIS_ATRIBUIVEIS`); regra do último admin e de superadmin/próprio usuário em `usuarios/regras.ts`.
+- **Mutações administrativas** (`useAcaoAdm`): invalidam, não editam o cache. Corpo de PATCH só com o que mudou. Números vão como número JSON.
+- **Coleta com alertas abertos a encerrar** pede confirmação nomeando quantos e quais; sem alerta, fluxo direto.
 

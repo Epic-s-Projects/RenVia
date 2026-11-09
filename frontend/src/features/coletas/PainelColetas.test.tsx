@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
-import type { Coleta } from '@/api/tipos'
-import { erroApi, lixeiraDetalhe, resposta } from '@/test/fabricas'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import type { Alerta, Coleta } from '@/api/tipos'
+import { alerta, erroApi, lixeiraDetalhe, resposta } from '@/test/fabricas'
 import { renderizar, simularRede } from '@/test/ambiente'
-import { dataLocalParaIso } from './apresentacao'
+import { alertasResolvidosPelaColeta, dataLocalParaIso } from './apresentacao'
 import { PainelColetas } from './PainelColetas'
 
 const coleta = (sobrescrever: Partial<Coleta> = {}): Coleta => ({
@@ -22,10 +22,10 @@ const coleta = (sobrescrever: Partial<Coleta> = {}): Coleta => ({
 const vazio = resposta(200, { coletas: [], paginacao: { pagina: 1, por_pagina: 8, total: 0, ultima_pagina: 1 } })
 const historico = (r: { metodo: string; url: string }) => (r.metodo === 'GET' && r.url.includes('/coletas') ? vazio.clone() : undefined)
 
-function preparar(postar: () => Response) {
+function preparar(postar: () => Response, alertas: Alerta[] = []) {
   document.cookie = 'XSRF-TOKEN=t; path=/'
   const vistas = simularRede([(r) => (r.metodo === 'POST' ? postar() : undefined), historico])
-  renderizar(<PainelColetas lixeira={lixeiraDetalhe()} alertasAbertos={1} />)
+  renderizar(<PainelColetas lixeira={lixeiraDetalhe()} alertasAbertos={alertas} />)
   return vistas
 }
 
@@ -33,7 +33,7 @@ const postsFeitos = (vistas: { metodo: string }[]) => vistas.filter((v) => v.met
 
 describe('registro de coleta manual', () => {
   it('antes de enviar, avisa que o servidor resolve os alertas abertos, com motivo "coleta"', async () => {
-    preparar(() => resposta(201, { coleta: coleta() }))
+    preparar(() => resposta(201, { coleta: coleta() }), [alerta()])
     expect(await screen.findByText(/O alerta aberto desta lixeira será resolvido/)).toBeTruthy()
   })
 
@@ -104,7 +104,7 @@ describe('histórico de coletas', () => {
           ? resposta(200, { coletas: [coleta()], paginacao: { pagina: 1, por_pagina: 8, total: 1, ultima_pagina: 1 } })
           : undefined,
     ])
-    const { container } = renderizar(<PainelColetas lixeira={lixeiraDetalhe()} alertasAbertos={0} />)
+    const { container } = renderizar(<PainelColetas lixeira={lixeiraDetalhe()} alertasAbertos={[]} />)
     expect(await screen.findByText('92%')).toBeTruthy()
     expect(container.textContent).not.toMatch(/0\s*kg/)
     expect(screen.getByText(/Não há alertas abertos agora/)).toBeTruthy()
@@ -119,5 +119,70 @@ describe('dataLocalParaIso', () => {
   it('texto inválido vira null', () => {
     expect(dataLocalParaIso('')).toBeNull()
     expect(dataLocalParaIso('ontem')).toBeNull()
+  })
+})
+
+describe('confirmação específica quando há alertas abertos a encerrar (Etapa 22, ajuste da decisão 7)', () => {
+  const critico = alerta({ id: 1, severidade: 'critico', tipo: 'nivel_critico', aberto_em: '2026-11-02T17:00:00.000Z', valor_disparo: 95 })
+  const atencao = alerta({ id: 2, severidade: 'atencao', aberto_em: '2026-11-02T16:00:00.000Z', valor_disparo: 72 })
+
+  it('com alertas abertos, pede confirmação nomeando quantos e quais, e NÃO envia antes de confirmar', async () => {
+    const vistas = preparar(() => resposta(201, { coleta: coleta() }), [critico, atencao])
+    fireEvent.click(await screen.findByRole('button', { name: /Registrar coleta/ }))
+
+    const dialogo = await screen.findByRole('dialog')
+    expect(dialogo.textContent).toMatch(/encerrar 2 alertas de REN-001/)
+    const lista = within(dialogo).getByRole('list', { name: /Alertas que serão encerrados/ })
+    expect(within(lista).getAllByRole('listitem')).toHaveLength(2)
+    expect(lista.textContent).toMatch(/Crítico/)
+    expect(lista.textContent).toMatch(/Atenção/)
+    expect(lista.textContent).toMatch(/95%/)
+    expect(postsFeitos(vistas)).toBe(0)
+  })
+
+  it('cancelar a confirmação não registra nada; confirmar registra UMA vez', async () => {
+    const vistas = preparar(() => resposta(201, { coleta: coleta() }), [critico])
+    fireEvent.click(await screen.findByRole('button', { name: /Registrar coleta/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(postsFeitos(vistas)).toBe(0)
+
+    fireEvent.click(screen.getByRole('button', { name: /Registrar coleta/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Registrar coleta e encerrar 1/ }))
+    await screen.findByText(/Coleta registrada em/)
+    expect(postsFeitos(vistas)).toBe(1)
+  })
+
+  it('sem alertas abertos, o fluxo segue direto, sem confirmação extra', async () => {
+    const vistas = preparar(() => resposta(201, { coleta: coleta() }), [])
+    fireEvent.click(await screen.findByRole('button', { name: /Registrar coleta/ }))
+    await screen.findByText(/Coleta registrada em/)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(postsFeitos(vistas)).toBe(1)
+  })
+
+  it('horário informado ANTES de o alerta abrir: ele não será resolvido, então não há o que confirmar', async () => {
+    const vistas = preparar(() => resposta(201, { coleta: coleta() }), [critico])
+    fireEvent.change(await screen.findByLabelText(/Quando ocorreu/), { target: { value: '2026-11-02T10:00' } }) // 13:00 UTC, antes das 17:00 do alerta
+    fireEvent.click(screen.getByRole('button', { name: /Registrar coleta/ }))
+    await screen.findByText(/Coleta registrada em/)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(postsFeitos(vistas)).toBe(1)
+  })
+})
+
+describe('alertasResolvidosPelaColeta (mesmo critério do ColetaService: abertos ATÉ ocorrida_em)', () => {
+  const antes = alerta({ id: 1, aberto_em: '2026-11-02T10:00:00.000Z' })
+  const depois = alerta({ id: 2, aberto_em: '2026-11-02T20:00:00.000Z' })
+  const resolvido = alerta({ id: 3, estado: 'resolvido', aberto_em: '2026-11-02T09:00:00.000Z' })
+
+  it('separa o que será resolvido do que continua aberto, e ignora o que já está resolvido', () => {
+    const r = alertasResolvidosPelaColeta([antes, depois, resolvido], Date.parse('2026-11-02T15:00:00.000Z'))
+    expect(r.resolvidos.map((a) => a.id)).toEqual([1])
+    expect(r.continuamAbertos.map((a) => a.id)).toEqual([2])
+  })
+
+  it('o limite é inclusivo: aberto exatamente em ocorrida_em é resolvido', () => {
+    expect(alertasResolvidosPelaColeta([antes], Date.parse('2026-11-02T10:00:00.000Z')).resolvidos).toHaveLength(1)
   })
 })

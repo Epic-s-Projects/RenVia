@@ -38,3 +38,20 @@ export function mensagemDeFalha(erro: unknown): string {
   if (erro instanceof ErroConexao) return 'Não foi possível conectar ao servidor. A coleta pode não ter sido registrada: confira o histórico antes de tentar de novo.'
   return 'Erro inesperado ao registrar a coleta.'
 }
+
+import type { Alerta } from '@/api/tipos'
+
+/**
+ * Quais alertas abertos a coleta vai resolver. O servidor (ColetaService) resolve os abertos ATÉ
+ * `ocorrida_em`; um alerta aberto depois desse instante (coleta registrada com horário passado)
+ * continua aberto. A tela calcula o mesmo critério só para AVISAR antes: o servidor é quem decide.
+ */
+export function alertasResolvidosPelaColeta(alertas: readonly Alerta[], ocorridaEmMs: number): { resolvidos: Alerta[]; continuamAbertos: Alerta[] } {
+  const resolvidos: Alerta[] = []
+  const continuamAbertos: Alerta[] = []
+  for (const a of alertas) {
+    if (a.estado !== 'aberto') continue
+    ;(Date.parse(a.aberto_em) <= ocorridaEmMs ? resolvidos : continuamAbertos).push(a)
+  }
+  return { resolvidos, continuamAbertos }
+}

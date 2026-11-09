@@ -165,4 +165,6 @@ export const api = {
   post: <T>(caminho: string, corpo?: unknown) => requisitar<T>('POST', caminho, { corpo }),
   /** POST que devolve também o status HTTP (200 × 201). */
   postCompleto: <T>(caminho: string, corpo?: unknown) => requisitarCompleto<T>('POST', caminho, { corpo }),
+  patch: <T>(caminho: string, corpo: unknown) => requisitar<T>('PATCH', caminho, { corpo }),
+  put: <T>(caminho: string, corpo: unknown) => requisitar<T>('PUT', caminho, { corpo }),
 }

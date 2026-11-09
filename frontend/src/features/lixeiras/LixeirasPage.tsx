@@ -1,6 +1,6 @@
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowDownUp, LayoutGrid, List, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
+import { ArrowDownUp, LayoutGrid, List, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Conectividade, EstadoLixeira, Origem } from '@/api/tipos'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { podeAdministrar } from '@/features/auth/permissoes'
 import { useUsuario } from '@/features/auth/sessao'
+import { FormularioLixeira } from './admin/FormularioLixeira'
 import { useTituloPagina } from '@/lib/titulo'
 import { formatarRelativo, useAgora } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
@@ -39,6 +41,8 @@ export function LixeirasPage() {
   useTituloPagina('Lixeiras')
   const usuario = useUsuario()
   const superadmin = usuario.papel === 'superadmin'
+  const admin = podeAdministrar(usuario.papel)
+  const [criando, setCriando] = useState(false)
   const consulta = useLixeiras()
   const [params, setParams] = useSearchParams()
 
@@ -115,6 +119,7 @@ export function LixeirasPage() {
             )}
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
         {consulta.data && (
           <IndicadorAtualizacao
             atualizadoEm={consulta.dataUpdatedAt}
@@ -123,6 +128,12 @@ export function LixeirasPage() {
             atualizar={() => consulta.refetch()}
           />
         )}
+        {admin && (
+          <Button variant="cta" onClick={() => setCriando(true)} className="h-10 px-4">
+            <Plus className="size-4" /> Nova lixeira
+          </Button>
+        )}
+        </div>
       </header>
 
       {consulta.isPending ? (
@@ -208,6 +219,8 @@ export function LixeirasPage() {
           )}
         </>
       )}
+
+      {admin && <FormularioLixeira aberto={criando} aoFechar={() => setCriando(false)} />}
     </div>
   )
 }

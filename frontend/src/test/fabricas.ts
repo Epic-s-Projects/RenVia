@@ -1,4 +1,4 @@
-import type { Alerta, Leitura, LixeiraDetalhe, LixeiraResumo } from '@/api/tipos'
+import type { Alerta, DispositivoAdm, Leitura, LixeiraDetalhe, LixeiraResumo, Organizacao, UsuarioAdm } from '@/api/tipos'
 
 /** Fábricas de dados de teste, no formato dos contratos. Sem rede e sem banco. */
 
@@ -106,4 +106,54 @@ export function resposta(status: number, corpo: unknown, cabecalhos: Record<stri
 
 export function erroApi(status: number, codigo: string, mensagem = 'mensagem', detalhes: Record<string, unknown> = {}): Response {
   return resposta(status, { erro: { codigo, mensagem, detalhes } })
+}
+
+export function dispositivoAdm(sobrescrever: Partial<DispositivoAdm> = {}): DispositivoAdm {
+  return {
+    id: 1,
+    codigo: 'ESP32-001',
+    tipo: 'real',
+    ativo: true,
+    organizacao: { id: 1, nome: 'FHO' },
+    firmware: 'nao-reportado',
+    rssi: null,
+    ultimo_contato_em: null,
+    instalacao_ativa: null,
+    criado_em: '2026-10-05T12:00:00.000Z',
+    ...sobrescrever,
+  }
+}
+
+export function usuarioAdm(sobrescrever: Partial<UsuarioAdm> = {}): UsuarioAdm {
+  return {
+    id: 10,
+    name: 'Fulana',
+    email: 'fulana@x',
+    papel: 'operador',
+    organizacao: { id: 1, nome: 'FHO' },
+    ativo: true,
+    criado_em: '2026-10-05T12:00:00.000Z',
+    ...sobrescrever,
+  }
+}
+
+export function organizacao(sobrescrever: Partial<Organizacao> = {}): Organizacao {
+  return {
+    id: 1,
+    nome: 'FHO',
+    cnpj: '11.222.333/0001-81',
+    tipo: 'universidade',
+    email: 'fho@x',
+    telefone: '(19) 3000-0000',
+    cidade: 'Araras',
+    estado: 'SP',
+    ativo: true,
+    criado_em: '2026-10-05T12:00:00.000Z',
+    ...sobrescrever,
+  }
+}
+
+/** Página única no formato das listas administrativas. */
+export function paginaUnica(chave: string, itens: unknown[]): Response {
+  return resposta(200, { [chave]: itens, paginacao: { pagina: 1, por_pagina: 100, total: itens.length, ultima_pagina: 1 } })
 }

@@ -3,11 +3,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { vi } from 'vitest'
+import type { Usuario } from '@/api/tipos'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { CHAVE_SESSAO } from '@/features/auth/sessao'
 
 /** Renderiza com tudo que as telas esperam: cache de consultas (sem repetição), rotas e tooltips. */
-export function renderizar(elemento: ReactElement, rota = '/') {
+export function renderizar(elemento: ReactElement, rota = '/', opcoes: { usuario?: Usuario } = {}) {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } })
+  // Sessão pronta no cache (como dentro da RotaProtegida): useUsuario() funciona sem chamar /auth/me.
+  if (opcoes.usuario) cliente.setQueryData(CHAVE_SESSAO, opcoes.usuario)
   const resultado = render(
     <QueryClientProvider client={cliente}>
       <TooltipProvider>
@@ -47,4 +51,13 @@ export function simularRede(manipuladores: Manipulador[]) {
   })
   vi.stubGlobal('fetch', f)
   return vistas
+}
+
+const FHO = { id: 1, nome: 'FHO' }
+
+/** Usuários de teste por papel. `organizacao: null` do superadmin NÃO é erro: acesso a todas. */
+export const USUARIOS: Record<'superadmin' | 'admin' | 'operador', Usuario> = {
+  superadmin: { id: 1, name: 'Super', email: 'super@x', papel: 'superadmin', organizacao: null },
+  admin: { id: 2, name: 'Admin FHO', email: 'admin@x', papel: 'admin', organizacao: FHO },
+  operador: { id: 3, name: 'Operador FHO', email: 'op@x', papel: 'operador', organizacao: FHO },
 }

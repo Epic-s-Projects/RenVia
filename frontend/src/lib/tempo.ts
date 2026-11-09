@@ -127,3 +127,6 @@ export function formatarDiaHoraSegundos(t: number): string {
   const d = new Date(t)
   return `${formatoDiaMes.format(d)} ${formatoHoraSeg.format(d)}`
 }
+
+/** Instante atual em ms. Função própria para handlers de evento (e para os testes poderem fixá-la). */
+export const instanteAtual = (): number => Date.now()

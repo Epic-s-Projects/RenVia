@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Calculator, CircleHelp, Cpu, History, Ruler, Thermometer } from 'lucide-react'
 import type { LixeiraDetalhe } from '@/api/tipos'
 import { IndicadorConectividade, SeloOrigem } from '@/components/dominio/indicadores'
+import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatarDataHora } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
@@ -181,7 +182,14 @@ export function CartaoUltimaLeitura({ lixeira }: { lixeira: LixeiraDetalhe }) {
 
 // ── Instalação ativa e anteriores ───────────────────────────────────────────
 
-export function CartaoInstalacao({ lixeira }: { lixeira: LixeiraDetalhe }) {
+export function CartaoInstalacao({
+  lixeira,
+  acoes,
+}: {
+  lixeira: LixeiraDetalhe
+  /** Só admin e superadmin recebem as ações (o servidor decide; operador só lê). */
+  acoes?: { aoInstalar: () => void; aoEncerrar: () => void }
+}) {
   const ativa = lixeira.instalacao_ativa
   const anteriores = lixeira.instalacoes_anteriores
 
@@ -221,6 +229,20 @@ export function CartaoInstalacao({ lixeira }: { lixeira: LixeiraDetalhe }) {
         <p className="text-sm leading-relaxed text-muted-foreground">
           Nenhum dispositivo instalado nesta lixeira. As leituras de instalações anteriores continuam no histórico.
         </p>
+      )}
+
+      {acoes && (
+        <div className="mt-4">
+          {ativa ? (
+            <Button type="button" variant="outline" size="sm" onClick={acoes.aoEncerrar} className="bg-card">
+              Encerrar instalação
+            </Button>
+          ) : (
+            <Button type="button" variant="cta" size="sm" onClick={acoes.aoInstalar}>
+              Instalar dispositivo
+            </Button>
+          )}
+        </div>
       )}
 
       {anteriores.length > 0 && (

@@ -3,31 +3,33 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, ChevronLeft, ChevronRight, ClipboardCheck, Info, PackageCheck, Truck } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErroApi } from '@/api/cliente'
-import type { ListaAlertas, LixeiraDetalhe } from '@/api/tipos'
+import type { Alerta, ListaAlertas, LixeiraDetalhe } from '@/api/tipos'
 import { Moldura } from '@/components/dominio/Moldura'
+import { SeloEstado } from '@/components/dominio/indicadores'
+import { ConfirmarDialogo } from '@/components/formulario/ConfirmarDialogo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CHAVE_ALERTAS } from '@/features/alertas/consulta'
 import { Secao } from '@/features/lixeiras/detalhe/componentes/Cartoes'
-import { formatarDataHora } from '@/lib/tempo'
+import { formatarDataHora, instanteAtual } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
 import { type ResultadoColeta, useColetas, useRegistrarColeta } from './consulta'
-import { dataLocalParaIso, mensagemDeFalha, rotuloOrigemColeta } from './apresentacao'
+import { alertasResolvidosPelaColeta, dataLocalParaIso, mensagemDeFalha, rotuloOrigemColeta } from './apresentacao'
 
 /**
  * Coletas manuais: formulário e histórico. O servidor (ColetaService) resolve os alertas abertos até
  * `ocorrida_em` com motivo "coleta". A tela diz isso ANTES, e depois só afirma o que o servidor
  * confirmou, comparando os alertas abertos antes e depois da atualização.
  */
-export function PainelColetas({ lixeira, alertasAbertos }: { lixeira: LixeiraDetalhe; alertasAbertos: number }) {
+export function PainelColetas({ lixeira, alertasAbertos, carregandoAlertas = false }: { lixeira: LixeiraDetalhe; alertasAbertos: Alerta[]; carregandoAlertas?: boolean }) {
   const [pagina, setPagina] = useState(1)
   const coletas = useColetas(lixeira.id, pagina)
 
   return (
     <Secao titulo="Coletas" icone={<Truck className="size-4" />}>
-      <FormularioColeta lixeira={lixeira} alertasAbertos={alertasAbertos} aoRegistrar={() => setPagina(1)} />
+      <FormularioColeta lixeira={lixeira} alertasAbertos={alertasAbertos} carregandoAlertas={carregandoAlertas} aoRegistrar={() => setPagina(1)} />
 
       <div className="mt-6 border-t border-border/70 pt-5">
         <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Histórico</h3>
@@ -120,13 +122,15 @@ export function PainelColetas({ lixeira, alertasAbertos }: { lixeira: LixeiraDet
   )
 }
 
-function FormularioColeta({ lixeira, alertasAbertos, aoRegistrar }: { lixeira: LixeiraDetalhe; alertasAbertos: number; aoRegistrar: () => void }) {
+function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegistrar }: { lixeira: LixeiraDetalhe; alertasAbertos: Alerta[]; carregandoAlertas: boolean; aoRegistrar: () => void }) {
   const idHorario = useId()
   const cliente = useQueryClient()
   const registrar = useRegistrarColeta(lixeira.id)
   const [horario, setHorario] = useState('')
   const enviando = useRef(false) // trava síncrona: o isPending só vira true no render seguinte
   const [resultado, setResultado] = useState<ResultadoColeta | null>(null)
+  // Confirmação específica quando a coleta vai encerrar alertas abertos (mudança de estado, não rotina).
+  const [confirmando, setConfirmando] = useState<{ ocorridaEm?: string; resolvidos: Alerta[]; continuam: Alerta[] } | null>(null)
 
   const erro = registrar.error
   const semLeitura = erro instanceof ErroApi && erro.status === 422 && erro.codigo === 'sem_leitura'
@@ -140,13 +144,25 @@ function FormularioColeta({ lixeira, alertasAbertos, aoRegistrar }: { lixeira: L
 
   function enviar(evento: FormEvent) {
     evento.preventDefault()
-    if (enviando.current || registrar.isPending) return
-    const antes = alertasAbertos
+    if (enviando.current || registrar.isPending || carregandoAlertas) return
     const ocorridaEm = horario ? dataLocalParaIso(horario) : undefined
     if (horario && !ocorridaEm) return
+    const instante = ocorridaEm ? Date.parse(ocorridaEm) : instanteAtual()
+    const { resolvidos, continuamAbertos } = alertasResolvidosPelaColeta(alertasAbertos, instante)
+    // Sem alerta a encerrar: fluxo direto, sem confirmação extra. Com alerta: confirma, nomeando quantos e quais.
+    if (resolvidos.length > 0) {
+      setConfirmando({ ocorridaEm: ocorridaEm ?? undefined, resolvidos, continuam: continuamAbertos })
+      return
+    }
+    executar(ocorridaEm ?? undefined)
+  }
+
+  function executar(ocorridaEm: string | undefined) {
+    if (enviando.current) return
+    const antes = alertasAbertos.length
     enviando.current = true
     setResultado(null)
-    registrar.mutate(ocorridaEm ?? undefined, {
+    registrar.mutate(ocorridaEm, {
       onSuccess: (r) => {
         setResultado(r)
         setHorario('')
@@ -183,14 +199,14 @@ function FormularioColeta({ lixeira, alertasAbertos, aoRegistrar }: { lixeira: L
           <span>
             Registre quando alguém esvaziar <strong className="font-medium text-foreground">{lixeira.codigo}</strong>. O RenVia guarda a ocupação da última leitura
             anterior ao esvaziamento.{' '}
-            {alertasAbertos > 0 ? (
+            {alertasAbertos.length > 0 ? (
               <strong className="font-medium text-foreground">
-                {alertasAbertos === 1 ? 'O alerta aberto desta lixeira será resolvido' : `Os ${alertasAbertos} alertas abertos desta lixeira serão resolvidos`}
+                {alertasAbertos.length === 1 ? 'O alerta aberto desta lixeira será resolvido' : `Os ${alertasAbertos.length} alertas abertos desta lixeira serão resolvidos`}
               </strong>
             ) : (
               'Não há alertas abertos agora.'
             )}
-            {alertasAbertos > 0 && ' (os abertos até o horário informado), com motivo "coleta".'}
+            {alertasAbertos.length > 0 && ' (os abertos até o horário informado), com motivo "coleta". Você confirma antes de enviar.'}
           </span>
         </p>
 
@@ -209,7 +225,7 @@ function FormularioColeta({ lixeira, alertasAbertos, aoRegistrar }: { lixeira: L
               className="h-10 bg-white"
             />
           </div>
-          <Button type="submit" variant="cta" disabled={registrar.isPending} className="h-10 px-4">
+          <Button type="submit" variant="cta" disabled={registrar.isPending || carregandoAlertas} className="h-10 px-4">
             <ClipboardCheck className="size-4" />
             {registrar.isPending ? 'Registrando…' : 'Registrar coleta'}
           </Button>
@@ -250,6 +266,35 @@ function FormularioColeta({ lixeira, alertasAbertos, aoRegistrar }: { lixeira: L
           </div>
         )}
       </div>
+
+      <ConfirmarDialogo
+        aberto={confirmando !== null}
+        aoFechar={() => setConfirmando(null)}
+        titulo={`Registrar coleta e encerrar ${confirmando?.resolvidos.length ?? 0} ${(confirmando?.resolvidos.length ?? 0) === 1 ? 'alerta' : 'alertas'} de ${lixeira.codigo}?`}
+        descricao="Registrar a coleta muda o estado da lixeira: o servidor resolve os alertas abaixo, com motivo “coleta”. Isto não se desfaz pela tela."
+        rotuloConfirmar={`Registrar coleta e encerrar ${confirmando?.resolvidos.length ?? 0}`}
+        aoConfirmar={() => {
+          const c = confirmando
+          setConfirmando(null)
+          if (c) executar(c.ocorridaEm)
+        }}
+      >
+        <ul className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border" aria-label="Alertas que serão encerrados">
+          {confirmando?.resolvidos.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
+              <SeloEstado estado={a.severidade} />
+              <span className="text-muted-foreground">
+                aberto em <span className="tabular-nums">{formatarDataHora(a.aberto_em)}</span> · disparou com <span className="tabular-nums">{Math.round(a.valor_disparo)}%</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {confirmando && confirmando.continuam.length > 0 && (
+          <p className="text-[13px] leading-relaxed text-muted-foreground">
+            {confirmando.continuam.length === 1 ? '1 alerta aberto depois do horário informado continua aberto.' : `${confirmando.continuam.length} alertas abertos depois do horário informado continuam abertos.`}
+          </p>
+        )}
+      </ConfirmarDialogo>
     </form>
   )
 }

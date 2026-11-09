@@ -20,9 +20,24 @@ Object.defineProperty(window, 'matchMedia', {
   }),
 })
 
+// Radix (menus, diálogos) usa APIs que o jsdom não implementa.
+class ResizeObserverFalso {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal('ResizeObserver', ResizeObserverFalso)
+Element.prototype.hasPointerCapture ??= () => false
+Element.prototype.setPointerCapture ??= () => {}
+Element.prototype.releasePointerCapture ??= () => {}
+Element.prototype.scrollIntoView ??= () => {}
+
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.stubGlobal('ResizeObserver', ResizeObserverFalso)
+  localStorage.clear()
+  sessionStorage.clear()
   document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
 })

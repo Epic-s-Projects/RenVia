@@ -40,6 +40,10 @@ src/
 ├── features/
 │   ├── auth/       sessão, login, rota protegida
 │   ├── alertas/    central de alertas, reconhecimento
+│   ├── dispositivos/ lista, cadastro, token (modal de uso único)
+│   ├── instalacoes/  instalar e encerrar (a partir da lixeira ou do dispositivo)
+│   ├── usuarios/     lista, cadastro, papéis, redefinição de senha
+│   ├── organizacoes/ só superadmin (CNPJ com máscara)
 │   ├── coletas/    coletas manuais (formulário e histórico)
 │   └── lixeiras/   listagem, detalhe (detalhe/) e gráfico de ocupação (historico/)
 └── lib/            tempo (formatação e relógio compartilhado), animação, título

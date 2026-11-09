@@ -1,3 +1,4 @@
+import { normalizar } from '@/lib/texto'
 import type { Conectividade, EstadoLixeira, LixeiraResumo, Origem } from '@/api/tipos'
 
 /**
@@ -84,10 +85,6 @@ export interface Filtros {
   conectividade: Conectividade | null
   origem: Origem | null
   busca: string
-}
-
-function normalizar(texto: string): string {
-  return texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim()
 }
 
 export function filtrar(lixeiras: LixeiraResumo[], f: Filtros): LixeiraResumo[] {

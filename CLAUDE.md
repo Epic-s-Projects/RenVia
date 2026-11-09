@@ -21,6 +21,7 @@ RenVia/
 ├── database/    → scripts SQL do projeto (FONTE DE VERDADE da modelagem)
 ├── docs/        → documentação acadêmica
 ├── firmware/    → código do ESP32
+├── frontend/    → React + Vite + TypeScript (Etapa 21, §16)
 └── CLAUDE.md
 ```
 
@@ -582,9 +583,26 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 
 20. APIs administrativas (eventos, reconhecimento de alerta, coletas manuais, lixeiras, dispositivos, instalações, usuários, organizações; §13) — implementada, aguardando aprovação. Contrato: `docs/api/contrato-administracao.md`. Pendências registradas: o simulador ainda não envia `boot`/`erro_sensor` (desvio D13, `simulador/README.md`); coletas `rfid` e `inferida`; recálculo de geometria (c); teste de concorrência real.
 
+21. Frontend React, primeira entrega (login Sanctum SPA, shell autenticado, listagem de lixeiras; §16) — implementada, aguardando aprovação.
+
 **Pendência (Etapa 19):** `/alertas` filtrado por `situacao=resolvido` ou sem filtro faz Seq Scan. Aceitável abaixo de alguns milhares de linhas (hoje 244 e 0,3 ms). **Gatilho:** quando `alertas` passar de alguns milhares de linhas, ou quando a resposta de `/alertas` sem filtro passar a ser perceptível, avaliar índice em `(aberto_em DESC)` ou `(lixeira_id, aberto_em DESC)`. É mudança de schema: começa pelo script SQL (`database/07_alertas.sql`) e só depois a migration, com `validar_schema.sh` passando (§6.1, §6.5). Não fazer agora está certo; sem este registro virava descoberta tardia.
 
 As etapas seguintes serão definidas conforme o projeto avançar.
 
 **Pendente antes da apresentação:** script manual em `backend/scripts/` que dispare duas requisições de telemetria em paralelo (mesmo lote) contra `renvia_test`, para verificar empiricamente o lock do §10.3 (cada chave `aceita` uma única vez, a outra requisição recebe `duplicada`).
 Trabalhamos uma etapa por vez.
+
+## 16. Frontend (Etapa 21)
+
+`frontend/`, criado do zero (o protótipo mockado anterior NÃO é reaproveitado; só os SVGs da marca vieram do commit 4e45cab). Detalhe em `frontend/README.md`.
+
+- **Stack:** React 19, Vite 8, TypeScript 7, Tailwind 4 + shadcn/ui (base Radix, componentes copiados em `src/components/ui/`), TanStack Query 5, React Router 8, lucide-react, sonner. Fontes self-hosted (`@fontsource-variable`): Bricolage Grotesque (títulos) e Inter (interface, numerais tabulares). Sem axios: `fetch` num cliente único (`src/api/cliente.ts`).
+- **Proxy do Vite** para `/api` e `/sanctum` → `http://127.0.0.1:8000`: mesma origem, sem CORS. O alvo é 127.0.0.1 porque o Node resolve `localhost` para ::1 primeiro (este salto é servidor → servidor; o cookie não passa por ele). `strictPort: true` na 5173: em outra porta o login daria 403 (`SANCTUM_STATEFUL_DOMAINS`). Abrir SEMPRE em `http://localhost:5173`.
+- **Sessão:** só o cookie HttpOnly; NADA em localStorage/sessionStorage. `GET /auth/me` no boot decide (200 sessão, 401 login). Logout limpa o cache do TanStack Query; login também (nenhum dado de outra organização sobrevive).
+- **Erros:** decisão por status + `erro.codigo`, nunca pelo texto. 401 `nao_autenticado` em qualquer consulta → sessão `null` → login (`src/app/query-client.ts`); 419 → renova CSRF e repete uma vez (`cliente.ts`); 429 → `Retry-After`.
+- **Tipos** (`src/api/tipos.ts`) escritos a partir dos contratos, com todo `| null` que o contrato declara. Ao mudar um contrato, mudar o tipo.
+- **Identidade:** cromo (sidebar, cabeçalho, rodapé) em verde profundo `#0B3D2C`; conteúdo em sálvia clara `#F4F7F4`; roxo `#9B2FE8` SÓ no CTA (variante `cta` do Button) e na navegação ativa; `primary` do shadcn = verde. Status como PREENCHIMENTO com texto escuro (contraste AA), nunca como cor de texto. Tokens em `src/index.css`. Só tema claro: o `@custom-variant dark` precisa ficar, senão o Windows em modo escuro ativa estilos `dark:` dos componentes.
+- **Modelo mental que a UI não pode perder:** estado (alertas) e conectividade (`ultimo_contato_em`) são dimensões INDEPENDENTES; "em alerta + sem comunicação" é destacado como o caso mais grave. Origem real × simulado pela FORMA (selo sólido × selo e borda tracejados), não só pela cor. `ultima_leitura: null` → "Sem leitura", nunca 0 %. Superadmin com `organizacao: null` → "Todas as organizações". Com os dispositivos calados, "nenhum alerta" aparece como aviso neutro (estado da última leitura conhecida), não como "tudo em ordem".
+- **Listagem:** carrega todas as lixeiras (`por_pagina=100`, até 20 páginas) e filtra/busca/ordena no cliente, porque a API não tem busca textual e o resumo precisa do conjunto inteiro. Filtros na URL. Atualização automática a cada 30 s. **Gatilho:** acima de algumas centenas de lixeiras, passar a usar os filtros `estado`/`origem`/`ativo` do servidor.
+- **Navegação** por papel em `src/components/layout/navegacao.ts`; telas futuras aparecem desabilitadas ("em breve").
+

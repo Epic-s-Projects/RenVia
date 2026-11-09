@@ -1,0 +1,203 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/bricolage-grotesque";
+
+/*
+ * O variant `dark:` dos componentes shadcn só vale sob a classe .dark (que o app não usa).
+ * Sem esta linha, o Tailwind segue o prefers-color-scheme do sistema e um Windows em modo
+ * escuro aplicaria estilos escuros pela metade.
+ */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Identidade RenVia — "a marca vive no cromo, o conteúdo é quieto".
+ *
+ * Cromo (sidebar, cabeçalho, rodapé): verde profundo, com o roxo só no CTA e na navegação ativa.
+ * Conteúdo: cinza-sálvia muito claro, cartões brancos, alto contraste.
+ *
+ * Cores de status: usadas como PREENCHIMENTO (selo com texto escuro) ou como barra ao lado de um
+ * número; nunca como cor de texto sobre fundo claro. Contrastes conferidos (WCAG):
+ *   texto escuro sobre selo normal 7,0:1 · atenção 8,9:1 · crítico 6,3:1
+ *   branco sobre roxo 5,3:1 · texto sobre fundo 15,2:1 · texto secundário sobre fundo 5,6:1
+ */
+
+@theme inline {
+  /* Marca */
+  --color-verde-950: #072a1e;
+  --color-verde-900: #0b3d2c;
+  --color-verde-800: #124b37;
+  --color-verde-700: #3f6b5a;
+  --color-verde-100: #e3ece6;
+  --color-verde-50: #f4f7f4;
+  --color-roxo: #9b2fe8;
+  --color-roxo-escuro: #8424c9;
+  --color-roxo-claro: #d9b8fa;
+
+  /* Status (preenchimento de selo, com texto escuro) */
+  --color-status-normal: #5cc287;
+  --color-status-normal-texto: #0b2a1d;
+  --color-status-atencao: #f5b03e;
+  --color-status-atencao-texto: #2b1a00;
+  --color-status-critico: #f07070;
+  --color-status-critico-texto: #2a0a0a;
+
+  /* Status (barra de ocupação, sobre o trilho; mais escura para contrastar com ele) */
+  --color-barra-normal: #23854d;
+  --color-barra-atencao: #b97200;
+  --color-barra-critico: #c93434;
+  --color-trilho: #e3eae5;
+
+  /* Conectividade */
+  --color-online: #1f8f50;
+
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Bricolage Grotesque Variable", "Inter Variable", ui-sans-serif, sans-serif;
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --animate-entrada: entrada 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-brilho: brilho 1.6s ease-in-out infinite;
+
+  @keyframes entrada {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes brilho {
+    from {
+      background-position: 150% 0;
+    }
+    to {
+      background-position: -50% 0;
+    }
+  }
+}
+
+/* Tema claro apenas (painel operacional). As variáveis abaixo alimentam os componentes shadcn/ui. */
+:root {
+  --background: #f4f7f4;
+  --foreground: #10231b;
+  --card: #ffffff;
+  --card-foreground: #10231b;
+  --popover: #ffffff;
+  --popover-foreground: #10231b;
+  /* "primary" = verde profundo (estrutura). O roxo é a variante "cta" do Button, usada com parcimônia. */
+  --primary: #0b3d2c;
+  --primary-foreground: #ffffff;
+  --secondary: #e3ece6;
+  --secondary-foreground: #0b3d2c;
+  --muted: #eef3ef;
+  --muted-foreground: #56675e;
+  --accent: #eef3ef;
+  --accent-foreground: #0b3d2c;
+  --destructive: #b42318;
+  --border: #dbe4dd;
+  --input: #cdd8d0;
+  --ring: #3f6b5a;
+  --radius: 0.625rem;
+  --sidebar: #0b3d2c;
+  --sidebar-foreground: #e9f1ec;
+  --sidebar-primary: #9b2fe8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #124b37;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.1);
+  --sidebar-ring: #d9b8fa;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    color-scheme: light;
+  }
+  body {
+    @apply bg-verde-900 text-foreground;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-heading;
+    letter-spacing: -0.015em;
+  }
+}
+
+@layer components {
+  /* Esqueleto com brilho que atravessa (sem pulsar). */
+  .esqueleto {
+    background-color: var(--color-verde-100);
+    background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.65) 50%, transparent 100%);
+    background-size: 200% 100%;
+    background-repeat: no-repeat;
+    animation: var(--animate-brilho);
+  }
+
+  /* Hachura discreta, usada no selo "simulado". */
+  .hachura {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgb(63 107 90 / 0.1) 0 4px,
+      transparent 4px 8px
+    );
+  }
+}
+
+/* Movimento reduzido: tudo instantâneo. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -14,7 +14,7 @@ import { ErroApi, ErroConexao } from './cliente'
  *  - 409 é regra de negócio: informação clara, não erro cru. Decidido por `erro.codigo`, nunca pelo texto.
  */
 
-export type ClasseErro = 'sessao' | 'permissao' | 'nao_encontrado' | 'validacao' | 'conflito' | 'limite' | 'conexao' | 'outro'
+export type ClasseErro = 'sessao' | 'senha_pendente' | 'permissao' | 'nao_encontrado' | 'validacao' | 'conflito' | 'limite' | 'conexao' | 'outro'
 
 export interface ErroDescrito {
   classe: ClasseErro
@@ -26,6 +26,8 @@ export interface ErroDescrito {
 }
 
 export const MENSAGEM_403 = 'Seu papel não permite esta ação.'
+/** Etapa 24: 403 `senha_pendente`. Não é falta de permissão: falta criar a senha pessoal. */
+export const MENSAGEM_SENHA_PENDENTE = 'Crie sua senha pessoal antes de continuar.'
 export const MENSAGEM_404 = 'Não encontrado: o registro não existe ou não pertence à sua organização.'
 
 /** Conflitos (409) conhecidos, por código. Códigos novos caem na mensagem do servidor. */
@@ -39,6 +41,11 @@ const CONFLITOS: Record<string, string> = {
   periodo_invalido: 'Não é possível encerrar no mesmo instante em que a instalação começou. Aguarde alguns segundos e tente de novo.',
   ultimo_admin: 'Esta ação deixaria a organização sem nenhum administrador ativo. Promova ou ative outro administrador antes.',
   alerta_resolvido: 'Este alerta já foi resolvido.',
+  // Etapa 24: administrador inicial (institucional).
+  administrador_ja_designado: 'Esta organização já recebeu um administrador. A partir daí, a gestão das contas pertence aos administradores dela.',
+  administracao_ativada: 'O administrador já ativou a conta: a gestão das contas passou à organização e não pode mais ser feita por aqui.',
+  sem_administrador_inicial: 'Esta organização ainda não tem administrador inicial designado.',
+  organizacao_inativa: 'A organização está desativada. Reative-a antes de designar ou alterar o administrador inicial.',
 }
 
 export function descreverErro(erro: unknown): ErroDescrito {
@@ -48,6 +55,8 @@ export function descreverErro(erro: unknown): ErroDescrito {
       case 401:
         return { ...base, classe: 'sessao', mensagem: 'Sua sessão terminou. Entre novamente para continuar.' }
       case 403:
+        // Decidido pelo código, nunca pelo texto: senha pendente ≠ papel sem permissão.
+        if (erro.codigo === 'senha_pendente') return { ...base, classe: 'senha_pendente', mensagem: MENSAGEM_SENHA_PENDENTE }
         return { ...base, classe: 'permissao', mensagem: MENSAGEM_403 }
       case 404:
         return { ...base, classe: 'nao_encontrado', mensagem: MENSAGEM_404 }

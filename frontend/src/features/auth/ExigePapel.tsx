@@ -4,11 +4,12 @@ import { ShieldAlert } from 'lucide-react'
 import { Moldura } from '@/components/dominio/Moldura'
 import { Button } from '@/components/ui/button'
 import type { Papel } from '@/api/tipos'
+import { inicioDoPapel } from './permissoes'
 import { useUsuario } from './sessao'
 
 /**
  * Protege uma tela pelo papel. Quem digita a URL à mão vê uma explicação em vez de uma tela que
- * só devolveria 403. (A navegação já nem mostra o item.)
+ * só devolveria 403, e o conteúdo (com as consultas dele) não é montado. (A navegação já nem mostra o item.)
  */
 export function ExigePapel({ permite, children }: { permite: (papel: Papel) => boolean; children: ReactNode }) {
   const usuario = useUsuario()
@@ -20,7 +21,7 @@ export function ExigePapel({ permite, children }: { permite: (papel: Papel) => b
       texto="O seu papel não permite administrar este cadastro. Fale com o administrador da sua organização."
       acao={
         <Button asChild variant="outline">
-          <Link to="/lixeiras">Voltar às lixeiras</Link>
+          <Link to={inicioDoPapel(usuario.papel)}>Voltar ao início</Link>
         </Button>
       }
     />

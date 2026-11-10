@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate, useNavigation } from 'react-router'
-import { Building2, ChevronDown, Globe2, LogOut, Menu } from 'lucide-react'
+import { Building2, ChevronDown, KeyRound, Landmark, LogOut, Menu } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Usuario } from '@/api/tipos'
 import { Assinatura, SeloOds9, Simbolo } from '@/components/marca/Marca'
@@ -22,6 +22,10 @@ import { navegacaoPara } from './navegacao'
 /**
  * Shell autenticado. O cromo (sidebar, cabeçalho, rodapé) é verde profundo e carrega a marca;
  * o conteúdo fica num painel claro, encaixado no cromo (canto superior esquerdo arredondado).
+ *
+ * Etapa 24: o MESMO cromo serve aos dois shells, com menu e contexto escolhidos pelo papel
+ * (navegacaoPara): o institucional do superadmin (só Organizações, sem contador de alertas) e o
+ * organizacional de admin e operador.
  */
 export function AppShell() {
   const usuario = useUsuario()
@@ -187,13 +191,16 @@ function ContadorAlertas() {
   )
 }
 
-/** Superadmin: `organizacao` é null, o que significa acesso a TODAS (não é erro). */
+/**
+ * Contexto da sessão no cabeçalho. Etapa 24: decidido pelo PAPEL. O superadmin está na administração
+ * institucional (ele não tem acesso aos dados das organizações; não é "todas as organizações").
+ */
 function ContextoOrganizacao({ usuario }: { usuario: Usuario }) {
-  const global = usuario.organizacao === null
+  const institucional = usuario.papel === 'superadmin'
   return (
     <div className="hidden min-w-0 items-center gap-2 rounded-full border border-white/12 bg-white/[0.05] py-1.5 pr-3.5 pl-2.5 text-sm text-white/85 sm:flex">
-      {global ? <Globe2 className="size-4 shrink-0 text-roxo-claro" aria-hidden /> : <Building2 className="size-4 shrink-0 text-white/60" aria-hidden />}
-      <span className="truncate">{global ? 'Todas as organizações' : usuario.organizacao?.nome}</span>
+      {institucional ? <Landmark className="size-4 shrink-0 text-roxo-claro" aria-hidden /> : <Building2 className="size-4 shrink-0 text-white/60" aria-hidden />}
+      <span className="truncate">{institucional ? 'Administração institucional' : usuario.organizacao?.nome}</span>
     </div>
   )
 }
@@ -243,10 +250,14 @@ function MenuUsuario({ usuario }: { usuario: Usuario }) {
           <p className="truncate text-xs text-muted-foreground">{usuario.email}</p>
           <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
             <span className="rounded-full bg-verde-100 px-2 py-0.5 text-[11px] font-medium text-verde-900">{ROTULO_PAPEL[usuario.papel]}</span>
-            <span className="truncate text-[11px] text-muted-foreground">{usuario.organizacao?.nome ?? 'Todas as organizações'}</span>
+            <span className="truncate text-[11px] text-muted-foreground">{usuario.organizacao?.nome ?? 'Administração institucional'}</span>
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => navigate('/minha-senha')} className="gap-2 py-2">
+          <KeyRound className="size-4" />
+          Alterar minha senha
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={encerrar} disabled={sair.isPending} className="gap-2 py-2">
           <LogOut className="size-4" />
           {sair.isPending ? 'Saindo…' : 'Sair'}

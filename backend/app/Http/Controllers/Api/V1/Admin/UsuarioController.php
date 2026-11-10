@@ -19,9 +19,12 @@ use Illuminate\Support\Facades\Gate;
  * Gestão de usuários (Etapa 20, CLAUDE.md §8). A redefinição administrativa de senha continua no
  * RedefinirSenhaController (Etapa 18).
  *
- * - GET   /api/v1/usuarios                lista (admin: a própria organização; superadmin: todas)
+ * Etapa 24: SÓ o admin, na própria organização. O superadmin recebe 403 em todas estas rotas
+ * (middleware papel.organizacional; antes ele administrava usuários de qualquer organização).
+ *
+ * - GET   /api/v1/usuarios                lista (a própria organização)
  * - GET   /api/v1/usuarios/{id}           detalhe
- * - POST  /api/v1/usuarios                criar (admin ou operador; nunca superadmin)
+ * - POST  /api/v1/usuarios                criar (admin ou operador; nunca superadmin), senha temporária gerada
  * - PATCH /api/v1/usuarios/{id}           nome, e-mail, papel
  * - POST  /api/v1/usuarios/{id}/ativar    / desativar
  *
@@ -66,22 +69,39 @@ class UsuarioController extends Controller
         return $this->resposta($alvo, 200);
     }
 
+    /**
+     * Etapa 24: a senha é GERADA (GestaoDeUsuarios::criarComSenhaTemporaria) e devolvida UMA vez em
+     * senha_temporaria, com Cache-Control: no-store. Nenhuma outra rota a devolve de novo.
+     */
     public function criar(CriarUsuarioRequest $request, GestaoDeUsuarios $gestao): JsonResponse
     {
         Gate::authorize('create', Usuario::class);
 
-        $usuario = new Usuario;
-        $usuario->forceFill([
+        $criado = $gestao->criarComSenhaTemporaria([
             'organizacao_id' => $request->organizacaoId(),
             'name' => $request->validated('name'),
             'email' => $request->validated('email'),
-            // Cast "hashed" do Model: grava o bcrypt, nunca o texto.
-            'password' => $request->validated('password'),
             'papel' => $request->validated('papel'),
         ]);
-        $gestao->salvar($usuario);
 
-        return $this->resposta($usuario, 201);
+        return self::comSenhaTemporaria($criado['usuario'], $criado['senha_temporaria'], 201);
+    }
+
+    /**
+     * Resposta com a credencial em texto claro (Etapa 24): o usuário no formato administrativo +
+     * senha_temporaria. no-store: nenhum cache (navegador, proxy) guarda a resposta com o segredo.
+     * Usada também pela redefinição administrativa (RedefinirSenhaController).
+     */
+    public static function comSenhaTemporaria(Usuario $usuario, string $senha, int $status): JsonResponse
+    {
+        $usuario = Usuario::with('organizacao:id,nome')->findOrFail($usuario->id);
+
+        return response()->json(
+            ['usuario' => UsuarioJson::administrativo($usuario), 'senha_temporaria' => $senha],
+            $status,
+            ['Cache-Control' => 'no-store, private'],
+            JSON_UNESCAPED_UNICODE,
+        );
     }
 
     public function atualizar(AtualizarUsuarioRequest $request, GestaoDeUsuarios $gestao, int $id): JsonResponse

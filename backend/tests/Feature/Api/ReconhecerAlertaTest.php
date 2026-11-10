@@ -65,16 +65,17 @@ class ReconhecerAlertaTest extends TestCase
             ->assertOk()->assertJsonPath('lixeira.estado', 'atencao');
     }
 
-    public function test_admin_e_superadmin_tambem_reconhecem(): void
+    /** Etapa 24 (invertido): o admin reconhece; o superadmin NÃO (403, e o alerta fica intacto). */
+    public function test_admin_reconhece_e_superadmin_nao(): void
     {
         $a = $this->alerta($this->lixeiraA, 'nivel_atencao', $this->antes('-1 hour'));
         $b = $this->alerta($this->lixeiraB, 'nivel_critico', $this->antes('-1 hour'));
 
         $this->reconhecer($this->adminA, $a)->assertOk();
-        $this->reconhecer($this->superadmin, $b)->assertOk();
+        $this->reconhecer($this->superadmin, $b)->assertForbidden()->assertJsonPath('erro.codigo', 'acesso_negado');
 
         $this->assertNotNull($this->reconhecidoEm($a));
-        $this->assertNotNull($this->reconhecidoEm($b));
+        $this->assertNull($this->reconhecidoEm($b));
     }
 
     public function test_reconhecimento_repetido_mantem_o_primeiro_reconhecido_em(): void

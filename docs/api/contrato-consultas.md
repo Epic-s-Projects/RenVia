@@ -15,7 +15,7 @@ O **formato único de erro** vale para toda a API, inclusive para o 422 de filtr
 | Assunto | Regra |
 |---|---|
 | Autenticação | Cookie de sessão. Sem sessão: **401 `nao_autenticado`**. Todas são `GET`: não exigem `X-XSRF-TOKEN`. |
-| Quem vê o quê | **Superadmin:** todas as organizações. **Admin e operador:** só a própria organização (o operador lê o mesmo que o admin; o schema não tem permissão por lixeira). A organização **nunca** vem do frontend. |
+| Quem vê o quê | **Superadmin:** nenhuma (Etapa 24): **403 `acesso_negado`** em todas estas rotas, nunca lista vazia. **Admin e operador:** só a própria organização (o operador lê o mesmo que o admin; o schema não tem permissão por lixeira). A organização **nunca** vem do frontend. |
 | Outra organização | **404 `recurso_nao_encontrado`**, com corpo **idêntico** ao de um id que não existe. Nunca 403: um 403 revelaria que o recurso existe. |
 | Nomes | `snake_case`, em português. Cada resposta traz o dado em uma chave nomeada (`lixeiras`, `lixeira`, `leituras`, `alertas`). |
 | Números | Números JSON. `ocupacao_pct` é inteiro; `peso_kg`, `temperatura_c`, `latitude`, `longitude` e `valor_disparo` são decimais; ausência é `null`. |

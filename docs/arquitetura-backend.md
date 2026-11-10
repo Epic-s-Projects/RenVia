@@ -291,7 +291,15 @@ O risco do scope explícito é alguém esquecer de chamá-lo. Há três barreira
 
 **Tabelas indiretas (Etapa 19):** `instalacoes` e `alertas` (que têm `lixeira_id`) e `leituras` (que chega por `instalacoes`) recebem o mesmo `visivelPara`, pelo trait `IsoladoPorLixeira` e por um scope em `Leitura`. Eles **delegam** a `Lixeira::visivelPara()`: a regra do papel continua em um lugar só. Uso: `Alerta::visivelPara($request->user())->where(...)->paginate()`. **Regra:** consultas com `DB::table()` ou SQL cru (como as do `ConsultaLixeiras`) não herdam scope nenhum, então só podem receber ids que saíram de uma consulta que **já** passou por `visivelPara()`, nunca ids vindos do request.
 
-> **A armadilha do superadmin.** `organizacao_id` NULL do superadmin quer dizer "vê todas as organizações", e não "vê os registros sem organização". Um `where('organizacao_id', $usuario->organizacao_id)` com esse NULL vira, no Eloquent, `organizacao_id IS NULL`: em lixeiras volta vazio sem erro, e em usuários devolve **exatamente os superadmins**. A tela pareceria funcionar, com os dados errados. Por isso o scope decide pelo **papel**, nunca por `organizacao_id` ser nulo (`CLAUDE.md` §7).
+**O superadmin institucional (Etapa 24).** O superadmin deixou de ter acesso global: ele administra só o cadastro das organizações e designa o administrador inicial de cada uma (`AdministracaoInicial`). Três camadas, cada uma suficiente sozinha:
+
+1. **Middleware de rota `papel.organizacional`** (`ExigirPapelOrganizacional`): 403 `acesso_negado` ao superadmin em toda rota operacional e de usuários, antes de qualquer busca (mesma resposta para id existente, inexistente ou de qualquer organização). O `ArquiteturaRotasTest` exige o middleware em toda rota de usuário fora da lista institucional.
+2. **Scopes:** `visivelPara(superadmin)` devolve **vazio** (`WHERE false`), sem lançar exceção; os indiretos herdam isso pela delegação. O scope de usuários não é caminho para o superadmin ver contas internas.
+3. **Policies:** nenhuma dá privilégio operacional ou de usuários ao superadmin.
+
+Admin e operador não mudaram: o isolamento entre organizações continua com 404 idêntico a inexistente.
+
+> **A armadilha do `IS NULL`.** O `organizacao_id` NULL do superadmin não quer dizer "vê os registros sem organização" (e, desde a Etapa 24, também não quer dizer "vê todas"). Um `where('organizacao_id', $usuario->organizacao_id)` com esse NULL vira, no Eloquent, `organizacao_id IS NULL`: em lixeiras volta vazio sem erro, e em usuários devolve **exatamente os superadmins**. A tela pareceria funcionar, com os dados errados. Por isso o scope decide pelo **papel**, nunca por `organizacao_id` ser nulo (`CLAUDE.md` §7).
 
 ### Consultas do dashboard: ordenar por `medido_em`, última leitura em lote e gráficos
 
@@ -401,7 +409,7 @@ Um *trait* (bloco de código que várias classes reaproveitam) usado por `Usuari
 
 | Quem é `$usuario` | Resultado |
 |---|---|
-| superadmin | sem filtro: todas as organizações |
+| superadmin | **nenhum registro** (`WHERE false`, Etapa 24); antes: todas as organizações |
 | admin ou operador | `WHERE organizacao_id = <a dele>` |
 | admin ou operador **sem** organização (impossível pelo CHECK do banco) | `LogicException`: falha alto em vez de filtrar por NULL |
 
@@ -569,10 +577,10 @@ A conexão com o Laravel é feita em `withExceptions` no `bootstrap/app.php`: to
 
 | Arquivo | Método | Regra |
 |---|---|---|
-| `UsuarioPolicy.php` | `redefinirSenha` | admin: admins e operadores da própria organização; superadmin: admins e operadores de qualquer organização, **nunca** outro superadmin; operador: ninguém; ninguém a si mesmo (`CLAUDE.md` §8) |
-| `LixeiraPolicy.php` | `view` | superadmin: qualquer lixeira; os demais: só as da própria organização. Hoje só usada nos testes; a Etapa 19 a usa nos endpoints de lixeiras |
+| `UsuarioPolicy.php` | `redefinirSenha` | admin: admins e operadores da própria organização; operador e superadmin: ninguém (Etapa 24); ninguém a si mesmo (`CLAUDE.md` §8) |
+| `LixeiraPolicy.php` | `view` | só os da própria organização; superadmin: nenhuma (Etapa 24) |
 
-Não há um `before()` que libere tudo ao superadmin: as restrições dele ficam explícitas em cada método.
+Não há um `before()` que libere tudo ao superadmin. Desde a Etapa 24, nenhuma Policy operacional ou de usuários o autoriza; a `OrganizacaoPolicy` é a única que é só dele.
 
 ---
 
@@ -818,14 +826,20 @@ Outras convenções de tradução (cada uma corrige uma diferença real que a va
 | `Feature/AlertaServiceTest.php` | Os alertas gravados de verdade, entrando pelo `TelemetriaService` como na API: campos e instantes exatos, debounce atravessando lotes e instalações da mesma lixeira, leituras duplicadas, rejeitadas e retroativas que não avaliam, índice único dos alertas abertos, e a falha da avaliação (leituras gravadas, log e recuperação no lote seguinte). |
 | `Feature/Console/ProvisionarSimuladosTest.php`, `Feature/Console/LimparSimuladosTest.php` | Os dois comandos dos simulados, com leituras **reais e simuladas no mesmo banco** de teste: só as simuladas saem, e tudo o que é de dispositivo real fica idêntico. O arquivo de credenciais vai para um caminho temporário. |
 | `Feature/Auth/LoginTest.php` | Login, logout e `/auth/me`: falhas com resposta idêntica, 429 no 6º erro, troca da identificação da sessão, sessão real com cookie entre requisições, desativação no meio da sessão, e as armadilhas que dariam 500 (sem `Accept`; `Bearer` do ESP32 numa rota de usuário). |
-| `Feature/Auth/IsolamentoOrganizacaoTest.php` | O critério da Etapa 18: usuário de A não acessa lixeira de B nem conhecendo o id; superadmin acessa as duas. **Desde a Etapa 19 roda contra as rotas reais** `GET /lixeiras` e `/lixeiras/{id}` (a rota artificial `_teste` foi removida). Inclui a armadilha do `IS NULL` registrada como teste. |
-| `Feature/Auth/IsolamentoIndiretoTest.php` | O `visivelPara` de `instalacoes`, `alertas` e `leituras` (isolamento pela lixeira): cada organização vê só o seu, superadmin vê tudo, e não superadmin sem organização lança exceção. |
+| `Feature/Auth/IsolamentoOrganizacaoTest.php` | O critério da Etapa 18: usuário de A não acessa lixeira de B nem conhecendo o id. **Etapa 24 (invertido):** o superadmin recebe 403 nas duas, e os scopes não lhe devolvem nada. **Desde a Etapa 19 roda contra as rotas reais** `GET /lixeiras` e `/lixeiras/{id}` (a rota artificial `_teste` foi removida). Inclui a armadilha do `IS NULL` registrada como teste. |
+| `Feature/Auth/IsolamentoIndiretoTest.php` | O `visivelPara` de `instalacoes`, `alertas` e `leituras` (isolamento pela lixeira): cada organização vê só o seu, o superadmin não vê nada (Etapa 24), e não superadmin sem organização lança exceção. |
 | `Unit/ConsultaLixeirasTest.php` | Sem banco: `conectividade()` (incluindo a borda do limite e o fator nomeado), `estado()` e `origem()`. |
 | `Feature/Api/LixeirasListagemTest.php` | `GET /lixeiras`: formato, origem real/simulado/sem dispositivo, estado derivado, conectividade, **leitura retroativa que não vira a última**, empate de `medido_em`, troca de ESP32, filtros, paginação com 422 nos limites, lista vazia e a **trava de N+1** (6 consultas com 3 ou com 20 lixeiras). |
 | `Feature/Api/LixeiraDetalheTest.php` | `GET /lixeiras/{id}`: cadastro, geometria, limiares, instalações, última leitura com bruto separado de derivado, calibração de peso que não sai, e o 404 idêntico entre outra organização e id inexistente. |
 | `Feature/Api/LeiturasHistoricoTest.php` | `GET /lixeiras/{id}/leituras`: ordem por `medido_em`, retroativa, empate com paginação um a um, instalações históricas com o dispositivo certo, período `[de, ate)` com precisão de milissegundos, 422 de período e de paginação. |
 | `Feature/Api/AlertasListagemTest.php` | `GET /alertas`: abertos e resolvidos, filtros, **lista de abertos vazia com 200**, e o filtro por lixeira de outra organização igual ao de uma inexistente. |
-| `Feature/Api/NenhumaCredencialVazaTest.php` | Varre o JSON bruto das quatro rotas (como superadmin) atrás de chaves e valores sensíveis. |
+| `Feature/Api/NenhumaCredencialVazaTest.php` | Varre o JSON bruto das quatro rotas (como admin da organização; o superadmin recebe 403 desde a Etapa 24) atrás de chaves e valores sensíveis. |
+| `Feature/Auth/SuperadminInstitucionalTest.php` | Etapa 24: o superadmin contra **todas** as rotas operacionais e de usuários, com ids das duas organizações na URL e no corpo e ids inexistentes: 403 idêntico e banco intacto. Respostas institucionais sem nada operacional. |
+| `Feature/Admin/AdministradorInicialTest.php` | Etapa 24: designar (uma vez só, organização ativa, e-mail único, corrida), reemitir e corrigir antes da ativação, perda definitiva depois dela. |
+| `Feature/Auth/PrimeiroAcessoTest.php` | Etapa 24: senha temporária, bloqueio `senha_pendente` em **toda** rota de usuário (varre o inventário), troca, liberação na mesma sessão, redefinição que volta ao primeiro acesso, ordem dos middlewares. |
+| `Feature/Auth/SeedersDeDemonstracaoTest.php` | Etapa 24: as contas dos seeders entram sem troca obrigatória e o seeder é idempotente. |
+| `Feature/Console/RecuperarAcessoAdminTest.php` | Etapa 24: o comando de recuperação excepcional (nunca cria conta, motivo e confirmação, `--reativar`, log sem a senha, senha em arquivo nenhum). |
+| `Unit/SenhaTemporariaTest.php` | Etapa 24: formato, alfabeto sem ambíguos e ausência de repetição da senha temporária. |
 | `Feature/Api/TelemetriaAlimentaConsultasTest.php` | Ponta a ponta: o dispositivo envia pela API e o dashboard enxerga; retroativa real não vira a última; as duas autenticações continuam independentes. |
 | `Feature/PreparaConsultas.php` | **Não é teste:** trait com dispositivos, instalações, leituras (com instante exato, por `DB::table()`, para criar retroativas e empates) e alertas. |
 | `Feature/Auth/RedefinirSenhaTest.php` | Cada regra de papel da redefinição de senha, `papel`/`organizacao_id` proibidos no corpo, e o encerramento das sessões do alvo. |

@@ -56,7 +56,12 @@ class UsuarioSeeder extends Seeder
             );
         }
 
-        Usuario::create($dados + ['email' => $email, 'password' => $senha]);
+        $usuario = Usuario::create($dados + ['email' => $email, 'password' => $senha]);
+
+        // Etapa 24: a senha destas contas de DEMONSTRAÇÃO é escolhida pelo próprio desenvolvedor
+        // (SEED_*_PASSWORD), então elas nascem com a senha definida e fazem login sem troca
+        // obrigatória. senha_definida_em não está no $fillable: forceFill explícito.
+        $usuario->forceFill(['senha_definida_em' => now()])->save();
 
         $this->command?->info("Usuário criado: {$email} ({$dados['papel']})");
     }

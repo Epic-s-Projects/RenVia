@@ -11,7 +11,11 @@ import { cn } from '@/lib/utils'
 import { useTituloPagina } from '@/lib/titulo'
 import { useEntrar, useSessao } from './sessao'
 
-const DESTINO_PADRAO = '/lixeiras'
+/**
+ * Etapa 24: "/" decide pelo papel (organizações para o superadmin, lixeiras para os demais) e, com a
+ * senha temporária pendente, as guardas levam a /primeiro-acesso.
+ */
+const DESTINO_PADRAO = '/'
 
 interface EstadoNavegacao {
   de?: { pathname: string; search?: string }

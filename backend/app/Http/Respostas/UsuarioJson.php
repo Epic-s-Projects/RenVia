@@ -31,6 +31,9 @@ class UsuarioJson
             'name' => $usuario->name,
             'email' => $usuario->email,
             'papel' => $usuario->papel,
+            // Etapa 24: true enquanto a senha atual for a temporária (gerada por outra pessoa). O React
+            // leva à tela "Crie sua senha pessoal"; a proteção real é o middleware senha.definida.
+            'precisa_trocar_senha' => $usuario->precisaTrocarSenha(),
             // null para o superadmin, que não pertence a uma organização.
             'organizacao' => $organizacao === null ? null : [
                 'id' => $organizacao->id,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { erroApi, leitura, lixeiraDetalhe, paginaUnica, resposta } from '@/test/fabricas'
+import { erroApi, leitura, lixeiraDetalhe, resposta } from '@/test/fabricas'
 import { USUARIOS, renderizar, simularRede } from '@/test/ambiente'
 import { FormularioLixeira } from './FormularioLixeira'
 
@@ -119,25 +119,19 @@ describe('criar lixeira', () => {
     expect(corpo).not.toHaveProperty('organizacao_id')
   })
 
-  it('superadmin: escolhe a organização (obrigatória) e ela vai no corpo', async () => {
+  // Etapa 24 (invertido): antes o superadmin escolhia a organização. Agora só o admin cadastra, e a
+  // organização é sempre a dele: o formulário não tem seletor nem consulta /organizacoes.
+  it('não há seletor de organização e /organizacoes nunca é consultado', async () => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
-    const vistas = simularRede([
-      (r) => (r.metodo === 'POST' ? resposta(201, { lixeira: semLeituras() }) : undefined),
-      (r) => (r.url.startsWith('/api/v1/organizacoes') ? paginaUnica('organizacoes', [{ id: 5, nome: 'Org Cinco', ativo: true }, { id: 6, nome: 'Inativa', ativo: false }]) : undefined),
-    ])
-    renderizar(<FormularioLixeira aberto aoFechar={() => {}} />, '/', { usuario: USUARIOS.superadmin })
-    await within(screen.getByRole('dialog')).findByRole('option', { name: 'Org Cinco' })
-    expect(within(screen.getByRole('dialog')).queryByRole('option', { name: 'Inativa' })).toBeNull() // organização desativada não recebe cadastro novo
+    const vistas = simularRede([(r) => (r.metodo === 'POST' ? resposta(201, { lixeira: semLeituras() }) : undefined)])
+    renderizar(<FormularioLixeira aberto aoFechar={() => {}} />, '/', { usuario: USUARIOS.admin })
+    expect(within(screen.getByRole('dialog')).queryByLabelText(/Organização/)).toBeNull()
     fireEvent.change(campo(/Código/), { target: { value: 'REN-030' } })
     fireEvent.change(campo(/Descrição/), { target: { value: 'X' } })
     fireEvent.change(campo(/Altura útil/), { target: { value: '300' } })
     fireEvent.change(campo(/Volume útil/), { target: { value: '5' } })
     fireEvent.click(screen.getByRole('button', { name: /Criar lixeira/ }))
-    expect(await screen.findByText('Escolha a organização.')).toBeTruthy()
-    expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(0)
-    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText(/Organização/), { target: { value: '5' } })
-    fireEvent.click(screen.getByRole('button', { name: /Criar lixeira/ }))
     await waitFor(() => expect(vistas.some((v) => v.metodo === 'POST')).toBe(true))
-    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toMatchObject({ organizacao_id: 5, codigo: 'REN-030' })
+    expect(vistas.some((v) => v.url.includes('/organizacoes'))).toBe(false)
   })
 })

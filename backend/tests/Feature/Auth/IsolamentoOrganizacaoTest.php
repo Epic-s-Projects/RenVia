@@ -15,7 +15,12 @@ use Tests\TestCase;
 
 /**
  * Critério de aprovação da Etapa 18: um usuário da Organização A não acessa uma lixeira da
- * Organização B MESMO CONHECENDO O ID; o superadmin consulta as duas.
+ * Organização B MESMO CONHECENDO O ID.
+ *
+ * ETAPA 24 (regra nova, testes invertidos de propósito): o superadmin é ADMINISTRADOR INSTITUCIONAL.
+ * Ele não lista nem acessa por ID lixeiras, dispositivos ou usuários de nenhuma organização: as rotas
+ * respondem 403 acesso_negado (middleware usuario.organizacional), os scopes não devolvem nada a ele
+ * e as Policies negam. Antes da Etapa 24 estes testes afirmavam o contrário (superadmin global).
  *
  * ETAPA 19: as asserções abaixo rodam contra as rotas REAIS de lixeiras (GET /api/v1/lixeiras e
  * GET /api/v1/lixeiras/{id}). Na Etapa 18 elas foram provadas sobre uma rota registrada só dentro
@@ -50,12 +55,10 @@ class IsolamentoOrganizacaoTest extends TestCase
         $this->assertSame(['REN-001'], $this->codigos($this->novaRequisicao()->actingAs($this->operadorA, 'web')->getJson('/api/v1/lixeiras')));
     }
 
-    public function test_superadmin_lista_as_lixeiras_das_duas_organizacoes(): void
+    /** Etapa 24: 403 explícito, nunca uma lista vazia que pareça "não há lixeiras". */
+    public function test_superadmin_nao_lista_lixeiras_de_nenhuma_organizacao(): void
     {
-        $this->assertSame(
-            ['LXB-001', 'REN-001'],
-            $this->codigos($this->actingAs($this->superadmin, 'web')->getJson('/api/v1/lixeiras')),
-        );
+        $this->assertErroApiSemDetalhes($this->actingAs($this->superadmin, 'web')->getJson('/api/v1/lixeiras'), 403, 'acesso_negado');
     }
 
     // ---- acesso por ID direto -------------------------------------------------------------------
@@ -85,12 +88,19 @@ class IsolamentoOrganizacaoTest extends TestCase
             ->assertOk()->assertJsonPath('lixeira.codigo', 'REN-001');
     }
 
-    public function test_superadmin_acessa_as_lixeiras_das_duas_organizacoes_por_id(): void
+    /**
+     * Etapa 24: nem por ID. A resposta é a MESMA para lixeira de A, de B e inexistente: o 403 vem antes
+     * de qualquer busca, então também não revela quais ids existem.
+     */
+    public function test_superadmin_nao_acessa_lixeira_de_nenhuma_organizacao_por_id(): void
     {
-        $this->actingAs($this->superadmin, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}")
-            ->assertOk()->assertJsonPath('lixeira.codigo', 'REN-001');
-        $this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraB->id}")
-            ->assertOk()->assertJsonPath('lixeira.codigo', 'LXB-001');
+        $deA = $this->actingAs($this->superadmin, 'web')->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}");
+        $this->assertErroApiSemDetalhes($deA, 403, 'acesso_negado');
+
+        foreach ([$this->lixeiraB->id, 999999] as $id) {
+            $resposta = $this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson("/api/v1/lixeiras/{$id}");
+            $this->assertSame($deA->getContent(), $resposta->getContent());
+        }
     }
 
     public function test_sem_sessao_nada_e_acessivel(): void
@@ -129,20 +139,24 @@ class IsolamentoOrganizacaoTest extends TestCase
         $this->assertSame(['superadmin'], $ingenuo->pluck('papel')->unique()->values()->all());
     }
 
-    public function test_superadmin_ve_os_usuarios_de_todas_as_organizacoes(): void
+    /**
+     * Etapa 24: o scope genérico de usuários NÃO é um caminho para o superadmin ver usuários internos.
+     * Os administradores responsáveis vêm de uma consulta institucional própria (AdministracaoInicial).
+     */
+    public function test_scope_de_usuarios_nao_devolve_nenhum_usuario_ao_superadmin(): void
     {
-        $emails = Usuario::visivelPara($this->superadmin)->orderBy('email')->pluck('email')->all();
-
-        $this->assertSame([
-            'admin-a@teste.invalid', 'admin-b@teste.invalid', 'operador-a@teste.invalid',
-            'operador-b@teste.invalid', 'super@teste.invalid',
-        ], $emails);
+        $this->assertSame([], Usuario::visivelPara($this->superadmin)->pluck('email')->all());
     }
 
-    public function test_scope_do_superadmin_nao_filtra_organizacao(): void
+    /**
+     * Etapa 24: o scope do superadmin não devolve NENHUMA lixeira (antes: todas) e não lança exceção
+     * (a negação normal é do middleware, 403). Também não cai na armadilha do "IS NULL".
+     */
+    public function test_scope_do_superadmin_nao_devolve_nenhuma_lixeira(): void
     {
-        $this->assertStringNotContainsString('organizacao_id', Lixeira::visivelPara($this->superadmin)->toSql());
-        $this->assertSame(Lixeira::count(), Lixeira::visivelPara($this->superadmin)->count());
+        $this->assertGreaterThan(0, Lixeira::count());
+        $this->assertSame(0, Lixeira::visivelPara($this->superadmin)->count());
+        $this->assertStringNotContainsString('is null', Lixeira::visivelPara($this->superadmin)->toSql());
     }
 
     public function test_admin_ve_so_os_usuarios_da_propria_organizacao_e_nenhum_superadmin(): void
@@ -163,7 +177,8 @@ class IsolamentoOrganizacaoTest extends TestCase
 
         $this->assertSame(['DISP-A'], Dispositivo::visivelPara($this->adminA)->pluck('codigo')->all());
         $this->assertSame(['DISP-B'], Dispositivo::visivelPara($this->operadorB)->pluck('codigo')->all());
-        $this->assertCount(2, Dispositivo::visivelPara($this->superadmin)->get());
+        // Etapa 24: o superadmin não vê dispositivos de nenhuma organização (antes: os dois).
+        $this->assertCount(0, Dispositivo::visivelPara($this->superadmin)->get());
     }
 
     /** Admin ou operador sem organização é impossível pelo CHECK; se acontecer, falha alto. */
@@ -183,6 +198,8 @@ class IsolamentoOrganizacaoTest extends TestCase
         $this->assertFalse(Gate::forUser($this->adminA)->allows('view', $this->lixeiraB));
         $this->assertFalse(Gate::forUser($this->operadorB)->allows('view', $this->lixeiraA));
         $this->assertTrue(Gate::forUser($this->adminA)->allows('view', $this->lixeiraA));
-        $this->assertTrue(Gate::forUser($this->superadmin)->allows('view', $this->lixeiraB));
+        // Etapa 24: a Policy também nega ao superadmin (segunda camada, se o middleware faltar).
+        $this->assertFalse(Gate::forUser($this->superadmin)->allows('view', $this->lixeiraA));
+        $this->assertFalse(Gate::forUser($this->superadmin)->allows('view', $this->lixeiraB));
     }
 }

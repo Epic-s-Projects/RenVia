@@ -36,6 +36,23 @@ describe('tratamento global de erros', () => {
     expect(cliente.getQueryData(CHAVE_SESSAO)).toEqual({ id: 1 })
   })
 
+  // Etapa 24: ponto único do 403 senha_pendente (ex.: um admin redefiniu a senha com a aba aberta).
+  it('403 senha_pendente: marca a sessão como "precisa trocar a senha", sem aviso de acesso negado', async () => {
+    const cliente = criarQueryClient()
+    cliente.setQueryData(CHAVE_SESSAO, { id: 1, papel: 'operador', precisa_trocar_senha: false })
+    await falharConsulta(cliente, erro(403, 'senha_pendente'))
+    expect(cliente.getQueryData(CHAVE_SESSAO)).toEqual({ id: 1, papel: 'operador', precisa_trocar_senha: true })
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('403 senha_pendente também numa AÇÃO (mutação) leva ao primeiro acesso', async () => {
+    const cliente = criarQueryClient()
+    cliente.setQueryData(CHAVE_SESSAO, { id: 1, precisa_trocar_senha: false })
+    await cliente.getMutationCache().build(cliente, { mutationFn: () => Promise.reject(erro(403, 'senha_pendente')) }).execute(undefined).catch(() => {})
+    expect(cliente.getQueryData(CHAVE_SESSAO)).toMatchObject({ precisa_trocar_senha: true })
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('404 e 422 ficam para a tela: nenhum aviso global', async () => {
     const cliente = criarQueryClient()
     await falharConsulta(cliente, erro(404, 'recurso_nao_encontrado'))

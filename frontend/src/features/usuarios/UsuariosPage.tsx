@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Plus, Search, ShieldCheck, Users } from 'lucide-react'
+import { Clock3, Plus, Search, ShieldCheck, Users } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Papel, UsuarioAdm } from '@/api/tipos'
+import type { Papel, RespostaUsuarioComSenha, UsuarioAdm } from '@/api/tipos'
+import { ModalSenhaTemporaria, type SenhaEmitida } from '@/components/credencial/ModalSenhaTemporaria'
 import { CabecalhoPagina, MenuAcoes, SeloAtivo, type AcaoMenu } from '@/components/dominio/admin'
 import { ErroListaAdm, EsqueletoListaAdm, SemResultadoAdm } from '@/components/dominio/estadosLista'
 import { Moldura } from '@/components/dominio/Moldura'
@@ -37,7 +38,6 @@ function iniciais(nome: string): string {
 function Conteudo() {
   useTituloPagina('Usuários')
   const ator = useUsuario()
-  const superadmin = ator.papel === 'superadmin'
   const consulta = useUsuariosAdm()
   const alternar = useAlternarUsuario()
   const [papel, setPapel] = useState<FiltroPapel>('todos')
@@ -45,6 +45,11 @@ function Conteudo() {
   const [formulario, setFormulario] = useState<{ usuario?: UsuarioAdm } | null>(null)
   const [senha, setSenha] = useState<UsuarioAdm | null>(null)
   const [desativando, setDesativando] = useState<UsuarioAdm | null>(null)
+  // A senha temporária em claro: SÓ neste estado local, enquanto o modal de exibição única está aberto.
+  const [senhaEmitida, setSenhaEmitida] = useState<SenhaEmitida | null>(null)
+
+  const exibirSenha = (motivo: SenhaEmitida['motivo']) => (r: RespostaUsuarioComSenha) =>
+    setSenhaEmitida({ nome: r.usuario.name, email: r.usuario.email, senha: r.senha_temporaria, motivo })
 
   const lista = consulta.data
   const visiveis = useMemo(() => {
@@ -74,7 +79,7 @@ function Conteudo() {
     const p = permissoesSobre(u, ator, todos)
     return [
       { rotulo: 'Editar dados e papel', aoAcionar: () => setFormulario({ usuario: u }), desabilitadaPor: p.editar ?? undefined },
-      { rotulo: 'Redefinir senha', aoAcionar: () => setSenha(u), desabilitadaPor: p.redefinirSenha ?? undefined },
+      { rotulo: 'Gerar nova senha temporária', aoAcionar: () => setSenha(u), desabilitadaPor: p.redefinirSenha ?? undefined },
       u.ativo
         ? { rotulo: 'Desativar usuário', aoAcionar: () => setDesativando(u), desabilitadaPor: p.desativar ?? undefined, perigo: true, separadorAntes: true }
         : { rotulo: 'Reativar usuário', aoAcionar: () => ativar(u), desabilitadaPor: p.editar ?? undefined, separadorAntes: true },
@@ -85,11 +90,7 @@ function Conteudo() {
     <div className="space-y-6">
       <CabecalhoPagina
         titulo="Usuários"
-        descricao={
-          superadmin
-            ? 'Administradores e operadores de todas as organizações. Não há cadastro público; superadmins vêm do seeder e não são criados por aqui.'
-            : `Quem acessa o RenVia em ${ator.organizacao?.nome}. Não há cadastro público. Desativar é lógico: a pessoa perde o acesso e o histórico fica.`
-        }
+        descricao={`Quem acessa o RenVia em ${ator.organizacao?.nome}. Não há cadastro público: quem você cadastra recebe uma senha temporária e cria a própria no primeiro acesso. Desativar é lógico: a pessoa perde o acesso e o histórico fica.`}
         acao={
           <Button variant="cta" onClick={() => setFormulario({})} className="h-10 px-4">
             <Plus className="size-4" /> Novo usuário
@@ -164,7 +165,14 @@ function Conteudo() {
                           <ShieldCheck className="size-3" aria-hidden /> Último admin
                         </span>
                       )}
-                      {superadmin && <span className="text-[13px] text-muted-foreground">{u.organizacao?.nome ?? 'Todas as organizações'}</span>}
+                      {u.precisa_trocar_senha && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full border border-dashed border-verde-700/40 px-2 py-0.5 text-[11px] font-medium text-verde-800"
+                          title="A pessoa ainda não criou a senha pessoal: só entra com a senha temporária e é levada à troca."
+                        >
+                          <Clock3 className="size-3" aria-hidden /> Aguardando primeiro acesso
+                        </span>
+                      )}
                     </div>
                     <SeloAtivo ativo={u.ativo} />
                     <MenuAcoes rotuloAcessivel={`Ações de ${u.name}`} acoes={acoesDe(u, lista)} />
@@ -176,8 +184,16 @@ function Conteudo() {
         </>
       )}
 
-      <FormularioUsuario aberto={formulario !== null} aoFechar={() => setFormulario(null)} usuario={formulario?.usuario} todos={lista ?? []} />
-      <SenhaDialogo usuario={senha} aoFechar={() => setSenha(null)} />
+      <FormularioUsuario
+        aberto={formulario !== null}
+        aoFechar={() => setFormulario(null)}
+        usuario={formulario?.usuario}
+        todos={lista ?? []}
+        aoEmitirSenha={exibirSenha('criado')}
+      />
+      <SenhaDialogo usuario={senha} aoFechar={() => setSenha(null)} aoEmitirSenha={exibirSenha('redefinido')} />
+      {/* Concluir zera o estado: a senha some do DOM e não fica em lugar nenhum. */}
+      <ModalSenhaTemporaria emissao={senhaEmitida} aoConcluir={() => setSenhaEmitida(null)} />
 
       <ConfirmarDialogo
         aberto={desativando !== null}

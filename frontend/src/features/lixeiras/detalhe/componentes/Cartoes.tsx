@@ -187,7 +187,7 @@ export function CartaoInstalacao({
   acoes,
 }: {
   lixeira: LixeiraDetalhe
-  /** Só admin e superadmin recebem as ações (o servidor decide; operador só lê). */
+  /** Só o admin recebe as ações (o servidor decide; operador só lê). */
   acoes?: { aoInstalar: () => void; aoEncerrar: () => void }
 }) {
   const ativa = lixeira.instalacao_ativa

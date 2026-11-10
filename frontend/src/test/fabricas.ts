@@ -132,6 +132,7 @@ export function usuarioAdm(sobrescrever: Partial<UsuarioAdm> = {}): UsuarioAdm {
     papel: 'operador',
     organizacao: { id: 1, nome: 'FHO' },
     ativo: true,
+    precisa_trocar_senha: false,
     criado_em: '2026-10-05T12:00:00.000Z',
     ...sobrescrever,
   }
@@ -149,6 +150,8 @@ export function organizacao(sobrescrever: Partial<Organizacao> = {}): Organizaca
     estado: 'SP',
     ativo: true,
     criado_em: '2026-10-05T12:00:00.000Z',
+    // Etapa 24: organização já operando (administrador ativado).
+    administracao: { situacao: 'ativa', administrador_inicial: { name: 'Admin FHO', email: 'admin@x', ativo: true, senha_pendente: false } },
     ...sobrescrever,
   }
 }

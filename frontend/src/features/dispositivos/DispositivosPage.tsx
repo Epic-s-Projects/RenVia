@@ -25,14 +25,14 @@ import { ModalToken, type TokenEmitido } from './ModalToken'
 type Filtro = 'todos' | 'real' | 'simulado'
 
 /**
- * Dispositivos. Qualquer papel LÊ; só admin e superadmin criam e alteram. O operador vê a lista sem
- * menus e sem o botão (o servidor responderia 403: a tela só evita oferecer).
+ * Dispositivos da organização. Admin e operador LEEM; só o admin cria e altera. O operador vê a lista
+ * sem menus e sem o botão (o servidor responderia 403: a tela só evita oferecer). O superadmin nem
+ * chega aqui (SomenteOrganizacional, Etapa 24).
  */
 export function DispositivosPage() {
   useTituloPagina('Dispositivos')
   const papel: Papel = useUsuario().papel
   const admin = podeAdministrar(papel)
-  const superadmin = papel === 'superadmin'
   const consulta = useDispositivos()
   const alternar = useAlternarDispositivo()
   const rotacao = useEmissaoDeToken(rotacionarToken)
@@ -169,7 +169,7 @@ export function DispositivosPage() {
                       <span className="text-base font-semibold text-verde-900">{d.codigo}</span>
                       <SeloOrigem origem={d.tipo} />
                     </p>
-                    <p className="mt-0.5 text-[13px] text-muted-foreground">{superadmin ? d.organizacao.nome : `Firmware: ${rotuloFirmware(d.firmware)}`}</p>
+                    <p className="mt-0.5 text-[13px] text-muted-foreground">Firmware: {rotuloFirmware(d.firmware)}</p>
                   </div>
 
                   <dl className="grid flex-1 basis-72 grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
@@ -191,12 +191,6 @@ export function DispositivosPage() {
                         {d.ultimo_contato_em ? <TempoRelativo iso={d.ultimo_contato_em} /> : <span className="font-normal text-muted-foreground">Nunca comunicou</span>}
                       </dd>
                     </div>
-                    {superadmin && (
-                      <div>
-                        <dt className="text-xs text-muted-foreground">Firmware</dt>
-                        <dd>{rotuloFirmware(d.firmware)}</dd>
-                      </div>
-                    )}
                     <div>
                       <dt className="text-xs text-muted-foreground">RSSI</dt>
                       <dd className="tabular-nums">{d.rssi === null ? <span className="text-muted-foreground">—</span> : `${d.rssi} dBm`}</dd>

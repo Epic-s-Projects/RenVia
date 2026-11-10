@@ -59,16 +59,13 @@ export function ErroLixeiras({ erro, tentarNovamente, tentando }: { erro: unknow
   )
 }
 
-export function SemLixeiras({ superadmin }: { superadmin: boolean }) {
+/** Etapa 24: só admin e operador veem a listagem (sempre da própria organização). */
+export function SemLixeiras() {
   return (
     <Moldura
       icone={<PackageOpen className="size-7" />}
       titulo="Nenhuma lixeira cadastrada"
-      texto={
-        superadmin
-          ? 'Nenhuma organização tem lixeiras cadastradas ainda.'
-          : 'Sua organização ainda não tem lixeiras. O cadastro é feito por um administrador da organização.'
-      }
+      texto="Sua organização ainda não tem lixeiras. O cadastro é feito por um administrador da organização."
     />
   )
 }

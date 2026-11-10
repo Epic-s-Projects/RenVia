@@ -228,8 +228,10 @@ class ColetasTest extends TestCase
         $this->assertErroApiSemDetalhes($this->listar($this->adminA, $this->lixeiraB), 404, 'recurso_nao_encontrado');
         $this->assertSame(0, DB::table('coletas')->count());
 
-        // O superadmin alcança as duas.
-        $this->registrar($this->superadmin, $this->lixeiraB)->assertCreated();
+        // Etapa 24 (invertido): o superadmin não registra nem lista coletas de nenhuma organização.
+        $this->registrar($this->superadmin, $this->lixeiraB)->assertForbidden()->assertJsonPath('erro.codigo', 'acesso_negado');
+        $this->listar($this->superadmin, $this->lixeiraB)->assertForbidden()->assertJsonPath('erro.codigo', 'acesso_negado');
+        $this->assertSame(0, DB::table('coletas')->count());
     }
 
     public function test_sem_sessao_responde_401(): void

@@ -11,50 +11,35 @@ use App\Models\Usuario;
  * Roda DEPOIS do scope visivelPara: um usuário de outra organização já é 404 antes de chegar
  * aqui. A Policy é a segunda camada: se algum controller esquecer o scope, ela ainda nega (403).
  *
- * Sem before() que libere tudo ao superadmin: as restrições dele (não redefinir a senha de outro
- * superadmin) ficam explícitas em cada método.
+ * ETAPA 24: a gestão de usuários é SÓ do admin, na própria organização. O superadmin não lista,
+ * não cria, não edita, não ativa/desativa e não redefine a senha de NINGUÉM, nem de si mesmo, por
+ * estas rotas (antes da Etapa 24 ele administrava admins e operadores de qualquer organização). O
+ * único ato dele sobre contas é designar o administrador INICIAL de uma organização, pela rota
+ * institucional (AdministracaoInicial), que não passa por esta Policy.
+ * Operador: nenhum privilégio administrativo (vê os próprios dados em /auth/me).
  */
 class UsuarioPolicy
 {
-    /**
-     * Redefinição ADMINISTRATIVA de senha (PUT /api/v1/usuarios/{id}/senha). Decisão 8 da Etapa 18:
-     * - admin: admins e operadores da PRÓPRIA organização;
-     * - superadmin: qualquer admin ou operador, de qualquer organização; nunca outro superadmin;
-     * - operador: ninguém;
-     * - ninguém por esta rota a própria senha (para isso existe PUT /api/v1/auth/senha, que exige
-     *   a senha atual).
-     */
-    /**
-     * Gestão de usuários (Etapa 20). Operador não recebe nenhum privilégio administrativo (403),
-     * nem para ler a lista: ele vê os próprios dados em /auth/me.
-     */
     public function viewAny(Usuario $ator): bool
     {
-        return $ator->ehSuperadmin() || $ator->ehAdmin();
+        return $ator->ehAdmin();
     }
 
     public function view(Usuario $ator, Usuario $alvo): bool
     {
-        return $ator->ehSuperadmin() || $this->adminDaMesmaOrganizacao($ator, $alvo);
+        return $this->adminDaMesmaOrganizacao($ator, $alvo);
     }
 
-    /** Criar: admin (na própria organização) e superadmin. O papel criado é sempre admin ou operador (Form Request). */
+    /** Criar: admin, na própria organização. O papel criado é sempre admin ou operador (Form Request). */
     public function create(Usuario $ator): bool
     {
-        return $ator->ehSuperadmin() || $ator->ehAdmin();
+        return $ator->ehAdmin();
     }
 
-    /**
-     * Editar nome e e-mail. O superadmin edita admins e operadores de qualquer organização e a si
-     * mesmo, nunca OUTRO superadmin (o mesmo critério da senha); o admin, os da própria organização.
-     */
+    /** Editar nome e e-mail: o admin, os usuários da própria organização (inclusive ele mesmo). */
     public function update(Usuario $ator, Usuario $alvo): bool
     {
-        if ($alvo->ehSuperadmin()) {
-            return $ator->is($alvo);
-        }
-
-        return $ator->ehSuperadmin() || $this->adminDaMesmaOrganizacao($ator, $alvo);
+        return $this->adminDaMesmaOrganizacao($ator, $alvo);
     }
 
     /**
@@ -68,25 +53,25 @@ class UsuarioPolicy
             return false;
         }
 
-        return $ator->ehSuperadmin() || $this->adminDaMesmaOrganizacao($ator, $alvo);
+        return $this->adminDaMesmaOrganizacao($ator, $alvo);
     }
 
-    private function adminDaMesmaOrganizacao(Usuario $ator, Usuario $alvo): bool
-    {
-        // (int): comparação estrita sem depender de o driver devolver inteiro ou texto.
-        return $ator->ehAdmin() && (int) $ator->organizacao_id === (int) $alvo->organizacao_id;
-    }
-
+    /**
+     * Redefinição ADMINISTRATIVA de senha (PUT /api/v1/usuarios/{id}/senha): o admin, para admins e
+     * operadores da PRÓPRIA organização; nunca a própria (para isso existe PUT /api/v1/auth/senha,
+     * que exige a senha atual) e nunca a de um superadmin. Operador e superadmin: ninguém.
+     */
     public function redefinirSenha(Usuario $ator, Usuario $alvo): bool
     {
         if ($ator->is($alvo) || $alvo->ehSuperadmin()) {
             return false;
         }
 
-        if ($ator->ehSuperadmin()) {
-            return true;
-        }
+        return $this->adminDaMesmaOrganizacao($ator, $alvo);
+    }
 
+    private function adminDaMesmaOrganizacao(Usuario $ator, Usuario $alvo): bool
+    {
         // (int): comparação estrita sem depender de o driver devolver inteiro ou texto.
         return $ator->ehAdmin() && (int) $ator->organizacao_id === (int) $alvo->organizacao_id;
     }

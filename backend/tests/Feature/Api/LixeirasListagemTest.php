@@ -40,16 +40,15 @@ class LixeirasListagemTest extends TestCase
         $this->assertErroApiSemDetalhes($this->daSpa()->getJson('/api/v1/lixeiras'), 401, 'nao_autenticado');
     }
 
-    public function test_cada_papel_ve_so_a_propria_organizacao_e_o_superadmin_ve_as_duas(): void
+    /** Etapa 24 (invertido): o superadmin deixou de ver as duas organizações e recebe 403. */
+    public function test_cada_papel_ve_so_a_propria_organizacao_e_o_superadmin_nenhuma(): void
     {
         $this->assertSame(['REN-001'], $this->listar()->json('lixeiras.*.codigo'));
         $this->assertSame(['LXB-001'], $this->novaRequisicao()->actingAs($this->adminB, 'web')->getJson('/api/v1/lixeiras')->json('lixeiras.*.codigo'));
         $this->assertSame(['REN-001'], $this->novaRequisicao()->actingAs($this->operadorA, 'web')->getJson('/api/v1/lixeiras')->json('lixeiras.*.codigo'));
         $this->assertSame(['LXB-001'], $this->novaRequisicao()->actingAs($this->operadorB, 'web')->getJson('/api/v1/lixeiras')->json('lixeiras.*.codigo'));
-        $this->assertSame(
-            ['LXB-001', 'REN-001'],
-            $this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson('/api/v1/lixeiras')->json('lixeiras.*.codigo'),
-        );
+        $this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson('/api/v1/lixeiras')
+            ->assertForbidden()->assertJsonPath('erro.codigo', 'acesso_negado')->assertJsonMissingPath('lixeiras');
     }
 
     // ---- formato ---------------------------------------------------------------------------------------

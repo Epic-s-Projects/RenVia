@@ -6,7 +6,7 @@ import { CHAVE_LIXEIRAS } from '../consulta'
 /** Sob ['lixeiras', …]: a listagem, o detalhe e as dependentes são buscados de novo. */
 export function useCriarLixeira() {
   return useAcaoAdm(
-    // `organizacao_id`: só o superadmin envia (obrigatório para ele); admin: 422.
+    // Sem `organizacao_id`: é sempre a do admin logado (enviar = 422, Etapa 24).
     (corpo: Record<string, string | number>) => api.post<{ lixeira: LixeiraDetalhe }>('/api/v1/lixeiras', corpo),
     [CHAVE_LIXEIRAS],
   )

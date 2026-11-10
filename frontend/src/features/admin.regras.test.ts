@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { dispositivoAdm, lixeiraDetalhe, lixeiraResumo, usuarioAdm } from '@/test/fabricas'
 import { USUARIOS } from '@/test/ambiente'
 import { navegacaoPara } from '@/components/layout/navegacao'
-import { podeAdministrar, podeAdministrarOrganizacoes, podeAdministrarUsuarios } from './auth/permissoes'
+import { inicioDoPapel, podeAdministrar, podeAdministrarOrganizacoes, podeAdministrarUsuarios, podeVerOperacao } from './auth/permissoes'
 import { daMesmaOrganizacao, motivoDispositivoIndisponivel, motivoLixeiraIndisponivel } from './instalacoes/elegibilidade'
 import { validarInstalacao } from './instalacoes/validacao'
 import { VALORES_PADRAO, corpoDaEdicao, corpoDaLixeira, validarLixeira, valoresDe } from './lixeiras/admin/validacao'
 import { cnpjNoFormato, cnpjValido, mascararCnpj } from './organizacoes/cnpj'
 import { validarOrganizacao } from './organizacoes/validacao'
 import { PAPEIS_ATRIBUIVEIS, ehUltimoAdminAtivo, permissoesSobre } from './usuarios/regras'
-import { validarNovaSenha, validarUsuario } from './usuarios/validacao'
+import { validarSenhaPropria } from './auth/senhaPropria'
+import { validarUsuario } from './usuarios/validacao'
 
 describe('navegação por papel (esconder item não é autorização, mas evita oferecer o que dá 403)', () => {
   const rotulos = (papel: 'superadmin' | 'admin' | 'operador') => navegacaoPara(papel).flatMap((s) => s.itens.map((i) => i.rotulo))
@@ -20,25 +21,37 @@ describe('navegação por papel (esconder item não é autorização, mas evita 
     expect(rotulos('operador')).not.toContain('Organizações')
   })
 
-  it('usuários: superadmin e admin; operador não', () => {
-    expect(rotulos('superadmin')).toContain('Usuários')
-    expect(rotulos('admin')).toContain('Usuários')
-    expect(rotulos('operador')).not.toContain('Usuários')
+  // Etapa 24 (invertido): antes o superadmin via Usuários, Dispositivos, Lixeiras e Alertas.
+  it('superadmin: menu INSTITUCIONAL, só Organizações (nada operacional, nada de usuários)', () => {
+    expect(rotulos('superadmin')).toEqual(['Organizações'])
+    expect(navegacaoPara('superadmin').map((s) => s.titulo)).toEqual(['Administração institucional'])
+    // Sem o item Alertas, o contador da sidebar nem é montado: nenhuma consulta a /alertas.
+    expect(navegacaoPara('superadmin').flatMap((s) => s.itens).some((i) => i.contador === 'alertas')).toBe(false)
   })
 
-  it('dispositivos: todos os papéis (operador só lê)', () => {
-    for (const p of ['superadmin', 'admin', 'operador'] as const) expect(rotulos(p)).toContain('Dispositivos')
+  it('usuários: só o admin; operador e superadmin não', () => {
+    expect(rotulos('admin')).toContain('Usuários')
+    expect(rotulos('operador')).not.toContain('Usuários')
+    expect(rotulos('superadmin')).not.toContain('Usuários')
+  })
+
+  it('admin e operador mantêm o menu operacional (dispositivos: operador só lê)', () => {
+    for (const p of ['admin', 'operador'] as const) {
+      expect(rotulos(p)).toEqual(expect.arrayContaining(['Lixeiras', 'Alertas', 'Dispositivos']))
+    }
   })
 
   it('as telas administrativas deixaram de ser "em breve"', () => {
-    const itens = navegacaoPara('superadmin').flatMap((s) => s.itens)
+    const itens = [...navegacaoPara('admin'), ...navegacaoPara('superadmin')].flatMap((s) => s.itens)
     for (const rotulo of ['Dispositivos', 'Usuários', 'Organizações']) expect(itens.find((i) => i.rotulo === rotulo)?.disponivel).toBe(true)
   })
 
-  it('permissões de ação', () => {
-    expect([podeAdministrar('superadmin'), podeAdministrar('admin'), podeAdministrar('operador')]).toEqual([true, true, false])
-    expect([podeAdministrarUsuarios('admin'), podeAdministrarUsuarios('operador')]).toEqual([true, false])
+  it('permissões de ação (Etapa 24: o superadmin não administra nada operacional)', () => {
+    expect([podeAdministrar('superadmin'), podeAdministrar('admin'), podeAdministrar('operador')]).toEqual([false, true, false])
+    expect([podeVerOperacao('superadmin'), podeVerOperacao('admin'), podeVerOperacao('operador')]).toEqual([false, true, true])
+    expect([podeAdministrarUsuarios('superadmin'), podeAdministrarUsuarios('admin'), podeAdministrarUsuarios('operador')]).toEqual([false, true, false])
     expect([podeAdministrarOrganizacoes('superadmin'), podeAdministrarOrganizacoes('admin'), podeAdministrarOrganizacoes('operador')]).toEqual([true, false, false])
+    expect([inicioDoPapel('superadmin'), inicioDoPapel('admin'), inicioDoPapel('operador')]).toEqual(['/organizacoes', '/lixeiras', '/lixeiras'])
   })
 })
 
@@ -67,9 +80,9 @@ describe('usuários: papéis e a regra do último admin', () => {
   })
 
   it('desativar o último admin: indisponível, com o motivo (o 409 do servidor é a garantia; o aviso é cortesia)', () => {
-    const p = permissoesSobre(a1, USUARIOS.superadmin, [a1, op])
+    const p = permissoesSobre(a1, USUARIOS.admin, [a1, op])
     expect(p.desativar).toMatch(/último administrador ativo de FHO/)
-    expect(permissoesSobre(op, USUARIOS.superadmin, [a1, op]).desativar).toBeNull()
+    expect(permissoesSobre(op, USUARIOS.admin, [a1, op]).desativar).toBeNull()
   })
 
   it('ninguém muda o próprio papel nem se desativa; o próprio nome/e-mail pode editar', () => {
@@ -81,24 +94,27 @@ describe('usuários: papéis e a regra do último admin', () => {
     expect(p.redefinirSenha).not.toBeNull()
   })
 
-  it('superadmin: não administra outro superadmin (nem redefine a senha dele); edita o próprio nome', () => {
+  it('um superadmin na lista (defensivo: o servidor nunca o devolve ao admin) não é administrável', () => {
     const outro = usuarioAdm({ id: 50, papel: 'superadmin', organizacao: null })
-    const p = permissoesSobre(outro, USUARIOS.superadmin, [outro])
-    expect(p.editar).not.toBeNull()
-    expect(p.redefinirSenha).toMatch(/superadmin/)
+    const p = permissoesSobre(outro, USUARIOS.admin, [outro])
+    expect(p.editar).toMatch(/Superadmins/)
+    expect(p.redefinirSenha).toMatch(/Superadmins/)
     expect(p.desativar).not.toBeNull()
-    const eu = usuarioAdm({ id: USUARIOS.superadmin.id, papel: 'superadmin', organizacao: null })
-    expect(permissoesSobre(eu, USUARIOS.superadmin, [eu]).editar).toBeNull()
   })
 
-  it('validação de cortesia: e-mail, senha mínima de 8 e confirmação', () => {
-    const base = { name: 'A', email: 'a@b.co', password: '12345678', confirmacao: '12345678', criando: true, exigeOrganizacao: false, organizacaoId: '' }
-    expect(validarUsuario(base)).toEqual({})
-    expect(validarUsuario({ ...base, email: 'sem-arroba' }).email).toBeDefined()
-    expect(validarUsuario({ ...base, password: '123', confirmacao: '123' }).password).toMatch(/8 caracteres/)
-    expect(validarUsuario({ ...base, confirmacao: 'outra' }).password_confirmation).toBeDefined()
-    expect(validarUsuario({ ...base, exigeOrganizacao: true }).organizacao_id).toBeDefined()
-    expect(validarNovaSenha('1234567', '1234567').password).toBeDefined()
+  // Etapa 24: não há senha no cadastro (o servidor gera a temporária) nem organização (é a do admin).
+  it('validação de cortesia do cadastro: só nome e e-mail', () => {
+    expect(validarUsuario({ name: 'A', email: 'a@b.co' })).toEqual({})
+    expect(validarUsuario({ name: '', email: 'a@b.co' }).name).toBeDefined()
+    expect(validarUsuario({ name: 'A', email: 'sem-arroba' }).email).toBeDefined()
+  })
+
+  it('validação da senha PRÓPRIA: atual obrigatória, nova com 8+, diferente da atual, confirmação igual', () => {
+    expect(validarSenhaPropria({ atual: 'Tmp4-abcd', nova: 'minha-senha-1', confirmacao: 'minha-senha-1' })).toEqual({})
+    expect(validarSenhaPropria({ atual: '', nova: 'minha-senha-1', confirmacao: 'minha-senha-1' }).senha_atual).toBeDefined()
+    expect(validarSenhaPropria({ atual: 'x', nova: '1234567', confirmacao: '1234567' }).password).toMatch(/8 caracteres/)
+    expect(validarSenhaPropria({ atual: 'mesma-senha-1', nova: 'mesma-senha-1', confirmacao: 'mesma-senha-1' }).password).toMatch(/diferente/)
+    expect(validarSenhaPropria({ atual: 'x', nova: 'minha-senha-1', confirmacao: 'outra' }).password_confirmation).toBeDefined()
   })
 })
 

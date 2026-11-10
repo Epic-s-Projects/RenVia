@@ -129,6 +129,8 @@ Não há triggers para `updated_at`.
 
 As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `2026_10_05_000001_create_organizacoes_table.php` a `2026_10_05_000009_create_coletas_table.php`. O prefixo comum faz a ordem alfabética seguir a ordem das dependências (FKs). O schema gerado foi validado como idêntico ao dos scripts SQL, e `migrate:rollback` desfaz tudo sem erro.
 
+**Etapa 24:** `2026_11_10_000001_add_senha_definida_em_to_usuarios_table.php` acrescenta `usuarios.senha_definida_em TIMESTAMPTZ NULL` (no script `02_usuarios.sql`, depois de `updated_at`, porque a validação compara a posição e o `ADD COLUMN` põe a coluna no fim). Migration NOVA, não edição da 000002: o banco `renvia` recebe a coluna com `php artisan migrate` comum, sem `fresh`. Backfill `senha_definida_em = created_at` nas contas existentes (convenção de compatibilidade, não o instante real em que a senha foi escolhida), sem tocar `updated_at`. Verificado sobre registros preexistentes por `scripts/validacao/verificar_backfill_senha.php` (só `renvia_test`). **Pendente para quem usa o banco `renvia`: rodar `php artisan migrate` (a Etapa 24 não tocou nele).**
+
 **Validação de schema** (`backend/scripts/validacao/`):
 - `validar_schema.sh` (Git Bash) recria `renvia_ref` a partir dos scripts listados em `SCRIPTS_SQL`, migra `renvia_test` e compara colunas, constraints e índices. A única diferença aceita é a tabela `migrations`.
 - `migrar_teste.php` é a trava: só roda `migrate:fresh` se o banco conectado for `renvia_test`.
@@ -165,7 +167,8 @@ As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `
 
 **Implementação (Etapa 18):**
 - **Scope LOCAL explícito, NÃO Global Scope.** Trait `App\Models\Concerns\IsoladoPorOrganizacao` (`scopeVisivelPara(Usuario)`) em `Usuario`, `Lixeira` e `Dispositivo`. Uso: `Lixeira::visivelPara($request->user())->findOrFail($id)`. Por que não Global Scope: teria de ler `auth()` dentro do Model, atingiria a ingestão de telemetria (que roda sem usuário: `auth()->user()` é null ali, por design da Etapa 12) e não cobriria as consultas `DB::table()` do `TelemetriaService`/`AlertaService`.
-- **A decisão do scope é sempre pelo PAPEL, nunca por `organizacao_id` ser nulo.** O Eloquent converte `where('organizacao_id', null)` em `organizacao_id IS NULL` (não em `= NULL`, como se afirmou desde a modelagem). Em `lixeiras` e `dispositivos` isso volta vazio, sem erro; em `usuarios` devolve EXATAMENTE os superadmins: uma tela de usuários do superadmin pareceria funcionar, com os dados errados. Superadmin → sem filtro; admin/operador → filtro pela organização; não superadmin com organização nula (impossível pelo CHECK) → `LogicException`.
+- **A decisão do scope é sempre pelo PAPEL, nunca por `organizacao_id` ser nulo.** O Eloquent converte `where('organizacao_id', null)` em `organizacao_id IS NULL` (não em `= NULL`, como se afirmou desde a modelagem). Em `lixeiras` e `dispositivos` isso volta vazio, sem erro; em `usuarios` devolve EXATAMENTE os superadmins: uma tela de usuários do superadmin pareceria funcionar, com os dados errados. Superadmin → **nenhum registro** (`WHERE false`, Etapa 24; antes: sem filtro); admin/operador → filtro pela organização; não superadmin com organização nula (impossível pelo CHECK) → `LogicException`.
+- **Superadmin institucional (Etapa 24).** Ele não lê nem escreve dado operacional e não administra usuários. Três camadas, cada uma suficiente: middleware de rota `papel.organizacional` (`ExigirPapelOrganizacional`: 403 `acesso_negado` em toda rota operacional e de usuários, antes de qualquer busca, nunca lista vazia) → scopes vazios (sem exceção) → Policies sem nenhum privilégio para ele. O scope de usuários NÃO é caminho para o superadmin ver contas internas: os administradores responsáveis vêm de `AdministracaoInicial`, com campos mínimos. `ArquiteturaRotasTest` exige `papel.organizacional` em toda rota de usuário fora da lista institucional (`organizacoes/*` e as três do primeiro acesso).
 - **Outra organização = 404, idêntico a id inexistente** (`recurso_nao_encontrado`). Sem route-model binding implícito para modelos isolados: o controller recebe o id e usa o scope.
 - **Policy como segunda camada** (`app/Policies/`): se um controller esquecer o scope, a Policy nega (403).
 - **Barreiras contra esquecer o scope:** `tests/Feature/ArquiteturaRotasTest.php` falha se alguma rota de `/api/v1` não for de dispositivo, pública listada, ou protegida por `auth:sanctum` + `usuario.ativo`. **Todo endpoint de usuário novo precisa de um teste "recurso de outra organização por ID → 404".**
@@ -174,7 +177,7 @@ As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `
 
 ## 8. Papéis de usuário
 
-- `superadmin`: global, `organizacao_id IS NULL`, provisiona organizações.
+- `superadmin`: **institucional** (Etapa 24), `organizacao_id IS NULL`. Cadastra, edita, ativa e desativa organizações e designa o administrador INICIAL de cada uma (só nome, e-mail e situação da conta dele ficam visíveis). NÃO vê nem opera lixeiras, dispositivos, instalações, leituras, alertas, eventos ou coletas; NÃO cria, edita, desativa nem redefine a senha de usuários (nem de admins); NÃO emite tokens; NÃO assume a identidade de ninguém.
 - `admin`: pertence a uma organização, gerencia usuários dela.
 - `operador`: pertence a uma organização, não cria usuários.
 
@@ -192,9 +195,13 @@ Regras:
 | Usuário não escolhe o próprio papel | **Form Request**: `papel` e `organizacao_id` são `prohibited` (422 explícito) em todo corpo que mexe em usuário. Controllers só usam `validated()` + `forceFill` do campo permitido. `$fillable` NÃO é barreira (§14) |
 | Admin não cria nem promove superadmin | **Form Request** (Etapa 20): `papel ∈ {admin, operador}` na criação e no PATCH; **nenhum** superadmin é criado pela API (nem pelo superadmin). Admin não enxerga superadmin (scope → 404) |
 | Operador não cria usuários | **`CadastroRequest::authorize()`** (403 antes de validar) + **Policy** (`UsuarioPolicy`) → 403 em toda rota de usuário |
-| Organização com ≥ 1 admin ativo | **Service** `GestaoDeUsuarios` (Etapa 20): `SELECT … FOR UPDATE` nos admins ativos da organização antes de rebaixar/desativar → 409 `ultimo_admin`. Ninguém muda o próprio papel nem se desativa (Policy `administrar`). Sem teste de concorrência real (uma conexão no PHPUnit) |
+| Organização com ≥ 1 admin ativo | **Service** `GestaoDeUsuarios` (Etapa 20): `SELECT … FOR UPDATE` nos admins ativos da organização antes de rebaixar/desativar → 409 `ultimo_admin`. Ninguém muda o próprio papel nem se desativa (Policy `administrar`). Sem o superadmin (Etapa 24), em sequência o alvo nunca é o último; a regra segura a CORRIDA entre dois admins (testada chamando o Service na ordem do lock). Sem teste de concorrência real (uma conexão no PHPUnit) |
+| Superadmin só designa o admin INICIAL | **Service** `AdministracaoInicial` (Etapa 24), com `FOR UPDATE` na organização: designar só se não existe NENHUMA linha `papel = admin` na organização (uma conta pendente já conta; NÃO é "nenhum admin ativo"); reemitir a senha e corrigir o e-mail só enquanto nenhum admin tem `senha_definida_em` (depois: 409 `administracao_ativada`, de vez). Organização ativa exigida |
+| Quem cadastra não escolhe a senha | **Form Request** (Etapa 24): `password`/`password_confirmation` são `prohibited` na criação, na redefinição administrativa e no administrador inicial; `GestaoDeUsuarios` gera a senha temporária (`SenhaTemporaria`, CSPRNG) |
 
-Redefinição de senha (decisão 8): admin redefine admins e operadores da PRÓPRIA organização; superadmin redefine admin e operador de qualquer organização, NUNCA outro superadmin; operador ninguém; ninguém a própria por essa rota (usa `PUT /api/v1/auth/senha`, que exige a senha atual). Usuário inativo (qualquer papel), ou admin/operador de organização inativa, não faz login e perde a sessão na próxima requisição.
+Redefinição de senha (decisão 8, revista na Etapa 24): admin redefine admins e operadores da PRÓPRIA organização, gerando uma senha temporária (não escolhe a senha) e devolvendo o alvo ao primeiro acesso; superadmin e operador: ninguém; ninguém a própria por essa rota (usa `PUT /api/v1/auth/senha`, que exige a senha atual).
+
+**Primeiro acesso (Etapa 24):** conta criada ou senha redefinida por outra pessoa → `usuarios.senha_definida_em = NULL`. Login funciona; `/auth/me` traz `precisa_trocar_senha: true`; o middleware `senha.definida` (`ExigirSenhaDefinida`) dá **403 `senha_pendente`** em toda rota de usuário exceto `/auth/me`, `/auth/senha` e `/auth/logout`. `PUT /auth/senha` (com a temporária como `senha_atual`) grava `senha_definida_em = agora` e libera na mesma sessão; troca voluntária posterior nunca reativa a exigência. Ordem: `auth:sanctum` → `usuario.ativo` → `senha.definida` → `papel.organizacional`. Senha temporária: só o hash no banco; texto claro só na resposta que a gerou (`Cache-Control: no-store`). **Limitação aceita:** quem cadastra conhece a temporária até a primeira troca (evolução futura: convite por canal verificado). **Recuperação excepcional** (nenhum admin consegue entrar): `php artisan renvia:recuperar-acesso-admin` (contrato-administracao §8.2), só sobre admin existente, com motivo, confirmação, `--reativar` explícito, log sem a senha; não há API para isso. Usuário inativo (qualquer papel), ou admin/operador de organização inativa, não faz login e perde a sessão na próxima requisição.
 
 ## 9. Autenticação: dois fluxos separados
 
@@ -219,7 +226,7 @@ Redefinição de senha (decisão 8): admin redefine admins e operadores da PRÓP
 - **Senha alterada encerra as outras sessões** do usuário (`AuthenticateSession` do Sanctum, que guarda o hash da senha na sessão; o `SessionGuard::login()` do Laravel 13 já o grava no login).
 - **Broker de senha por e-mail: desligado** (`'passwords' => null` em `config/auth.php`; decisão (b): redefinição administrativa). Precisa ser `null`: apagar o bloco, ou usar `[]`, faz o Laravel 11+ mesclar o broker padrão do framework, apontando para `password_reset_tokens`.
 - **Novos códigos de erro** (formato único §4.1, `ErroApi`): 401 `credenciais_invalidas` (resposta idêntica para senha errada, e-mail inexistente, usuário inativo e organização inativa), 403 `acesso_negado`, 404 `recurso_nao_encontrado`, 419 `csrf_invalido`. O 401 de usuário é `nao_autenticado` com mensagem própria; o do dispositivo não mudou.
-- **Testes e CSRF:** o PHPUnit DESLIGA a verificação de CSRF (`runningUnitTests()`), e o guard guarda o usuário entre requisições do mesmo teste. Os testes usam `novaRequisicao()`/`outroNavegador()`/`usarCookieDeSessaoDe()` (`tests/Feature/PreparaDuasOrganizacoes.php`). CSRF e cookies são verificados por `backend/scripts/fumaca/fumaca_sanctum.sh` (servidor real forçado em `renvia_test` + `curl`, 11 verificações, apaga o que cria). **Rodar depois de mexer em sessão, CORS, CSRF, stateful domains ou no grupo de rotas de usuário.** O passo 11 (`/telemetria` com `Origin` stateful deve dar 401, não 419) protege contra o `statefulApi()` proibido acima.
+- **Testes e CSRF:** o PHPUnit DESLIGA a verificação de CSRF (`runningUnitTests()`), e o guard guarda o usuário entre requisições do mesmo teste. Os testes usam `novaRequisicao()`/`outroNavegador()`/`usarCookieDeSessaoDe()` (`tests/Feature/PreparaDuasOrganizacoes.php`). **Corrigido na Etapa 24:** `getJson()`/`putJson()` do Laravel NÃO enviam cookies sem `withCredentials()`, e o `Store` da sessão é reaproveitado entre requisições do teste (o `StartSession` MESCLA o que lê ao que está em memória). Até a Etapa 23 o cookie de sessão nunca chegava ao servidor e os testes de "sessão real" passavam pela sessão herdada. Agora `usarCookieDeSessaoDe()` liga `withCredentials()` e `novaRequisicao()` esvazia o `Store`; nenhum teste antigo dependia do vazamento. CSRF e cookies são verificados por `backend/scripts/fumaca/fumaca_sanctum.sh` (servidor real forçado em `renvia_test` + `curl`, 17 verificações desde a Etapa 24, inclusive o primeiro acesso com CSRF real; apaga o que cria). **Rodar depois de mexer em sessão, CORS, CSRF, stateful domains ou no grupo de rotas de usuário.** O passo 11 (`/telemetria` com `Origin` stateful deve dar 401, não 419) protege contra o `statefulApi()` proibido acima.
 
 **⚠ ARMADILHA localhost × 127.0.0.1 (custa uma tarde):** para o cookie `SameSite=Lax`, `localhost` e `127.0.0.1` são SITES DIFERENTES. O `php artisan serve` sobe em `127.0.0.1:8000`, e o Vite costuma abrir o React em `localhost:5173`. Se o React estiver num host e a API em outro, o navegador não grava ou não envia o cookie: o login falha parecendo bug de código. **React e API devem usar o MESMO nome de host** (`APP_URL`, `FRONTEND_URL`, `SANCTUM_STATEFUL_DOMAINS` e a URL que o React chama). Sintomas:
 - login com `Origin` fora de `SANCTUM_STATEFUL_DOMAINS` (React aberto em `127.0.0.1:5173`) → **403 `acesso_negado`**, com mensagem que cita localhost × 127.0.0.1;
@@ -481,7 +488,7 @@ POST /api/v1/auth/login           público, throttle:login
 POST /api/v1/auth/logout          autenticado (usuário)
 GET  /api/v1/auth/me              autenticado (usuário): papel e organização
 PUT  /api/v1/auth/senha           autenticado (usuário): troca a própria senha (exige a atual)
-PUT  /api/v1/usuarios/{id}/senha  autenticado (admin/superadmin): redefinição administrativa
+PUT  /api/v1/usuarios/{id}/senha  autenticado (SÓ admin, Etapa 24): redefinição administrativa, corpo vazio, senha temporária gerada
 ```
 
 Implementados (Etapa 19, consultas do dashboard, só leitura; detalhe em `docs/api/contrato-consultas.md`):
@@ -508,12 +515,13 @@ POST  /api/v1/eventos                         dispositivo: um evento por requisi
 POST  /api/v1/alertas/{id}/reconhecer         qualquer papel
 GET   /api/v1/lixeiras/{id}/coletas           qualquer papel
 POST  /api/v1/lixeiras/{id}/coletas           qualquer papel: coleta MANUAL
-POST  /api/v1/lixeiras | PATCH /lixeiras/{id} | POST /lixeiras/{id}/ativar|desativar       admin/superadmin
+POST  /api/v1/lixeiras | PATCH /lixeiras/{id} | POST /lixeiras/{id}/ativar|desativar       admin (Etapa 24: superadmin 403)
 GET   /api/v1/dispositivos | GET /dispositivos/{id}                                         qualquer papel
-POST  /api/v1/dispositivos | PATCH /dispositivos/{id} | POST /dispositivos/{id}/ativar|desativar|token   admin/superadmin
+POST  /api/v1/dispositivos | PATCH /dispositivos/{id} | POST /dispositivos/{id}/ativar|desativar|token   admin (Etapa 24: superadmin 403)
 POST  /api/v1/instalacoes | GET /instalacoes/{id} | POST /instalacoes/{id}/encerrar | GET /lixeiras/{id}/instalacoes
-GET   /api/v1/usuarios | GET /usuarios/{id} | POST /usuarios | PATCH /usuarios/{id} | POST /usuarios/{id}/ativar|desativar   admin/superadmin
+GET   /api/v1/usuarios | GET /usuarios/{id} | POST /usuarios | PATCH /usuarios/{id} | POST /usuarios/{id}/ativar|desativar   admin (Etapa 24: superadmin 403; POST sem senha → senha_temporaria)
 GET   /api/v1/organizacoes | GET /organizacoes/{id} | POST /organizacoes | PATCH /organizacoes/{id} | POST /organizacoes/{id}/ativar|desativar   SÓ superadmin
+POST  /api/v1/organizacoes/{id}/administrador-inicial | PATCH (só email) | POST .../administrador-inicial/senha   SÓ superadmin (Etapa 24)
 ```
 
 Decisões da Etapa 20 que não podem ser "simplificadas":
@@ -557,6 +565,10 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 - NÃO permitir mudar a geometria de lixeira com leituras nem recalcular `ocupacao_pct` do histórico sem nova decisão (§13, Etapa 20)
 - NÃO devolver, gravar ou logar o token de dispositivo em claro fora da resposta de criação/rotação (§13, Etapa 20)
 - NÃO criar superadmin pela API (§8)
+- NÃO devolver ao superadmin dados operacionais nem de usuários internos, nem por scope, relacionamento, agregado ou resposta institucional; NÃO criar rota de usuário sem `papel.organizacional` fora da lista institucional do `ArquiteturaRotasTest` (§7, Etapa 24)
+- NÃO usar "nenhum admin ATIVO" como autorização para o superadmin criar admin: a regra é "a organização nunca recebeu admin" (§8, Etapa 24)
+- NÃO permitir que quem cadastra ou redefine escolha a senha de outra pessoa; NÃO devolver, gravar (inclusive em `storage/app/private`), logar ou cachear a senha temporária fora da resposta que a gerou (§8, Etapa 24)
+- NÃO aplicar `senha.definida` nem `papel.organizacional` às rotas de dispositivo (§9)
 
 ## 15. Sequência de etapas
 
@@ -579,7 +591,7 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 17. AlertaService: alertas de nível com histerese e debounce (§12.1) — concluída. O histórico simulado de 30 dias foi regenerado no banco `renvia` em 2026-11-02 (166 alertas de atenção e 78 críticos, todos fechados; REN-001 intacta). Documentação fechada em `docs/arquitetura-backend.md` e `simulador/README.md`
 
 18. Autenticação de usuários (Sanctum SPA) e isolamento por organização (§7, §8, §9.1) — concluída
-19. APIs de consulta para o dashboard (lixeiras, leituras, alertas; §13) — concluída. A rota artificial `/api/v1/_teste/lixeiras` da Etapa 18 foi **removida**: as asserções do critério da Etapa 18 ("usuário da organização A não acessa lixeira da B mesmo conhecendo o ID; superadmin acessa as duas") rodam agora contra `GET /api/v1/lixeiras` e `/lixeiras/{id}` em `tests/Feature/Auth/IsolamentoOrganizacaoTest.php`, e `ArquiteturaRotasTest` falha se alguma rota `_teste` voltar. Contrato: `docs/api/contrato-consultas.md`.
+19. APIs de consulta para o dashboard (lixeiras, leituras, alertas; §13) — concluída. A rota artificial `/api/v1/_teste/lixeiras` da Etapa 18 foi **removida**: as asserções do critério da Etapa 18 ("usuário da organização A não acessa lixeira da B mesmo conhecendo o ID; superadmin acessa as duas"; desde a Etapa 24 o superadmin recebe 403 nas duas) rodam agora contra `GET /api/v1/lixeiras` e `/lixeiras/{id}` em `tests/Feature/Auth/IsolamentoOrganizacaoTest.php`, e `ArquiteturaRotasTest` falha se alguma rota `_teste` voltar. Contrato: `docs/api/contrato-consultas.md`.
 
 20. APIs administrativas (eventos, reconhecimento de alerta, coletas manuais, lixeiras, dispositivos, instalações, usuários, organizações; §13) — implementada, aguardando aprovação. Contrato: `docs/api/contrato-administracao.md`. Pendências registradas: o simulador ainda não envia `boot`/`erro_sensor` (desvio D13, `simulador/README.md`); coletas `rfid` e `inferida`; recálculo de geometria (c); teste de concorrência real.
 
@@ -588,6 +600,10 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 22. Frontend, monitoramento completo (detalhe `/lixeiras/:id`, gráfico de ocupação, central de alertas, coletas manuais; §16) — implementada, aguardando aprovação.
 
 23. Frontend, telas administrativas (lixeiras, dispositivos, instalações, usuários, organizações; §16) — implementada, aguardando aprovação.
+
+24. Isolamento institucional do superadmin e primeiro acesso seguro (§7, §8, §16) — implementada, aguardando aprovação. Schema: `usuarios.senha_definida_em` (§6.5). Contratos: `contrato-usuarios.md` §2.5–2.7, `contrato-administracao.md` §1, §7, §8.
+
+**Pendência (Etapa 24, não alterada de propósito):** com a ORGANIZAÇÃO desativada, os dispositivos dela **continuam enviando telemetria** e tendo leituras aceitas: `AutenticarDispositivo` confere só `dispositivos.ativo`. Login e sessões dos usuários são bloqueados corretamente (`temAcessoAtivo`, `GarantirAcessoAtivo`). Correção proposta para etapa própria: responder 403 `organizacao_inativa` (ou equivalente) no middleware do dispositivo, decidindo antes o que acontece com a fila store-and-forward do ESP32. **Pendente para o banco `renvia`:** `php artisan migrate` (coluna nova). **Demonstração do isolamento:** proposta de segunda organização fictícia no relatório da Etapa 24, ainda não executada.
 
 **Pendência (Etapa 19):** `/alertas` filtrado por `situacao=resolvido` ou sem filtro faz Seq Scan. Aceitável abaixo de alguns milhares de linhas (hoje 244 e 0,3 ms). **Gatilho:** quando `alertas` passar de alguns milhares de linhas, ou quando a resposta de `/alertas` sem filtro passar a ser perceptível, avaliar índice em `(aberto_em DESC)` ou `(lixeira_id, aberto_em DESC)`. É mudança de schema: começa pelo script SQL (`database/07_alertas.sql`) e só depois a migration, com `validar_schema.sh` passando (§6.1, §6.5). Não fazer agora está certo; sem este registro virava descoberta tardia.
 
@@ -606,7 +622,7 @@ Trabalhamos uma etapa por vez.
 - **Erros:** decisão por status + `erro.codigo`, nunca pelo texto. 401 `nao_autenticado` em qualquer consulta → sessão `null` → login (`src/app/query-client.ts`); 419 → renova CSRF e repete uma vez (`cliente.ts`); 429 → `Retry-After`.
 - **Tipos** (`src/api/tipos.ts`) escritos a partir dos contratos, com todo `| null` que o contrato declara. Ao mudar um contrato, mudar o tipo.
 - **Identidade:** cromo (sidebar, cabeçalho, rodapé) em verde profundo `#0B3D2C`; conteúdo em sálvia clara `#F4F7F4`; roxo `#9B2FE8` SÓ no CTA (variante `cta` do Button) e na navegação ativa; `primary` do shadcn = verde. Status como PREENCHIMENTO com texto escuro (contraste AA), nunca como cor de texto. Tokens em `src/index.css`. Só tema claro: o `@custom-variant dark` precisa ficar, senão o Windows em modo escuro ativa estilos `dark:` dos componentes.
-- **Modelo mental que a UI não pode perder:** estado (alertas) e conectividade (`ultimo_contato_em`) são dimensões INDEPENDENTES; "em alerta + sem comunicação" é destacado como o caso mais grave. Origem real × simulado pela FORMA (selo sólido × selo e borda tracejados), não só pela cor. `ultima_leitura: null` → "Sem leitura", nunca 0 %. Superadmin com `organizacao: null` → "Todas as organizações". Com os dispositivos calados, "nenhum alerta" aparece como aviso neutro (estado da última leitura conhecida), não como "tudo em ordem".
+- **Modelo mental que a UI não pode perder:** estado (alertas) e conectividade (`ultimo_contato_em`) são dimensões INDEPENDENTES; "em alerta + sem comunicação" é destacado como o caso mais grave. Origem real × simulado pela FORMA (selo sólido × selo e borda tracejados), não só pela cor. `ultima_leitura: null` → "Sem leitura", nunca 0 %. Superadmin com `organizacao: null` → "Administração institucional" (Etapa 24; antes "Todas as organizações"). Com os dispositivos calados, "nenhum alerta" aparece como aviso neutro (estado da última leitura conhecida), não como "tudo em ordem".
 - **Listagem:** carrega todas as lixeiras (`por_pagina=100`, até 20 páginas) e filtra/busca/ordena no cliente, porque a API não tem busca textual e o resumo precisa do conjunto inteiro. Filtros na URL. Atualização automática a cada 30 s. **Gatilho:** acima de algumas centenas de lixeiras, passar a usar os filtros `estado`/`origem`/`ativo` do servidor.
 - **Navegação** por papel em `src/components/layout/navegacao.ts`; telas futuras aparecem desabilitadas ("em breve").
 
@@ -624,4 +640,12 @@ Trabalhamos uma etapa por vez.
 - **Papéis:** `permissoes.ts` decide o que OFERECER (esconder não é autorização); `ExigePapel` protege a URL. Superadmin nunca é atribuível (`PAPEIS_ATRIBUIVEIS`); regra do último admin e de superadmin/próprio usuário em `usuarios/regras.ts`.
 - **Mutações administrativas** (`useAcaoAdm`): invalidam, não editam o cache. Corpo de PATCH só com o que mudou. Números vão como número JSON.
 - **Coleta com alertas abertos a encerrar** pede confirmação nomeando quantos e quais; sem alerta, fluxo direto.
+
+**Etapa 24 (superadmin institucional e primeiro acesso):**
+- **Shell pelo PAPEL** (`navegacaoPara`), nunca por `organizacao: null`: superadmin → menu institucional (só Organizações; sem o item Alertas, o contador da sidebar nem é montado); admin e operador → menu organizacional, igual ao de antes. `/` decide a tela inicial pelo papel (`inicioDoPapel`).
+- **Guardas de rota** (`features/auth/guardas.tsx`, decidem o que MONTAR): `ExigeSenhaDefinida` (pendente → `/primeiro-acesso`, sem shell), `SomenteComSenhaPendente`, `SomenteOrganizacional` (superadmin em URL operacional vê explicação e a tela não é montada: nenhuma consulta sai). Testado com o ROTEADOR REAL (`app/rotas.test.tsx`, árvore exportada como `ROTAS`).
+- **`senha_pendente` centralizado** em `app/query-client.ts`: qualquer consulta ou mutação com 403 `senha_pendente` marca a sessão como pendente (sem toast de acesso negado) e as guardas levam ao primeiro acesso. `api/erros.ts` tem a classe `senha_pendente`.
+- **Segredos de uso único:** `components/credencial/ModalSegredoUnico` + `api/emissaoDeSegredo.ts` servem ao token do ESP32 (`ModalToken`) e à senha temporária (`ModalSenhaTemporaria`). Nada de `useMutation` para quem devolve segredo; testado: nem cache de consultas, nem de mutações, nem storage, nem URL. A troca da própria senha (`useTrocaDaPropriaSenha`) também não usa `useMutation`.
+- **Formulários:** cadastro de usuário sem senha e sem organização; redefinição = confirmação + senha temporária; lixeira e dispositivo sem seletor de organização (`organizacao_id` nunca vai no corpo). Organizações mostram a situação administrativa e as ações do administrador inicial conforme ela.
+- **Telas novas:** `/primeiro-acesso` ("Crie sua senha pessoal", layout do login, com logout) e `/minha-senha` (troca voluntária, no menu do usuário).
 

@@ -223,7 +223,8 @@ class AlertasListagemTest extends TestCase
 
     // ---- isolamento ------------------------------------------------------------------------------------
 
-    public function test_alertas_de_b_nunca_aparecem_para_a_e_o_superadmin_ve_os_dois(): void
+    /** Etapa 24 (invertido): o superadmin não vê os alertas de nenhuma organização (403). */
+    public function test_alertas_de_b_nunca_aparecem_para_a_e_o_superadmin_nao_ve_nenhum(): void
     {
         $deA = $this->alerta($this->lixeiraA, 'nivel_atencao', $this->antes('-2 hours'));
         $deB = $this->alerta($this->lixeiraB, 'nivel_critico', $this->antes('-1 hour'));
@@ -233,10 +234,10 @@ class AlertasListagemTest extends TestCase
             [$deB->id],
             $this->ids($this->novaRequisicao()->actingAs($this->adminB, 'web')->getJson('/api/v1/alertas')),
         );
-        $this->assertSame(
-            [$deB->id, $deA->id],
-            $this->ids($this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson('/api/v1/alertas')),
-        );
+        $this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson('/api/v1/alertas')
+            ->assertForbidden()->assertJsonPath('erro.codigo', 'acesso_negado')->assertJsonMissingPath('alertas');
+        $this->novaRequisicao()->actingAs($this->superadmin, 'web')->getJson('/api/v1/alertas?situacao=aberto')
+            ->assertForbidden()->assertJsonPath('erro.codigo', 'acesso_negado');
         $this->assertSame(
             [$deA->id],
             $this->ids($this->novaRequisicao()->actingAs($this->operadorA, 'web')->getJson('/api/v1/alertas')),

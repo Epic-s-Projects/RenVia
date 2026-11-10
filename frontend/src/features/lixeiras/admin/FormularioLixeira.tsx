@@ -3,18 +3,16 @@ import { Lock } from 'lucide-react'
 import { toast } from 'sonner'
 import { camposSemLugar, erroDoCampo } from '@/api/erros'
 import type { LixeiraDetalhe } from '@/api/tipos'
-import { AvisoDeErro, Campo, SelectNativo } from '@/components/formulario/Campo'
+import { AvisoDeErro, Campo } from '@/components/formulario/Campo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { useUsuario } from '@/features/auth/sessao'
-import { useOrganizacoes } from '@/features/organizacoes/consulta'
 import { useAtualizarLixeira, useCriarLixeira } from './consulta'
 import { VALORES_PADRAO, type ValoresLixeira, corpoDaEdicao, corpoDaLixeira, validarLixeira, valoresDe } from './validacao'
 
 const CAMPOS = [
   'codigo', 'descricao', 'latitude', 'longitude', 'altura_util_mm', 'zona_morta_mm', 'volume_util_l',
-  'limiar_atencao', 'limiar_critico', 'histerese_pct', 'intervalo_envio_s', 'organizacao_id',
+  'limiar_atencao', 'limiar_critico', 'histerese_pct', 'intervalo_envio_s',
 ] as const
 
 /**
@@ -56,17 +54,15 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   )
 }
 
+/** Etapa 24: só o admin chega aqui; a organização é sempre a dele (nunca vai no corpo). */
 function Corpo({ lixeira, aoFechar }: { lixeira?: LixeiraDetalhe; aoFechar: () => void }) {
-  const superadmin = useUsuario().papel === 'superadmin'
   const edicao = lixeira !== undefined
   const criar = useCriarLixeira()
   const atualizar = useAtualizarLixeira(lixeira?.id ?? 0)
   const acao = edicao ? atualizar : criar
-  const organizacoes = useOrganizacoes(superadmin && !edicao)
 
   const inicial: ValoresLixeira = lixeira ? valoresDe(lixeira) : VALORES_PADRAO
   const [v, setV] = useState<ValoresLixeira>(inicial)
-  const [organizacaoId, setOrganizacaoId] = useState('')
   const [locais, setLocais] = useState<Record<string, string>>({})
   const definir = (campo: keyof ValoresLixeira, valor: string) => setV((a) => ({ ...a, [campo]: valor }))
 
@@ -77,7 +73,6 @@ function Corpo({ lixeira, aoFechar }: { lixeira?: LixeiraDetalhe; aoFechar: () =
     evento.preventDefault()
     if (acao.isPending) return
     const problemas: Record<string, string> = { ...validarLixeira(v) }
-    if (!edicao && superadmin && !organizacaoId) problemas.organizacao_id = 'Escolha a organização.'
     setLocais(problemas)
     if (Object.keys(problemas).length > 0) return
 
@@ -93,7 +88,8 @@ function Corpo({ lixeira, aoFechar }: { lixeira?: LixeiraDetalhe; aoFechar: () =
       return
     }
     criar.mutate(
-      { ...corpoDaLixeira(v), ...(superadmin ? { organizacao_id: Number(organizacaoId) } : {}) },
+      // Sem organizacao_id: é sempre a do admin logado (Etapa 24).
+      corpoDaLixeira(v),
       {
         onSuccess: () => {
           toast.success('Lixeira criada.', { description: 'Falta instalar um dispositivo para ela começar a receber leituras.' })
@@ -104,7 +100,6 @@ function Corpo({ lixeira, aoFechar }: { lixeira?: LixeiraDetalhe; aoFechar: () =
   }
 
   const erro = (campo: string) => locais[campo] ?? erroDoCampo(acao.erro, campo)
-  const ativas = (organizacoes.data ?? []).filter((o) => o.ativo)
   const campoTexto = (campo: keyof ValoresLixeira, rotulo: string, extra: { dica?: string; max?: number; modo?: 'numeric' | 'decimal'; travado?: boolean; autoFocus?: boolean; sufixo?: string } = {}) => (
     <Campo key={campo} rotulo={rotulo} obrigatorio erro={erro(campo)} dica={extra.dica}>
       {(p) => (
@@ -139,20 +134,6 @@ function Corpo({ lixeira, aoFechar }: { lixeira?: LixeiraDetalhe; aoFechar: () =
         <AvisoDeErro erro={acao.erro} extras={camposSemLugar(acao.erro, CAMPOS)} />
 
         <Secao titulo="Identificação">
-          {superadmin && !edicao && (
-            <Campo rotulo="Organização" obrigatorio erro={erro('organizacao_id')} dica="Não pode ser trocada depois.">
-              {(p) => (
-                <SelectNativo {...p} value={organizacaoId} onChange={(e) => setOrganizacaoId(e.target.value)} disabled={organizacoes.isPending}>
-                  <option value="">{organizacoes.isPending ? 'Carregando…' : 'Selecione…'}</option>
-                  {ativas.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.nome}
-                    </option>
-                  ))}
-                </SelectNativo>
-              )}
-            </Campo>
-          )}
           <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
             {campoTexto('codigo', 'Código', { max: 32, dica: 'Único na organização. Ex.: REN-021.', autoFocus: true })}
             {campoTexto('descricao', 'Descrição', { max: 120 })}

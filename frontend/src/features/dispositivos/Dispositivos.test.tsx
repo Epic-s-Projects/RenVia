@@ -147,23 +147,24 @@ describe('criar dispositivo: o token não vaza para estado global, storage nem U
     expect(screen.queryByTestId('token-em-claro')).toBeNull()
   })
 
-  it('superadmin escolhe a organização (e ela vai no corpo); admin não', async () => {
+  // Etapa 24 (invertido): antes o superadmin escolhia a organização. Agora só o admin cria, na
+  // organização dele: o corpo nunca leva organizacao_id e /organizacoes nunca é consultado.
+  it('admin: o corpo NÃO leva organizacao_id e não há seletor de organização', async () => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
     const vistas = simularRede([
       (r) => (r.metodo === 'POST' ? resposta(201, { dispositivo: dispositivoAdm({ id: 8, codigo: 'SIM-1', tipo: 'simulado' }), token: SEGREDO }) : undefined),
-      (r) => (r.url.startsWith('/api/v1/organizacoes') ? paginaUnica('organizacoes', [{ id: 5, nome: 'Org Cinco', ativo: true }]) : undefined),
       lista(),
     ])
-    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.superadmin })
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
     fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
     const formulario = await screen.findByRole('dialog')
-    await within(formulario).findByRole('option', { name: 'Org Cinco' })
-    fireEvent.change(within(formulario).getByLabelText(/Organização/), { target: { value: '5' } })
+    expect(within(formulario).queryByLabelText(/Organização/)).toBeNull()
     fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'SIM-1' } })
     fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'simulado' } })
     fireEvent.click(within(formulario).getByRole('button', { name: /Criar e emitir token/ }))
     await screen.findByTestId('token-em-claro')
-    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toEqual({ codigo: 'SIM-1', tipo: 'simulado', organizacao_id: 5 })
+    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toEqual({ codigo: 'SIM-1', tipo: 'simulado' })
+    expect(vistas.some((v) => v.url.includes('/organizacoes'))).toBe(false)
   })
 })
 

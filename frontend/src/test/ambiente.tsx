@@ -55,9 +55,12 @@ export function simularRede(manipuladores: Manipulador[]) {
 
 const FHO = { id: 1, nome: 'FHO' }
 
-/** Usuários de teste por papel. `organizacao: null` do superadmin NÃO é erro: acesso a todas. */
+/**
+ * Usuários de teste por papel, com a senha já definida. `organizacao: null` do superadmin não é erro:
+ * desde a Etapa 24 ele é administrador institucional (não vê dados operacionais de ninguém).
+ */
 export const USUARIOS: Record<'superadmin' | 'admin' | 'operador', Usuario> = {
-  superadmin: { id: 1, name: 'Super', email: 'super@x', papel: 'superadmin', organizacao: null },
-  admin: { id: 2, name: 'Admin FHO', email: 'admin@x', papel: 'admin', organizacao: FHO },
-  operador: { id: 3, name: 'Operador FHO', email: 'op@x', papel: 'operador', organizacao: FHO },
+  superadmin: { id: 1, name: 'Super', email: 'super@x', papel: 'superadmin', precisa_trocar_senha: false, organizacao: null },
+  admin: { id: 2, name: 'Admin FHO', email: 'admin@x', papel: 'admin', precisa_trocar_senha: false, organizacao: FHO },
+  operador: { id: 3, name: 'Operador FHO', email: 'op@x', papel: 'operador', precisa_trocar_senha: false, organizacao: FHO },
 }

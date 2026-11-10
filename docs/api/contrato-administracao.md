@@ -12,10 +12,11 @@ Rotas com que o **frontend React** administra o sistema (Etapa 20): reconhecimen
 
 | Assunto | Regra |
 |---|---|
-| Autenticação | Cookie de sessão + `X-XSRF-TOKEN` em todo POST/PATCH (contrato de usuários §1). Sem sessão: **401 `nao_autenticado`**. |
-| Ordem das checagens | **Papel** (403, antes de validar o corpo) → **validação** (422) → **organização** (404) → **Policy do registro** (403) → **regra de negócio** (409). |
+| Autenticação | Cookie de sessão + `X-XSRF-TOKEN` em todo POST/PATCH (contrato de usuários §1). Sem sessão: **401 `nao_autenticado`**. Senha temporária ainda não trocada: **403 `senha_pendente`** em todas estas rotas (contrato de usuários §2.6). |
+| Ordem das checagens | **Sessão** (401) → **senha definida** (403 `senha_pendente`) → **superadmin em rota operacional/de usuários** (403 `acesso_negado`) → **papel** (403, antes de validar o corpo) → **validação** (422) → **organização** (404) → **Policy do registro** (403) → **regra de negócio** (409). |
 | Outra organização | **404 `recurso_nao_encontrado`**, idêntico a um id inexistente. Um id de outra organização **no corpo** (`dispositivo_id`, `lixeira_id`) recebe a mesma mensagem 422 de um id inexistente. |
-| `organizacao_id` | Admin e operador: **nunca** enviam (422). Superadmin: **obrigatório ao criar** lixeira, dispositivo e usuário. Nenhuma atualização muda a organização de um registro. |
+| `organizacao_id` | **Nunca** é enviado (422): a organização é sempre a do admin logado. (Até a Etapa 23 o superadmin a informava ao criar; desde a Etapa 24 ele não cria nada operacional.) Nenhuma atualização muda a organização de um registro. |
+| Credenciais em claro | Token de dispositivo (criar, rotacionar) e **senha temporária de usuário** (criar usuário, redefinir senha, designar ou reemitir o administrador inicial): só na resposta que as gerou, com `Cache-Control: no-store`. Nenhuma outra rota as devolve. |
 | Números | Número JSON (`500`, não `"500"`): texto e booleano no lugar de número dão 422. |
 | Campos definidos pelo servidor | Enviados = **422** com o campo em `detalhes` (nunca ignorados em silêncio). Ex.: `ativo`, `token_hash`, `firmware`, `origem`, `iniciada_em`. |
 | Exclusão | **Não existe DELETE.** Desativação lógica; o histórico é preservado (FKs `RESTRICT`). |
@@ -26,11 +27,14 @@ Quem pode o quê:
 
 | Recurso | Superadmin | Admin | Operador |
 |---|---|---|---|
-| Reconhecer alerta, registrar coleta | qualquer organização | a própria | a própria |
-| Ler dispositivos, instalações, coletas | todos | a própria | a própria |
-| Criar/editar lixeiras, dispositivos, instalações | qualquer organização | a própria | **403** |
-| Usuários | admins e operadores de qualquer organização (e a si mesmo) | os da própria organização | **403** |
-| Organizações | sim | **403** | **403** |
+| Reconhecer alerta, registrar coleta | **403** | a própria | a própria |
+| Ler dispositivos, instalações, coletas | **403** | a própria | a própria |
+| Criar/editar lixeiras, dispositivos, instalações; emitir/rotacionar token | **403** | a própria | **403** |
+| Usuários (listar, criar, editar, ativar/desativar, redefinir senha) | **403** | os da própria organização | **403** |
+| Organizações (cadastro institucional) | sim | **403** | **403** |
+| Administrador inicial (§8.1) | sim, só até a ativação | **403** | **403** |
+
+**Etapa 24, regra central:** o superadmin cadastra a organização e designa o administrador inicial. A partir daí, a gestão interna (equipe e dados) pertence aos administradores da própria organização. Desativar o cadastro da organização não dá ao superadmin acesso aos dados dela. A restrição é de autorização (middleware `papel.organizacional` → scopes vazios → Policies): ela não torna absoluta a privacidade entre o superadmin e a organização, porque o provisionamento inicial pressupõe confiança em quem cadastra (contrato de usuários §2.6).
 
 ---
 
@@ -41,7 +45,7 @@ Quem pode o quê:
 O usuário declara que **viu** o alerta. **Não resolve:** o alerta continua aberto e só fecha por histerese (leituras abaixo do limiar de fechamento) ou por coleta. Por isso não existe "resolver manualmente": com a lixeira ainda cheia, as próximas leituras o reabririam (`CLAUDE.md` §12.1).
 
 - Sem corpo. **200** com `{"alerta": {...}}` no formato de `GET /alertas` (`contrato-consultas.md` §6).
-- Operador, admin e superadmin podem.
+- Operador e admin da organização podem. Superadmin: 403 (Etapa 24).
 - Reconhecimento repetido: **200**, e o `reconhecido_em` é o do **primeiro**.
 - Alerta já resolvido: **409 `alerta_resolvido`**.
 - `reconhecido_em = max(agora, aberto_em)`: o `aberto_em` pode estar até 5 min no futuro (relógio do dispositivo adiantado).
@@ -171,17 +175,18 @@ Corpo de criação:
 |---|---|
 | `GET /api/v1/usuarios` | Lista. Filtros: `papel`, `ativo`. O admin vê só a própria organização (não vê superadmins). |
 | `GET /api/v1/usuarios/{id}` | Detalhe. |
-| `POST /api/v1/usuarios` | Criar: `name`, `email` (único no sistema), `password` + `password_confirmation` (mín. 8), `papel` (`admin` ou `operador`). |
+| `POST /api/v1/usuarios` | Criar: `name`, `email` (único no sistema), `papel` (`admin` ou `operador`). **Sem senha** (Etapa 24): `password`/`password_confirmation` = 422. **201** com `{"usuario": {...}, "senha_temporaria": "..."}` e `Cache-Control: no-store`; a conta nasce no primeiro acesso (`precisa_trocar_senha: true`). |
 | `PATCH /api/v1/usuarios/{id}` | `name`, `email`, `papel` (`admin` ↔ `operador`). |
 | `POST /api/v1/usuarios/{id}/ativar` / `desativar` | O desativado perde a sessão na próxima requisição. |
-| `PUT /api/v1/usuarios/{id}/senha` | Redefinição administrativa (contrato de usuários §2.5). |
+| `PUT /api/v1/usuarios/{id}/senha` | Redefinição administrativa: corpo vazio, nova senha temporária gerada (contrato de usuários §2.5). |
 
 Regras (`CLAUDE.md` §8):
+- **Só o admin**, na própria organização. Superadmin: **403** em todas as rotas desta seção, inclusive sobre si mesmo (Etapa 24).
 - **Superadmin nunca é criado nem promovido pela API** (`papel: "superadmin"` → 422). O primeiro vem do seeder.
-- Ninguém muda o **próprio** papel nem se desativa (403). O superadmin edita o próprio nome e e-mail, mas não outro superadmin (403).
-- **Uma organização nunca fica sem admin ativo:** rebaixar ou desativar o último admin ativo dá **409 `ultimo_admin`**. Admins desativados não contam.
-- `password` (rotas próprias), `organizacao_id` (o usuário nunca muda de organização), `ativo` e `tag_rfid_uid` no corpo do PATCH: 422.
-- A resposta tem `id`, `name`, `email`, `papel`, `organizacao`, `ativo` e `criado_em`. A senha e o UID RFID não saem.
+- Ninguém muda o **próprio** papel nem se desativa (403).
+- **Uma organização nunca fica sem admin ativo:** rebaixar ou desativar o último admin ativo dá **409 `ultimo_admin`**. Admins desativados não contam; um admin pendente de primeiro acesso conta. Sem o superadmin, em sequência o alvo nunca é o último (o ator é outro admin ativo); a regra segura a **corrida** entre dois admins (lock no `GestaoDeUsuarios`).
+- `password` (rotas próprias), `organizacao_id` (o usuário nunca muda de organização), `ativo`, `tag_rfid_uid` e `senha_definida_em` no corpo do PATCH: 422.
+- A resposta tem `id`, `name`, `email`, `papel`, `precisa_trocar_senha`, `organizacao`, `ativo` e `criado_em`. A senha e o UID RFID não saem.
 
 ---
 
@@ -197,7 +202,43 @@ Regras (`CLAUDE.md` §8):
 - `cnpj` **formatado** (`00.000.000/0000-00`), com **dígitos verificadores válidos** e único (`CLAUDE.md` §6.4).
 - `tipo` ∈ `universidade`, `empresa`, `escola`, `orgao_publico`, `outro`. `estado` é a sigla em maiúsculas.
 - Admin e operador: **403 em todas**, antes de qualquer validação ou busca.
-- Uma organização recém-criada não tem admin. Crie um com `POST /usuarios` informando `organizacao_id`.
+- **Resposta institucional (Etapa 24):** os campos do cadastro + `administracao`. Nenhuma lixeira, localização, dispositivo, leitura, alerta, coleta, contagem ou agregado operacional, nenhum operador nem outro admin (testado em `SuperadminInstitucionalTest`):
+
+```json
+{"organizacao": {"id": 2, "nome": "...", "cnpj": "...", "tipo": "escola", "email": "...", "telefone": "...",
+                 "cidade": "...", "estado": "SP", "ativo": true, "criado_em": "...",
+                 "administracao": {"situacao": "aguardando_primeiro_acesso",
+                                   "administrador_inicial": {"name": "...", "email": "...", "ativo": true, "senha_pendente": true}}}}
+```
+
+`situacao` ∈ `sem_administrador` (nenhuma linha `papel = admin` na organização), `aguardando_primeiro_acesso` (há admin, nenhum com a senha definida) ou `ativa` (algum admin já definiu a senha). `administrador_inicial` é o admin de menor id (`null` em `sem_administrador`).
+
+### 8.1 Administrador inicial (Etapa 24, só superadmin)
+
+| Rota | O que faz |
+|---|---|
+| `POST /api/v1/organizacoes/{id}/administrador-inicial` | Designa o **primeiro** admin: `name`, `email`. Só em organização **ativa** que **nunca recebeu admin** (uma conta pendente já conta). **201** com `organizacao` e `senha_temporaria`, `no-store`. |
+| `POST /api/v1/organizacoes/{id}/administrador-inicial/senha` | **Caso A** da recuperação: a senha temporária se perdeu antes do primeiro acesso. Gera outra (a anterior deixa de valer). **200** com `organizacao` e `senha_temporaria`. |
+| `PATCH /api/v1/organizacoes/{id}/administrador-inicial` | Corrige só o `email` do inicial (digitado errado). **200** com `organizacao`. |
+
+- Reemitir e corrigir só valem em `aguardando_primeiro_acesso`. Depois da ativação, **409 `administracao_ativada`**, de vez: o ator de qualquer mudança de conta passa a ser um admin com senha definida, que não age sobre si mesmo, então sempre resta um admin ativado.
+- `password`, `papel`, `organizacao_id`, `ativo`, `tag_rfid_uid` e `senha_definida_em` no corpo: 422. E-mail repetido: 422. Organização inexistente: 404.
+- Concorrência: cada operação trava a linha da organização (`FOR UPDATE`) antes de conferir; duas designações simultâneas criam um só admin.
+- Não existe rota do superadmin para editar, desativar, reativar ou redefinir a senha de um admin já ativo, nem para criar admins adicionais.
+
+### 8.2 Recuperação excepcional (caso B): sem API
+
+Se nenhum administrador legítimo consegue entrar depois que a organização começou a operar, quem administra o **servidor** roda:
+
+```
+php artisan renvia:recuperar-acesso-admin {organizacao_id} {email} --motivo="..." [--reativar] [--confirmar]
+```
+
+- Age só sobre um admin **existente** daquela organização (nunca cria conta); organização desativada é recusada.
+- Exige `--motivo` (10 caracteres ou mais) e confirmação explícita (pergunta, ou `--confirmar` sem interação). Conta desativada só é reativada com `--reativar`.
+- Gera senha temporária (só o hash é gravado), devolve a conta ao primeiro acesso, encerra as sessões e mostra a senha **uma vez no terminal**; não a grava em arquivo nenhum.
+- Registra `Log::warning('renvia.recuperacao_admin')` com organização, conta, motivo e instante, **sem** a senha.
+- Limitações: a verificação de quem pede é procedimento fora do sistema; o log em arquivo não é à prova de adulteração por quem administra o servidor; quem roda o comando conhece a temporária até a troca.
 
 ---
 
@@ -205,7 +246,12 @@ Regras (`CLAUDE.md` §8):
 
 | HTTP | `erro.codigo` | Quando |
 |---|---|---|
-| 403 | `acesso_negado` | O papel não permite a ação |
+| 403 | `acesso_negado` | O papel não permite a ação (inclui o superadmin em rota operacional ou de usuários) |
+| 403 | `senha_pendente` | A senha ainda é a temporária (contrato de usuários §2.6) |
+| 409 | `administrador_ja_designado` | A organização já recebeu um administrador (§8.1) |
+| 409 | `administracao_ativada` | O administrador inicial já ativou a conta (§8.1) |
+| 409 | `sem_administrador_inicial` | Reemitir/corrigir sem administrador designado (§8.1) |
+| 409 | `organizacao_inativa` | Designar/reemitir/corrigir em organização desativada (§8.1) |
 | 404 | `recurso_nao_encontrado` | Não existe **ou** é de outra organização |
 | 409 | `alerta_resolvido` | Reconhecer alerta já resolvido |
 | 409 | `geometria_com_leituras` | Mudar `altura_util_mm`/`zona_morta_mm` com leituras |

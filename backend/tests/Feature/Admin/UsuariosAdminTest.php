@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin;
 
 use App\Models\Usuario;
+use App\Services\GestaoDeUsuarios;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\TestResponse;
@@ -12,11 +13,19 @@ use Tests\Feature\PreparaDuasOrganizacoes;
 use Tests\TestCase;
 
 /**
- * Gestão de usuários (Etapa 20, CLAUDE.md §8).
+ * Gestão de usuários (Etapa 20, CLAUDE.md §8), revista na Etapa 24:
  *
- * A regra "a organização nunca fica sem admin ativo" é testada só na forma SEQUENCIAL: o PHPUnit usa
- * uma conexão, então duas rebaixas simultâneas não são reproduzíveis aqui (limitação declarada, como
- * nas Etapas 14 e 17). O lock (SELECT ... FOR UPDATE) está no GestaoDeUsuarios.
+ * - SÓ o admin, na própria organização. O superadmin recebe 403 em todas as rotas de /usuarios (antes
+ *   da Etapa 24 ele listava, criava, editava e desativava usuários de qualquer organização);
+ * - quem cadastra NÃO escolhe a senha: o Laravel gera uma senha temporária, devolvida uma única vez,
+ *   e a conta nasce com senha_definida_em NULL (primeiro acesso, tests/Feature/Auth/PrimeiroAcessoTest).
+ *
+ * A regra "a organização nunca fica sem admin ativo": sem o superadmin, o ator de toda mudança é um
+ * admin ativo DA PRÓPRIA organização, que não pode agir sobre si mesmo. Então, em sequência, o alvo
+ * nunca é o último admin ativo; a regra só é alcançada numa CORRIDA (dois admins rebaixando um ao outro
+ * ao mesmo tempo, os dois passando pela Policy antes de qualquer UPDATE). O PHPUnit usa uma conexão só
+ * (limitação declarada, como nas Etapas 14 e 17), então a corrida é reproduzida chamando o Service na
+ * ordem em que as duas transações chegariam ao lock (SELECT ... FOR UPDATE do GestaoDeUsuarios).
  */
 class UsuariosAdminTest extends TestCase
 {
@@ -40,8 +49,6 @@ class UsuariosAdminTest extends TestCase
         return array_merge([
             'name' => 'Operadora Nova',
             'email' => 'nova@teste.invalid',
-            'password' => 'senha-inicial-1',
-            'password_confirmation' => 'senha-inicial-1',
             'papel' => 'operador',
         ], $campos);
     }
@@ -67,55 +74,88 @@ class UsuariosAdminTest extends TestCase
 
     // ---- criar -----------------------------------------------------------------------------------
 
-    public function test_admin_cria_operador_na_propria_organizacao_e_ele_faz_login(): void
+    /** Etapa 24: a senha é GERADA pelo Laravel e devolvida uma vez; quem cadastra não a escolhe. */
+    public function test_admin_cria_operador_com_senha_temporaria_gerada_e_ele_faz_login(): void
     {
         $resposta = $this->criar($this->adminA, $this->novo())->assertCreated();
 
         $resposta->assertJsonPath('usuario.email', 'nova@teste.invalid')
             ->assertJsonPath('usuario.papel', 'operador')
             ->assertJsonPath('usuario.ativo', true)
+            ->assertJsonPath('usuario.precisa_trocar_senha', true)
             ->assertJsonPath('usuario.organizacao.id', $this->orgA->id);
-        $this->assertStringNotContainsString('senha-inicial-1', $resposta->getContent());
+        $this->assertStringContainsString('no-store', $resposta->headers->get('Cache-Control'));
+
+        $temporaria = $resposta->json('senha_temporaria');
+        $this->assertIsString($temporaria);
+        $this->assertGreaterThanOrEqual(16, strlen($temporaria));
         $this->assertStringNotContainsString('password', $resposta->getContent());
 
         $criado = Usuario::where('email', 'nova@teste.invalid')->sole();
-        $this->assertTrue(Hash::check('senha-inicial-1', $criado->password));
+        $this->assertTrue(Hash::check($temporaria, $criado->password));
+        $this->assertNotSame($temporaria, $criado->password);
+        $this->assertNull($criado->senha_definida_em);
 
         $this->outroNavegador();
-        $this->login('nova@teste.invalid', 'senha-inicial-1')->assertOk()->assertJsonPath('usuario.papel', 'operador');
+        $this->login('nova@teste.invalid', $temporaria)->assertOk()
+            ->assertJsonPath('usuario.papel', 'operador')
+            ->assertJsonPath('usuario.precisa_trocar_senha', true);
+    }
+
+    public function test_admin_cria_outro_admin_na_propria_organizacao(): void
+    {
+        $this->criar($this->adminA, $this->novo(['papel' => 'admin', 'email' => 'admin-novo@teste.invalid']))
+            ->assertCreated()->assertJsonPath('usuario.papel', 'admin')->assertJsonPath('usuario.organizacao.id', $this->orgA->id);
+    }
+
+    public function test_cada_cadastro_gera_uma_senha_diferente(): void
+    {
+        $a = $this->criar($this->adminA, $this->novo(['email' => 'um@teste.invalid']))->json('senha_temporaria');
+        $b = $this->criar($this->adminA, $this->novo(['email' => 'dois@teste.invalid']))->json('senha_temporaria');
+
+        $this->assertNotSame($a, $b);
     }
 
     public function test_ninguem_cria_superadmin_e_admin_nao_escolhe_organizacao(): void
     {
-        foreach ([$this->adminA, $this->superadmin] as $ator) {
-            $corpo = $this->assertErroApi($this->criar($ator, $this->novo(['papel' => 'superadmin', 'organizacao_id' => $this->orgA->id])), 422, 'validacao_falhou');
-            $this->assertObjectHasProperty('papel', $corpo->erro->detalhes);
-        }
+        $corpo = $this->assertErroApi($this->criar($this->adminA, $this->novo(['papel' => 'superadmin'])), 422, 'validacao_falhou');
+        $this->assertObjectHasProperty('papel', $corpo->erro->detalhes);
 
         $corpo = $this->assertErroApi($this->criar($this->adminA, $this->novo(['organizacao_id' => $this->orgB->id])), 422, 'validacao_falhou');
         $this->assertObjectHasProperty('organizacao_id', $corpo->erro->detalhes);
         $this->assertSame(0, Usuario::where('email', 'nova@teste.invalid')->count());
     }
 
-    public function test_superadmin_cria_admin_em_qualquer_organizacao_informando_qual(): void
+    /**
+     * Etapa 24 (invertido): antes, o superadmin criava admin em qualquer organização informando qual.
+     * Agora recebe 403 em POST /usuarios com qualquer corpo; o administrador INICIAL tem rota
+     * institucional própria (AdministradorInicialTest).
+     */
+    public function test_superadmin_nao_cria_usuario_em_nenhuma_organizacao(): void
     {
-        $this->assertErroApi($this->criar($this->superadmin, $this->novo()), 422, 'validacao_falhou');
-
-        $this->criar($this->superadmin, $this->novo(['papel' => 'admin', 'organizacao_id' => $this->orgB->id]))
-            ->assertCreated()->assertJsonPath('usuario.organizacao.id', $this->orgB->id)->assertJsonPath('usuario.papel', 'admin');
+        foreach ([
+            $this->novo(),
+            $this->novo(['papel' => 'admin', 'organizacao_id' => $this->orgB->id]),
+            $this->novo(['papel' => 'superadmin']),
+        ] as $corpo) {
+            $this->assertErroApiSemDetalhes($this->criar($this->superadmin, $corpo), 403, 'acesso_negado');
+        }
+        $this->assertSame(0, Usuario::where('email', 'nova@teste.invalid')->count());
     }
 
     /** @return array<string, array{0: array<string, mixed>, 1: string}> */
     public static function corposInvalidos(): array
     {
         return [
-            'senha curta' => [['password' => 'curta', 'password_confirmation' => 'curta'], 'password'],
-            'confirmação diferente' => [['password_confirmation' => 'outra-senha-1'], 'password'],
+            // Etapa 24: quem cadastra não escolhe a senha de outra pessoa.
+            'senha escolhida por quem cadastra' => [['password' => 'senha-escolhida-1'], 'password'],
+            'confirmação de senha' => [['password_confirmation' => 'senha-escolhida-1'], 'password_confirmation'],
             'e-mail inválido' => [['email' => 'nao-e-email'], 'email'],
             'e-mail já usado' => [['email' => 'operador-b@teste.invalid'], 'email'],
             'papel inexistente' => [['papel' => 'gerente'], 'papel'],
             'tag rfid' => [['tag_rfid_uid' => 'ABC'], 'tag_rfid_uid'],
             'ativo' => [['ativo' => false], 'ativo'],
+            'senha_definida_em' => [['senha_definida_em' => '2026-11-10T00:00:00Z'], 'senha_definida_em'],
         ];
     }
 
@@ -125,6 +165,7 @@ class UsuariosAdminTest extends TestCase
         $corpo = $this->assertErroApi($this->criar($this->adminA, $this->novo($campos)), 422, 'validacao_falhou');
 
         $this->assertObjectHasProperty($campo, $corpo->erro->detalhes);
+        $this->assertSame(0, Usuario::where('email', 'nova@teste.invalid')->count());
     }
 
     // ---- operador ---------------------------------------------------------------------------------
@@ -145,18 +186,26 @@ class UsuariosAdminTest extends TestCase
 
     // ---- consultar e isolamento ------------------------------------------------------------------------
 
-    public function test_admin_lista_so_a_propria_organizacao_e_superadmin_lista_todas(): void
+    public function test_admin_lista_so_a_propria_organizacao(): void
     {
         $this->adminA->forceFill(['tag_rfid_uid' => 'TAG-SECRETA'])->save();
 
         $lista = $this->como($this->adminA)->getJson('/api/v1/usuarios')->assertOk();
         $this->assertEqualsCanonicalizing(['admin-a@teste.invalid', 'operador-a@teste.invalid'], $lista->json('usuarios.*.email'));
-        foreach (['TAG-SECRETA', 'tag_rfid_uid', 'password', '$2y$'] as $proibido) {
+        foreach (['TAG-SECRETA', 'tag_rfid_uid', 'password', '$2y$', 'senha_temporaria'] as $proibido) {
             $this->assertStringNotContainsString($proibido, $lista->getContent());
         }
+        $this->assertSame([false, false], $lista->json('usuarios.*.precisa_trocar_senha'));
+    }
 
-        $this->assertSame(5, $this->como($this->superadmin)->getJson('/api/v1/usuarios')->json('paginacao.total'));
-        $this->assertSame(['admin'], array_unique($this->como($this->superadmin)->getJson('/api/v1/usuarios?papel=admin')->json('usuarios.*.papel')));
+    /** Etapa 24 (invertido): antes, o superadmin listava os 5 usuários das duas organizações. */
+    public function test_superadmin_nao_lista_nem_consulta_usuarios_de_nenhuma_organizacao(): void
+    {
+        $this->assertErroApiSemDetalhes($this->como($this->superadmin)->getJson('/api/v1/usuarios'), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->como($this->superadmin)->getJson('/api/v1/usuarios?papel=admin'), 403, 'acesso_negado');
+        foreach ([$this->adminA, $this->operadorB, $this->superadmin] as $alvo) {
+            $this->assertErroApiSemDetalhes($this->como($this->superadmin)->getJson("/api/v1/usuarios/{$alvo->id}"), 403, 'acesso_negado');
+        }
     }
 
     public function test_usuario_de_outra_organizacao_e_o_superadmin_sao_404_para_o_admin(): void
@@ -194,8 +243,11 @@ class UsuariosAdminTest extends TestCase
             'ativo' => false,
             'papel' => 'superadmin',
             'email' => 'admin-b@teste.invalid',
+            // (null passaria pelo "prohibited", que aceita vazio, e é inofensivo: o campo nunca é
+            // atribuído a partir do corpo; o teste usa um valor real.)
+            'senha_definida_em' => '2026-01-01T00:00:00Z',
         ] as $campo => $valor) {
-            $corpo = $this->assertErroApi($this->editar($this->superadmin, $this->operadorA, [$campo => $valor]), 422, 'validacao_falhou');
+            $corpo = $this->assertErroApi($this->editar($this->adminA, $this->operadorA, [$campo => $valor]), 422, 'validacao_falhou');
             $this->assertObjectHasProperty($campo, $corpo->erro->detalhes);
         }
 
@@ -203,6 +255,7 @@ class UsuariosAdminTest extends TestCase
         $this->assertSame('operador', $atual->papel);
         $this->assertSame($this->orgA->id, $atual->organizacao_id);
         $this->assertTrue(Hash::check(self::SENHA, $atual->password));
+        $this->assertNotNull($atual->senha_definida_em);
     }
 
     public function test_ninguem_muda_o_proprio_papel_nem_se_desativa(): void
@@ -217,22 +270,33 @@ class UsuariosAdminTest extends TestCase
         $this->editar($outroAdmin, $this->adminA, ['papel' => 'operador'])->assertOk();
     }
 
-    public function test_superadmin_edita_a_si_mesmo_mas_nao_outro_superadmin(): void
+    /**
+     * Etapa 24 (invertido): antes, o superadmin editava a si mesmo e os admins/operadores de qualquer
+     * organização. Agora nenhuma rota de /usuarios o atende, nem sobre si mesmo.
+     */
+    public function test_superadmin_nao_edita_ativa_nem_desativa_ninguem(): void
     {
-        $outroSuper = $this->criarUsuario('superadmin', null, 'super2@teste.invalid');
+        $this->assertErroApiSemDetalhes($this->editar($this->superadmin, $this->superadmin, ['name' => 'Super Renomeado']), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->editar($this->superadmin, $this->adminB, ['name' => 'x']), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->editar($this->superadmin, $this->operadorA, ['papel' => 'admin']), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->situacao($this->superadmin, $this->adminA, 'desativar'), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->situacao($this->superadmin, $this->operadorB, 'desativar'), 403, 'acesso_negado');
 
-        $this->editar($this->superadmin, $this->superadmin, ['name' => 'Super Renomeado'])->assertOk();
-        $this->assertErroApiSemDetalhes($this->editar($this->superadmin, $outroSuper, ['name' => 'x']), 403, 'acesso_negado');
-        $this->assertErroApiSemDetalhes($this->situacao($this->superadmin, $outroSuper, 'desativar'), 403, 'acesso_negado');
-        $this->assertTrue($outroSuper->fresh()->ativo);
+        $this->assertTrue($this->adminA->fresh()->ativo);
+        $this->assertTrue($this->operadorB->fresh()->ativo);
+        $this->assertSame('operador', $this->operadorA->fresh()->papel);
+        $this->assertNotSame('Super Renomeado', $this->superadmin->fresh()->name);
     }
 
-    // ---- último admin ativo (regra sequencial) ---------------------------------------------------------------
+    // ---- último admin ativo ---------------------------------------------------------------------------------
 
+    /** O Service é a barreira: com um único admin ativo, nem rebaixar nem desativar. */
     public function test_ultimo_admin_ativo_nao_e_rebaixado_nem_desativado(): void
     {
-        $this->assertErroApiSemDetalhes($this->editar($this->superadmin, $this->adminA, ['papel' => 'operador']), 409, 'ultimo_admin');
-        $this->assertErroApiSemDetalhes($this->situacao($this->superadmin, $this->adminA, 'desativar'), 409, 'ultimo_admin');
+        $gestao = app(GestaoDeUsuarios::class);
+
+        $this->assertSame(['erro' => 'ultimo_admin'], $gestao->atualizar($this->adminA, ['papel' => 'operador']));
+        $this->assertSame(['erro' => 'ultimo_admin'], $gestao->mudarSituacao($this->adminA, false));
 
         $atual = $this->adminA->fresh();
         $this->assertSame('admin', $atual->papel);
@@ -243,20 +307,39 @@ class UsuariosAdminTest extends TestCase
     {
         $this->criarUsuario('admin', $this->orgA, 'admin-a2@teste.invalid', false);
 
-        $this->assertErroApiSemDetalhes($this->situacao($this->superadmin, $this->adminA, 'desativar'), 409, 'ultimo_admin');
+        $this->assertSame(['erro' => 'ultimo_admin'], app(GestaoDeUsuarios::class)->mudarSituacao($this->adminA, false));
+        $this->assertTrue($this->adminA->fresh()->ativo);
     }
 
-    public function test_com_dois_admins_um_sai_e_o_que_sobra_fica_protegido(): void
+    /**
+     * A corrida que a regra existe para segurar: A e B são admins; A desativa B e B desativa A "ao mesmo
+     * tempo". Pela API, os dois passariam pela Policy (cada um é admin ativo agindo sobre OUTRO). A
+     * primeira transação a chegar ao lock vence; a segunda relê as linhas e vê que o alvo virou o último.
+     */
+    public function test_corrida_entre_dois_admins_deixa_um_ativo(): void
     {
         $outroAdmin = $this->criarUsuario('admin', $this->orgA, 'admin-a2@teste.invalid');
 
-        $this->situacao($this->superadmin, $this->adminA, 'desativar')->assertOk()->assertJsonPath('usuario.ativo', false);
-        $this->assertErroApiSemDetalhes($this->situacao($this->superadmin, $outroAdmin, 'desativar'), 409, 'ultimo_admin');
-        $this->assertErroApiSemDetalhes($this->editar($this->superadmin, $outroAdmin, ['papel' => 'operador']), 409, 'ultimo_admin');
+        // Primeira requisição: pela API, de ponta a ponta.
+        $this->situacao($outroAdmin, $this->adminA, 'desativar')->assertOk()->assertJsonPath('usuario.ativo', false);
+        // Segunda: já autorizada antes do commit da primeira, chega ao Service depois dela.
+        $this->assertSame(['erro' => 'ultimo_admin'], app(GestaoDeUsuarios::class)->mudarSituacao($outroAdmin, false));
+        $this->assertSame(['erro' => 'ultimo_admin'], app(GestaoDeUsuarios::class)->atualizar($outroAdmin, ['papel' => 'operador']));
+        $this->assertTrue($outroAdmin->fresh()->ativo);
 
         // Reativar o primeiro libera a saída do segundo.
-        $this->situacao($this->superadmin, $this->adminA, 'ativar')->assertOk();
-        $this->situacao($this->superadmin, $outroAdmin, 'desativar')->assertOk();
+        $this->situacao($outroAdmin, $this->adminA, 'ativar')->assertOk();
+        $this->situacao($this->adminA, $outroAdmin, 'desativar')->assertOk();
+    }
+
+    /** Uma conta pendente de primeiro acesso (senha temporária) é admin ativo e conta para a regra. */
+    public function test_admin_pendente_de_primeiro_acesso_conta_como_admin_ativo(): void
+    {
+        $this->criar($this->adminA, $this->novo(['papel' => 'admin', 'email' => 'admin-pendente@teste.invalid']))->assertCreated();
+        $pendente = Usuario::where('email', 'admin-pendente@teste.invalid')->sole();
+
+        $this->assertSame(['ok' => true], app(GestaoDeUsuarios::class)->mudarSituacao($this->adminA, false));
+        $this->assertSame(['erro' => 'ultimo_admin'], app(GestaoDeUsuarios::class)->mudarSituacao($pendente, false));
     }
 
     public function test_operador_desativado_perde_o_acesso_e_reativado_volta(): void

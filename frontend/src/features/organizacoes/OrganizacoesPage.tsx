@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Building2, Mail, MapPin, Phone, Plus, Search } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Organizacao } from '@/api/tipos'
-import { CabecalhoPagina, MenuAcoes, SeloAtivo } from '@/components/dominio/admin'
+import type { Organizacao, RespostaOrganizacaoComSenha } from '@/api/tipos'
+import { ModalSenhaTemporaria, type SenhaEmitida } from '@/components/credencial/ModalSenhaTemporaria'
+import { CabecalhoPagina, MenuAcoes, SeloAtivo, type AcaoMenu } from '@/components/dominio/admin'
 import { ErroListaAdm, EsqueletoListaAdm, SemResultadoAdm } from '@/components/dominio/estadosLista'
 import { Moldura } from '@/components/dominio/Moldura'
 import { Segmentado } from '@/components/dominio/Segmentado'
@@ -13,6 +14,7 @@ import { ExigePapel } from '@/features/auth/ExigePapel'
 import { podeAdministrarOrganizacoes } from '@/features/auth/permissoes'
 import { useTituloPagina } from '@/lib/titulo'
 import { normalizar } from '@/lib/texto'
+import { CorrigirEmailDialogo, DesignarDialogo, ReemitirDialogo, ResumoAdministracao } from './AdministradorInicial'
 import { ROTULO_TIPO_ORGANIZACAO } from './apresentacao'
 import { useAlternarOrganizacao, useOrganizacoes } from './consulta'
 import { FormularioOrganizacao } from './FormularioOrganizacao'
@@ -35,6 +37,32 @@ function Conteudo() {
   const [busca, setBusca] = useState('')
   const [formulario, setFormulario] = useState<{ organizacao?: Organizacao } | null>(null)
   const [desativando, setDesativando] = useState<Organizacao | null>(null)
+  const [designando, setDesignando] = useState<Organizacao | null>(null)
+  const [reemitindo, setReemitindo] = useState<Organizacao | null>(null)
+  const [corrigindo, setCorrigindo] = useState<Organizacao | null>(null)
+  // A senha temporária do administrador inicial: SÓ neste estado local, enquanto o modal está aberto.
+  const [senhaEmitida, setSenhaEmitida] = useState<SenhaEmitida | null>(null)
+
+  const exibirSenha = (motivo: SenhaEmitida['motivo']) => (r: RespostaOrganizacaoComSenha) => {
+    const inicial = r.organizacao.administracao.administrador_inicial
+    if (inicial) setSenhaEmitida({ nome: inicial.name, email: inicial.email, senha: r.senha_temporaria, motivo })
+  }
+
+  /** O que o superadmin pode fazer pelo administrador inicial, conforme a situação (o servidor confirma: 409). */
+  function acoesDeAdministracao(o: Organizacao): AcaoMenu[] {
+    const inativa = o.ativo ? undefined : 'Reative a organização antes.'
+    switch (o.administracao.situacao) {
+      case 'sem_administrador':
+        return [{ rotulo: 'Designar administrador inicial', aoAcionar: () => setDesignando(o), desabilitadaPor: inativa, separadorAntes: true }]
+      case 'aguardando_primeiro_acesso':
+        return [
+          { rotulo: 'Reemitir senha temporária', aoAcionar: () => setReemitindo(o), desabilitadaPor: inativa, separadorAntes: true },
+          { rotulo: 'Corrigir e-mail do administrador', aoAcionar: () => setCorrigindo(o), desabilitadaPor: inativa },
+        ]
+      case 'ativa':
+        return []
+    }
+  }
 
   const lista = consulta.data
   const visiveis = useMemo(() => {
@@ -68,7 +96,7 @@ function Conteudo() {
     <div className="space-y-6">
       <CabecalhoPagina
         titulo="Organizações"
-        descricao="Quem usa o RenVia. Desativar uma organização impede o login dos usuários dela; lixeiras, dispositivos e histórico continuam. Nada é excluído."
+        descricao="Cadastro institucional de quem usa o RenVia. Você cadastra a organização e designa o administrador inicial; a partir da ativação dele, a equipe e os dados (lixeiras, alertas, dispositivos, coletas) pertencem à própria organização e não ficam visíveis aqui."
         acao={
           <Button variant="cta" onClick={() => setFormulario({})} className="h-10 px-4">
             <Plus className="size-4" /> Nova organização
@@ -84,7 +112,7 @@ function Conteudo() {
         <Moldura
           icone={<Building2 className="size-7" />}
           titulo="Nenhuma organização cadastrada"
-          texto="Crie a primeira organização; depois, um administrador para ela em Usuários."
+          texto="Crie a primeira organização; depois, designe o administrador inicial dela."
           acao={
             <Button variant="cta" onClick={() => setFormulario({})}>
               <Plus className="size-4" /> Nova organização
@@ -147,11 +175,13 @@ function Conteudo() {
                       <dd>{o.telefone}</dd>
                     </div>
                   </dl>
+                  <ResumoAdministracao organizacao={o} />
                   <SeloAtivo ativo={o.ativo} />
                   <MenuAcoes
                     rotuloAcessivel={`Ações de ${o.nome}`}
                     acoes={[
                       { rotulo: 'Editar dados', aoAcionar: () => setFormulario({ organizacao: o }) },
+                      ...acoesDeAdministracao(o),
                       o.ativo
                         ? { rotulo: 'Desativar organização', aoAcionar: () => setDesativando(o), perigo: true, separadorAntes: true }
                         : { rotulo: 'Reativar organização', aoAcionar: () => ativar(o), separadorAntes: true },
@@ -165,6 +195,11 @@ function Conteudo() {
       )}
 
       <FormularioOrganizacao aberto={formulario !== null} aoFechar={() => setFormulario(null)} organizacao={formulario?.organizacao} />
+      <DesignarDialogo organizacao={designando} aoFechar={() => setDesignando(null)} aoEmitirSenha={exibirSenha('criado')} />
+      <ReemitirDialogo organizacao={reemitindo} aoFechar={() => setReemitindo(null)} aoEmitirSenha={exibirSenha('reemitido')} />
+      <CorrigirEmailDialogo organizacao={corrigindo} aoFechar={() => setCorrigindo(null)} />
+      {/* Concluir zera o estado: a senha some do DOM e não fica em lugar nenhum. */}
+      <ModalSenhaTemporaria emissao={senhaEmitida} aoConcluir={() => setSenhaEmitida(null)} />
 
       <ConfirmarDialogo
         aberto={desativando !== null}
@@ -182,7 +217,8 @@ function Conteudo() {
         aoConfirmar={confirmarDesativacao}
       >
         <ul className="list-disc space-y-1 pl-5 text-[13px] leading-relaxed text-muted-foreground">
-          <li>Lixeiras, dispositivos, leituras e alertas continuam como estão (nada é excluído).</li>
+          <li>Os dados da organização continuam como estão (nada é excluído).</li>
+          <li>Desativar o cadastro não dá a você acesso aos dados dela.</li>
           <li>Dá para reativar a qualquer momento.</li>
         </ul>
       </ConfirmarDialogo>

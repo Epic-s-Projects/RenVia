@@ -21,15 +21,22 @@ trait IsoladoPorOrganizacao
     /**
      * Só os registros que $usuario pode ver.
      *
-     * A decisão é pelo PAPEL, nunca por organizacao_id ser nulo. organizacao_id NULL do superadmin
-     * significa "autorizado a ver todas as organizações", e não "ver os registros sem organização".
-     * Um where('organizacao_id', null) do Eloquent vira "organizacao_id IS NULL": em lixeiras e
-     * dispositivos voltaria vazio sem erro, e em usuarios devolveria exatamente os superadmins.
+     * A decisão é pelo PAPEL, nunca por organizacao_id ser nulo. Um where('organizacao_id', null) do
+     * Eloquent vira "organizacao_id IS NULL": em lixeiras e dispositivos voltaria vazio sem erro, e em
+     * usuarios devolveria exatamente os superadmins.
+     *
+     * ETAPA 24: o superadmin é administrador INSTITUCIONAL e não vê NENHUM registro operacional nem
+     * usuário interno de organização alguma (antes da Etapa 24: via todos). O scope devolve vazio
+     * ("WHERE false"), sem lançar exceção: negar o acesso é decisão normal de autorização, feita antes
+     * pelo middleware papel.organizacional (403) e pelas Policies. Isto é a terceira camada, para um
+     * caminho futuro que esqueça as duas primeiras. Este scope também NÃO é o caminho do superadmin
+     * para consultar usuários: os administradores responsáveis vêm de AdministracaoInicial, com
+     * campos mínimos.
      */
     public function scopeVisivelPara(Builder $query, Usuario $usuario): Builder
     {
         if ($usuario->ehSuperadmin()) {
-            return $query;
+            return $query->whereRaw('false');
         }
 
         // Impossível pelo CHECK chk_usuarios_papel_organizacao (admin e operador têm organização).

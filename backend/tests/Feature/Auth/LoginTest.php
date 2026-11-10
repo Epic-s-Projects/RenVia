@@ -35,6 +35,8 @@ class LoginTest extends TestCase
             'name' => $this->adminA->name,
             'email' => 'admin-a@teste.invalid',
             'papel' => 'admin',
+            // Etapa 24: false para conta com senha já definida (o primeiro acesso está em PrimeiroAcessoTest).
+            'precisa_trocar_senha' => false,
             'organizacao' => ['id' => $this->orgA->id, 'nome' => $this->orgA->nome],
         ]]);
         $this->assertAuthenticatedAs($this->adminA, 'web');

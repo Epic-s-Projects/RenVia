@@ -89,10 +89,11 @@ if ($modo === 'limpar') {
 if ($modo === 'criar') {
     $email = $argv[2] ?? '';
     $senha = $argv[3] ?? '';
+    $emailPendente = $argv[4] ?? '';
 
     // Só e-mails do padrão que o "limpar" apaga: sem isso, a fumaça deixaria lixo.
-    if ($senha === '' || ! preg_match('/^fumaca-.+@teste\.invalid$/', $email)) {
-        abortar('uso: criar <email no padrão fumaca-*@teste.invalid> <senha>.');
+    if ($senha === '' || ! preg_match('/^fumaca-.+@teste\.invalid$/', $email) || ! preg_match('/^fumaca-.+@teste\.invalid$/', $emailPendente)) {
+        abortar('uso: criar <email fumaca-*@teste.invalid> <senha> <email do pendente fumaca-*@teste.invalid>.');
     }
 
     $org = Organizacao::create([
@@ -100,9 +101,17 @@ if ($modo === 'criar') {
         'tipo' => 'universidade', 'email' => 'f@teste.invalid',
         'telefone' => '(00) 00000-0000', 'cidade' => 'Araras', 'estado' => 'SP',
     ]);
+    // Admin com a senha JÁ DEFINIDA (Etapa 24): o fluxo normal de sessão e CSRF.
     Usuario::create([
         'organizacao_id' => $org->id, 'name' => 'Fumaça', 'email' => $email,
         'password' => $senha, 'papel' => 'admin',
+    ])->forceFill(['senha_definida_em' => now()])->save();
+
+    // Operador PENDENTE de primeiro acesso (senha_definida_em NULL), como uma conta criada por
+    // outra pessoa: a fumaça prova o bloqueio senha_pendente e a troca com CSRF de verdade.
+    Usuario::create([
+        'organizacao_id' => $org->id, 'name' => 'Fumaça pendente', 'email' => $emailPendente,
+        'password' => $senha, 'papel' => 'operador',
     ]);
 
     echo "preparado em {$bancoConectado}\n";

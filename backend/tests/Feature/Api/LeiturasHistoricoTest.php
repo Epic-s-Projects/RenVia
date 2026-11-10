@@ -343,7 +343,8 @@ class LeiturasHistoricoTest extends TestCase
         $this->assertSame($inexistente->getContent(), $deOutra->getContent());
     }
 
-    public function test_leituras_de_b_nunca_aparecem_no_historico_de_a_e_o_superadmin_ve_cada_uma_na_sua(): void
+    /** Etapa 24 (invertido): o superadmin não consulta o histórico de nenhuma lixeira (403). */
+    public function test_leituras_de_b_nunca_aparecem_no_historico_de_a_e_o_superadmin_nao_ve_nenhuma(): void
     {
         $instalacaoA = $this->dispositivoInstaladoEm($this->lixeiraA, 'ESP-A', 'real');
         $instalacaoB = $this->dispositivoInstaladoEm($this->lixeiraB, 'ESP-B', 'real');
@@ -354,8 +355,10 @@ class LeiturasHistoricoTest extends TestCase
 
         $super = fn (int $lixeiraId) => $this->novaRequisicao()->actingAs($this->superadmin, 'web')
             ->getJson("/api/v1/lixeiras/{$lixeiraId}/leituras");
-        $this->assertSame([$deA], $this->ids($super($this->lixeiraA->id)));
-        $this->assertSame([$deB], $this->ids($super($this->lixeiraB->id)));
+        $this->assertNotSame($deA, $deB);
+        foreach ([$this->lixeiraA->id, $this->lixeiraB->id] as $lixeiraId) {
+            $super($lixeiraId)->assertForbidden()->assertJsonPath('erro.codigo', 'acesso_negado')->assertJsonMissingPath('leituras');
+        }
     }
 
     public function test_operador_ve_o_historico_da_propria_organizacao(): void

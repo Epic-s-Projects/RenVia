@@ -40,7 +40,6 @@ function valido<T extends string>(valor: string | null, permitidos: readonly T[]
 export function LixeirasPage() {
   useTituloPagina('Lixeiras')
   const usuario = useUsuario()
-  const superadmin = usuario.papel === 'superadmin'
   const admin = podeAdministrar(usuario.papel)
   const [criando, setCriando] = useState(false)
   const consulta = useLixeiras()
@@ -110,7 +109,7 @@ export function LixeirasPage() {
         <div>
           <h1 className="text-[34px] leading-none font-semibold text-verde-900 sm:text-[38px]">Lixeiras</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {superadmin ? 'Todas as organizações' : usuario.organizacao?.nome}
+            {usuario.organizacao?.nome}
             {lixeiras && (
               <>
                 {' · '}
@@ -141,7 +140,7 @@ export function LixeirasPage() {
       ) : consulta.isError && !lixeiras ? (
         <ErroLixeiras erro={consulta.error} tentarNovamente={() => consulta.refetch()} tentando={consulta.isFetching} />
       ) : !lixeiras || lixeiras.length === 0 || !resumo ? (
-        <SemLixeiras superadmin={superadmin} />
+        <SemLixeiras />
       ) : (
         <>
           <ResumoFrota resumo={resumo} filtros={filtros} alternar={alternar} />
@@ -207,12 +206,12 @@ export function LixeirasPage() {
             <>
               <div className={cn('grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4', visao === 'lista' && 'md:hidden')}>
                 {visiveis.map((l) => (
-                  <CartaoLixeira key={l.id} lixeira={l} mostrarOrganizacao={superadmin} />
+                  <CartaoLixeira key={l.id} lixeira={l} mostrarOrganizacao={false} />
                 ))}
               </div>
               {visao === 'lista' && (
                 <div className="hidden md:block">
-                  <TabelaLixeiras lixeiras={visiveis} mostrarOrganizacao={superadmin} />
+                  <TabelaLixeiras lixeiras={visiveis} mostrarOrganizacao={false} />
                 </div>
               )}
             </>

@@ -3,13 +3,19 @@
 namespace App\Services;
 
 use App\Models\Usuario;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Alterações de usuário que podem tirar o último admin ativo de uma organização (CLAUDE.md §8):
- * rebaixar admin → operador e desativar um admin.
+ * rebaixar admin → operador e desativar um admin. Desde a Etapa 24, também o fluxo de senha: criar com
+ * senha temporária, redefinir com senha temporária e o próprio usuário definir a dele.
+ *
+ * Etapa 24: sem o superadmin, o ator de toda mudança é um admin ativo da própria organização, que não
+ * age sobre si mesmo. Em sequência, então, o alvo nunca é o último admin ativo; a regra abaixo segura
+ * a CORRIDA (dois admins rebaixando ou desativando um ao outro ao mesmo tempo).
  *
  * Regra: uma organização nunca fica sem pelo menos um admin ativo. Por que num Service com lock, e
  * não numa Policy ou num Form Request: dois admins rebaixando um ao outro AO MESMO TEMPO passariam
@@ -76,6 +82,63 @@ class GestaoDeUsuarios
             ->map(fn ($id) => (int) $id);
 
         return $ids->reject(fn (int $id) => $id === $alvo->id)->isEmpty();
+    }
+
+    /**
+     * Cria uma conta POR OUTRA PESSOA (Etapa 24): o admin criando admin ou operador da própria
+     * organização, ou o superadmin designando o administrador inicial (AdministracaoInicial).
+     *
+     * A senha é gerada aqui (SenhaTemporaria), nunca escolhida por quem cadastra; só o hash é gravado
+     * (cast "hashed"). senha_definida_em fica NULL: o novo usuário define a própria senha no primeiro
+     * acesso. O texto claro é devolvido UMA vez, para a resposta da operação que o gerou.
+     *
+     * @param  array{organizacao_id: int, name: string, email: string, papel: string}  $dados  já validados
+     * @return array{usuario: Usuario, senha_temporaria: string}
+     */
+    public function criarComSenhaTemporaria(array $dados): array
+    {
+        $senha = SenhaTemporaria::gerar();
+
+        $usuario = new Usuario;
+        // Lista explícita de campos (nunca o corpo inteiro, CLAUDE.md §14).
+        $usuario->forceFill([
+            'organizacao_id' => $dados['organizacao_id'],
+            'name' => $dados['name'],
+            'email' => $dados['email'],
+            'papel' => $dados['papel'],
+            'password' => $senha,
+            'senha_definida_em' => null,
+        ]);
+        $this->salvar($usuario);
+
+        return ['usuario' => $usuario, 'senha_temporaria' => $senha];
+    }
+
+    /**
+     * Redefinição por OUTRA PESSOA (Etapa 24): nova senha temporária, hash antigo substituído e a conta
+     * de volta ao primeiro acesso (senha_definida_em = NULL).
+     *
+     * As sessões abertas do alvo caem na próxima requisição delas: o AuthenticateSession do Sanctum
+     * guarda o hash da senha na sessão e encerra a que não confere (provado em RedefinirSenhaTest).
+     *
+     * @return string a senha temporária, em texto claro, para a resposta que a gerou
+     */
+    public function redefinirComSenhaTemporaria(Usuario $alvo): string
+    {
+        $senha = SenhaTemporaria::gerar();
+
+        $alvo->forceFill(['password' => $senha, 'senha_definida_em' => null])->save();
+
+        return $senha;
+    }
+
+    /**
+     * O PRÓPRIO usuário definiu a senha (PUT /auth/senha, Etapa 24): primeiro acesso concluído, ou troca
+     * voluntária. senha_definida_em = agora; nunca reativa a exigência de troca.
+     */
+    public function definirPropriaSenha(Usuario $usuario, string $senha): void
+    {
+        $usuario->forceFill(['password' => $senha, 'senha_definida_em' => CarbonImmutable::now('UTC')])->save();
     }
 
     /** uq_usuarios_email, num savepoint (o 23505 não aborta a transação externa). */

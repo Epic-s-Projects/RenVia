@@ -80,7 +80,31 @@ trait PreparaDuasOrganizacoes
         $this->operadorB = $this->criarUsuario('operador', $this->orgB, 'operador-b@teste.invalid');
     }
 
+    /**
+     * Conta do cenário de teste. Etapa 24: nasce com a senha JÁ DEFINIDA (senha_definida_em = agora),
+     * como as contas anteriores à etapa e as dos seeders: os testes que não tratam de primeiro acesso
+     * não podem ser barrados pelo 403 senha_pendente.
+     *
+     * Contas pendentes de primeiro acesso: criarUsuarioPendente(), ou criadas PELA API (POST /usuarios,
+     * administrador inicial), que é como nascem de verdade.
+     */
     protected function criarUsuario(string $papel, ?Organizacao $organizacao, string $email, bool $ativo = true): Usuario
+    {
+        $usuario = Usuario::create([
+            'organizacao_id' => $organizacao?->id,
+            'name' => ucfirst($papel).' '.$email,
+            'email' => $email,
+            'password' => self::SENHA,
+            'papel' => $papel,
+            'ativo' => $ativo,
+        ]);
+        $usuario->forceFill(['senha_definida_em' => now()])->save();
+
+        return $usuario;
+    }
+
+    /** Conta com senha gerada por terceiro e ainda não trocada (senha_definida_em NULL). */
+    protected function criarUsuarioPendente(string $papel, ?Organizacao $organizacao, string $email): Usuario
     {
         return Usuario::create([
             'organizacao_id' => $organizacao?->id,
@@ -88,7 +112,6 @@ trait PreparaDuasOrganizacoes
             'email' => $email,
             'password' => self::SENHA,
             'papel' => $papel,
-            'ativo' => $ativo,
         ]);
     }
 
@@ -112,6 +135,14 @@ trait PreparaDuasOrganizacoes
     {
         $this->app['auth']->forgetGuards();
 
+        // Etapa 24: o objeto de sessão (Store) é o MESMO entre as requisições de um teste, e o
+        // StartSession MESCLA (array_replace) o que lê do handler ao que já está em memória. Sem
+        // esvaziá-lo, uma requisição sem cookie (ou com o cookie de outra sessão) herdava o login da
+        // requisição anterior. O que importa já foi gravado no handler ao fim da requisição anterior.
+        $sessao = $this->app['session']->driver();
+        $sessao->flush();
+        $sessao->setId(null);
+
         return $this;
     }
 
@@ -124,6 +155,7 @@ trait PreparaDuasOrganizacoes
         $this->flushHeaders();
         $this->defaultCookies = [];
         $this->unencryptedCookies = [];
+        $this->withCredentials = false;
 
         return $this->novaRequisicao();
     }
@@ -132,6 +164,11 @@ trait PreparaDuasOrganizacoes
      * O PHPUnit NÃO carrega cookies de uma requisição para a outra. Isto copia o cookie de sessão
      * de uma resposta para as próximas requisições, como o navegador faria. (O cliente de teste
      * criptografa o valor de novo antes de enviar, como o EncryptCookies espera.)
+     *
+     * Etapa 24: withCredentials() é OBRIGATÓRIO. getJson()/postJson()/putJson() do Laravel NÃO
+     * enviam os cookies sem ele (prepareCookiesForJsonRequest). Até a Etapa 23 o cookie nunca chegava
+     * ao servidor nos testes de "sessão real", que passavam pela sessão herdada em memória (ver
+     * novaRequisicao()). Agora o cookie é enviado de fato, como o navegador faz.
      */
     protected function usarCookieDeSessaoDe(TestResponse $resposta): static
     {
@@ -139,6 +176,6 @@ trait PreparaDuasOrganizacoes
         $cookie = $resposta->getCookie($nome);
         $this->assertNotNull($cookie, "A resposta não trouxe o cookie de sessão {$nome}.");
 
-        return $this->withCookie($nome, $cookie->getValue());
+        return $this->withCredentials()->withCookie($nome, $cookie->getValue());
     }
 }

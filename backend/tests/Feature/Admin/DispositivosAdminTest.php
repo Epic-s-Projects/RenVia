@@ -124,7 +124,8 @@ class DispositivosAdminTest extends TestCase
     public function test_organizacao_e_tipo_seguem_as_regras_do_papel(): void
     {
         $this->assertErroApi($this->criar($this->adminA, ['organizacao_id' => $this->orgB->id]), 422, 'validacao_falhou');
-        $this->assertErroApi($this->criar($this->superadmin), 422, 'validacao_falhou');
+        // Etapa 24 (invertido): o superadmin não cria dispositivo (antes: 422 sem organizacao_id, 201 com ela).
+        $this->assertErroApiSemDetalhes($this->criar($this->superadmin), 403, 'acesso_negado');
         $this->assertErroApi($this->criar($this->adminA, ['tipo' => 'virtual']), 422, 'validacao_falhou');
 
         foreach (['token_hash' => 'x', 'firmware' => '1.0', 'rssi' => -50, 'token' => 'x'] as $campo => $valor) {
@@ -132,7 +133,8 @@ class DispositivosAdminTest extends TestCase
             $this->assertObjectHasProperty($campo, $corpo->erro->detalhes);
         }
 
-        $this->criar($this->superadmin, ['organizacao_id' => $this->orgB->id])->assertCreated()->assertJsonPath('dispositivo.organizacao.id', $this->orgB->id);
+        $this->assertErroApiSemDetalhes($this->criar($this->superadmin, ['organizacao_id' => $this->orgB->id]), 403, 'acesso_negado');
+        $this->assertSame(0, Dispositivo::count());
     }
 
     public function test_codigo_e_unico_na_organizacao(): void
@@ -153,7 +155,7 @@ class DispositivosAdminTest extends TestCase
             ->assertOk()->assertJsonPath('dispositivo.codigo', 'ESP-A2');
 
         foreach (['tipo' => 'simulado', 'organizacao_id' => $this->orgB->id, 'firmware' => '9', 'ultimo_contato_em' => '2026-11-03T13:00:00Z', 'ativo' => false] as $campo => $valor) {
-            $corpo = $this->assertErroApi($this->como($this->superadmin)->patchJson("/api/v1/dispositivos/{$dispositivo->id}", [$campo => $valor]), 422, 'validacao_falhou');
+            $corpo = $this->assertErroApi($this->como($this->adminA)->patchJson("/api/v1/dispositivos/{$dispositivo->id}", [$campo => $valor]), 422, 'validacao_falhou');
             $this->assertObjectHasProperty($campo, $corpo->erro->detalhes);
         }
 
@@ -187,8 +189,9 @@ class DispositivosAdminTest extends TestCase
         $this->assertSame(['ESP-A'], $lista->json('dispositivos.*.codigo'));
         $lista->assertJsonPath('dispositivos.0.instalacao_ativa.lixeira.codigo', $this->lixeiraA->codigo);
 
-        $this->assertSame(['ESP-A', 'ESP-B'], $this->como($this->superadmin)->getJson('/api/v1/dispositivos')->json('dispositivos.*.codigo'));
-        $this->assertSame(['ESP-B'], $this->como($this->superadmin)->getJson('/api/v1/dispositivos?tipo=simulado')->json('dispositivos.*.codigo'));
+        // Etapa 24 (invertido): o superadmin não lista nem consulta dispositivos (antes: via os dois).
+        $this->assertErroApiSemDetalhes($this->como($this->superadmin)->getJson('/api/v1/dispositivos'), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->como($this->superadmin)->getJson("/api/v1/dispositivos/{$b->id}"), 403, 'acesso_negado');
 
         $outra = $this->como($this->adminA)->getJson("/api/v1/dispositivos/{$b->id}");
         $this->assertErroApiSemDetalhes($outra, 404, 'recurso_nao_encontrado');

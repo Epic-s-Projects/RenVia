@@ -12,7 +12,16 @@ use Tests\TestCase;
 
 /**
  * Redefinição ADMINISTRATIVA (PUT /api/v1/usuarios/{id}/senha) e troca da própria senha
- * (PUT /api/v1/auth/senha). Regras de papel do CLAUDE.md §8 e decisão 8 da Etapa 18.
+ * (PUT /api/v1/auth/senha). Regras de papel do CLAUDE.md §8.
+ *
+ * Etapa 24:
+ * - o admin NÃO escolhe a senha de outra pessoa: o Laravel gera uma senha temporária, devolvida uma
+ *   vez (200 + senha_temporaria), e o alvo volta a ficar com senha_definida_em NULL (troca obrigatória);
+ * - o superadmin não redefine a senha de NINGUÉM (403). Antes, redefinia admin e operador de qualquer
+ *   organização;
+ * - as sessões antigas do alvo caem: o AuthenticateSession do Sanctum (config/sanctum.php,
+ *   middleware.authenticate_session) guarda o hash da senha na sessão e encerra a que não confere.
+ *   Provado abaixo com cookie de sessão real, não presumido.
  */
 class RedefinirSenhaTest extends TestCase
 {
@@ -32,10 +41,7 @@ class RedefinirSenhaTest extends TestCase
     {
         $id = $alvo instanceof Usuario ? $alvo->id : $alvo;
 
-        return $this->outroNavegador()->actingAs($ator, 'web')->putJson(
-            "/api/v1/usuarios/{$id}/senha",
-            $corpo + ['password' => self::NOVA, 'password_confirmation' => self::NOVA],
-        );
+        return $this->outroNavegador()->actingAs($ator, 'web')->putJson("/api/v1/usuarios/{$id}/senha", $corpo);
     }
 
     private function assertSenha(Usuario $usuario, string $senha): void
@@ -49,12 +55,41 @@ class RedefinirSenhaTest extends TestCase
     {
         $outroAdminA = $this->criarUsuario('admin', $this->orgA, 'admin-a2@teste.invalid');
 
-        $this->redefinir($this->adminA, $this->operadorA)->assertNoContent();
-        $this->redefinir($this->adminA, $outroAdminA)->assertNoContent();
+        foreach ([$this->operadorA, $outroAdminA] as $alvo) {
+            $resposta = $this->redefinir($this->adminA, $alvo)->assertOk()
+                ->assertJsonPath('usuario.id', $alvo->id)
+                ->assertJsonPath('usuario.precisa_trocar_senha', true);
+            $this->assertStringContainsString('no-store', $resposta->headers->get('Cache-Control'));
 
-        $this->assertSenha($this->operadorA, self::NOVA);
-        $this->assertSenha($outroAdminA, self::NOVA);
-        $this->assertFalse(Hash::check(self::SENHA, $this->operadorA->fresh()->password));
+            $temporaria = $resposta->json('senha_temporaria');
+            $this->assertSenha($alvo, $temporaria);
+            $this->assertFalse(Hash::check(self::SENHA, $alvo->fresh()->password), 'a senha antiga devia deixar de valer');
+            $this->assertNull($alvo->fresh()->senha_definida_em, 'a redefinição devolve a conta ao primeiro acesso');
+        }
+    }
+
+    public function test_cada_redefinicao_gera_uma_senha_nova(): void
+    {
+        $primeira = $this->redefinir($this->adminA, $this->operadorA)->json('senha_temporaria');
+        $segunda = $this->redefinir($this->adminA, $this->operadorA)->json('senha_temporaria');
+
+        $this->assertNotSame($primeira, $segunda);
+        $this->assertSenha($this->operadorA, $segunda);
+        $this->assertFalse(Hash::check($primeira, $this->operadorA->fresh()->password));
+    }
+
+    /** Etapa 24: o admin não escolhe a senha de terceiros (nem forte, nem fraca). */
+    public function test_admin_nao_escolhe_a_senha_do_outro(): void
+    {
+        foreach ([
+            ['password' => self::NOVA, 'password_confirmation' => self::NOVA],
+            ['password' => '123'],
+            ['password_confirmation' => self::NOVA],
+        ] as $corpo) {
+            $this->assertErroApi($this->redefinir($this->adminA, $this->operadorA, $corpo), 422, 'validacao_falhou');
+        }
+        $this->assertSenha($this->operadorA, self::SENHA);
+        $this->assertNotNull($this->operadorA->fresh()->senha_definida_em);
     }
 
     public function test_admin_nao_alcanca_usuario_de_outra_organizacao_nem_conhecendo_o_id(): void
@@ -88,20 +123,19 @@ class RedefinirSenhaTest extends TestCase
         $this->assertErroApiSemDetalhes($this->redefinir($this->superadmin, $this->superadmin), 403, 'acesso_negado');
     }
 
-    public function test_superadmin_redefine_admin_e_operador_de_qualquer_organizacao(): void
-    {
-        $this->redefinir($this->superadmin, $this->adminB)->assertNoContent();
-        $this->redefinir($this->superadmin, $this->operadorA)->assertNoContent();
-
-        $this->assertSenha($this->adminB, self::NOVA);
-        $this->assertSenha($this->operadorA, self::NOVA);
-    }
-
-    public function test_superadmin_nao_redefine_a_senha_de_outro_superadmin(): void
+    /** Etapa 24 (invertido): antes, o superadmin redefinia admin e operador de qualquer organização. */
+    public function test_superadmin_nao_redefine_a_senha_de_ninguem(): void
     {
         $outroSuper = $this->criarUsuario('superadmin', null, 'super2@teste.invalid');
 
-        $this->assertErroApiSemDetalhes($this->redefinir($this->superadmin, $outroSuper), 403, 'acesso_negado');
+        foreach ([$this->adminB, $this->operadorA, $outroSuper, 999999] as $alvo) {
+            $resposta = $this->redefinir($this->superadmin, $alvo);
+            $this->assertErroApiSemDetalhes($resposta, 403, 'acesso_negado');
+            $resposta->assertJsonMissingPath('senha_temporaria');
+        }
+
+        $this->assertSenha($this->adminB, self::SENHA);
+        $this->assertSenha($this->operadorA, self::SENHA);
         $this->assertSenha($outroSuper, self::SENHA);
     }
 
@@ -122,20 +156,9 @@ class RedefinirSenhaTest extends TestCase
         $this->assertSenha($this->operadorA, self::SENHA);
     }
 
-    public function test_senha_nova_precisa_de_confirmacao_e_tamanho_minimo(): void
-    {
-        $this->assertErroApi($this->redefinir($this->adminA, $this->operadorA, ['password_confirmation' => 'outra-coisa']), 422, 'validacao_falhou');
-        $this->assertErroApi($this->redefinir($this->adminA, $this->operadorA, ['password' => 'curta', 'password_confirmation' => 'curta']), 422, 'validacao_falhou');
-        $this->assertSenha($this->operadorA, self::SENHA);
-    }
-
     public function test_sem_sessao_responde_401(): void
     {
-        $resposta = $this->daSpa()->putJson("/api/v1/usuarios/{$this->operadorA->id}/senha", [
-            'password' => self::NOVA, 'password_confirmation' => self::NOVA,
-        ]);
-
-        $this->assertErroApiSemDetalhes($resposta, 401, 'nao_autenticado');
+        $this->assertErroApiSemDetalhes($this->daSpa()->putJson("/api/v1/usuarios/{$this->operadorA->id}/senha"), 401, 'nao_autenticado');
     }
 
     // ---- efeito nas sessões abertas -----------------------------------------------------------------
@@ -143,14 +166,23 @@ class RedefinirSenhaTest extends TestCase
     public function test_redefinicao_encerra_as_sessoes_abertas_do_alvo(): void
     {
         $sessaoDoOperador = $this->login('operador-a@teste.invalid');
-        $this->novaRequisicao()->usarCookieDeSessaoDe($sessaoDoOperador)->daSpa()->getJson('/api/v1/auth/me')->assertOk();
+        $this->novaRequisicao()->usarCookieDeSessaoDe($sessaoDoOperador)->daSpa()->getJson('/api/v1/lixeiras')->assertOk();
 
-        $this->redefinir($this->adminA, $this->operadorA)->assertNoContent();
+        $temporaria = $this->redefinir($this->adminA, $this->operadorA)->assertOk()->json('senha_temporaria');
 
-        $this->assertErroApiSemDetalhes(
-            $this->novaRequisicao()->usarCookieDeSessaoDe($sessaoDoOperador)->daSpa()->getJson('/api/v1/auth/me'),
-            401, 'nao_autenticado'
-        );
+        // A sessão antiga não acessa NADA, nem /auth/me (não vira "sessão pendente": cai).
+        foreach (['/api/v1/auth/me', '/api/v1/lixeiras'] as $rota) {
+            $this->assertErroApiSemDetalhes(
+                $this->outroNavegador()->usarCookieDeSessaoDe($sessaoDoOperador)->daSpa()->getJson($rota),
+                401, 'nao_autenticado'
+            );
+        }
+
+        // O login seguinte, com a senha temporária, entra no primeiro acesso.
+        $this->outroNavegador();
+        $this->login('operador-a@teste.invalid', $temporaria)->assertOk()->assertJsonPath('usuario.precisa_trocar_senha', true);
+        $this->outroNavegador();
+        $this->assertErroApiSemDetalhes($this->login('operador-a@teste.invalid'), 401, 'credenciais_invalidas');
     }
 
     /**
@@ -164,7 +196,7 @@ class RedefinirSenhaTest extends TestCase
     {
         $sessaoDoOperador = $this->login('operador-a@teste.invalid');
 
-        $this->redefinir($this->adminA, $this->operadorA)->assertNoContent();
+        $this->redefinir($this->adminA, $this->operadorA)->assertOk();
 
         $this->assertErroApiSemDetalhes(
             $this->novaRequisicao()->usarCookieDeSessaoDe($sessaoDoOperador)->daSpa()->getJson('/api/v1/auth/me'),
@@ -184,7 +216,26 @@ class RedefinirSenhaTest extends TestCase
 
         $this->assertSenha($this->operadorA, self::NOVA);
         // A sessão em que a troca foi feita continua válida.
-        $this->novaRequisicao()->usarCookieDeSessaoDe($login)->daSpa()->getJson('/api/v1/auth/me')->assertOk();
+        $this->novaRequisicao()->usarCookieDeSessaoDe($login)->daSpa()->getJson('/api/v1/auth/me')->assertOk()
+            ->assertJsonPath('usuario.precisa_trocar_senha', false);
+    }
+
+    /** A troca encerra as OUTRAS sessões do mesmo usuário (outro navegador). */
+    public function test_troca_da_propria_senha_encerra_as_outras_sessoes(): void
+    {
+        $outroNavegador = $this->login('operador-a@teste.invalid');
+        $this->outroNavegador();
+        $esteNavegador = $this->login('operador-a@teste.invalid');
+
+        $this->novaRequisicao()->usarCookieDeSessaoDe($esteNavegador)->daSpa()->putJson('/api/v1/auth/senha', [
+            'senha_atual' => self::SENHA, 'password' => self::NOVA, 'password_confirmation' => self::NOVA,
+        ])->assertNoContent();
+
+        $this->assertErroApiSemDetalhes(
+            $this->outroNavegador()->usarCookieDeSessaoDe($outroNavegador)->daSpa()->getJson('/api/v1/auth/me'),
+            401, 'nao_autenticado'
+        );
+        $this->outroNavegador()->usarCookieDeSessaoDe($esteNavegador)->daSpa()->getJson('/api/v1/auth/me')->assertOk();
     }
 
     public function test_troca_da_propria_senha_exige_a_senha_atual_correta(): void

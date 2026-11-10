@@ -38,17 +38,20 @@ class NenhumaCredencialVazaAdminTest extends TestCase
 
         $valoresProibidos = [self::HASH_SECRETO, 'TAG-RFID-SECRETA', 'TAG-NA-COLETA', '$2y$'];
 
+        // Etapa 24: as rotas operacionais e de usuários são vistas pelo ADMIN da organização (o
+        // superadmin recebe 403 nelas); as institucionais, pelo superadmin.
         foreach ([
-            '/api/v1/dispositivos',
-            "/api/v1/dispositivos/{$instalacao->dispositivo_id}",
-            "/api/v1/instalacoes/{$instalacao->id}",
-            "/api/v1/lixeiras/{$this->lixeiraA->id}/instalacoes",
-            "/api/v1/lixeiras/{$this->lixeiraA->id}/coletas",
-            '/api/v1/usuarios',
-            "/api/v1/usuarios/{$this->adminA->id}",
-            '/api/v1/organizacoes',
-        ] as $rota) {
-            $resposta = $this->outroNavegador()->actingAs($this->superadmin, 'web')->getJson($rota)->assertOk();
+            ['/api/v1/dispositivos', $this->adminA],
+            ["/api/v1/dispositivos/{$instalacao->dispositivo_id}", $this->adminA],
+            ["/api/v1/instalacoes/{$instalacao->id}", $this->adminA],
+            ["/api/v1/lixeiras/{$this->lixeiraA->id}/instalacoes", $this->adminA],
+            ["/api/v1/lixeiras/{$this->lixeiraA->id}/coletas", $this->adminA],
+            ['/api/v1/usuarios', $this->adminA],
+            ["/api/v1/usuarios/{$this->operadorA->id}", $this->adminA],
+            ['/api/v1/organizacoes', $this->superadmin],
+            ["/api/v1/organizacoes/{$this->orgA->id}", $this->superadmin],
+        ] as [$rota, $quem]) {
+            $resposta = $this->outroNavegador()->actingAs($quem, 'web')->getJson($rota)->assertOk();
 
             $chaves = [];
             $this->coletarChaves($resposta->json(), $chaves);

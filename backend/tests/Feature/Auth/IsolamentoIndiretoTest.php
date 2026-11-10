@@ -17,9 +17,9 @@ use Tests\TestCase;
  * instalacoes e alertas (lixeira_id) e leituras (via instalação). É o equivalente do visivelPara
  * de Usuario, Lixeira e Dispositivo, registrado como trabalho desta etapa na Etapa 18.
  *
- * O scope é LOCAL e DELEGA a Lixeira::visivelPara(): a regra do papel (superadmin vê tudo; admin e
- * operador, a própria organização; não superadmin sem organização lança exceção) existe em um
- * lugar só. Nunca é decidido por organizacao_id ser nulo.
+ * O scope é LOCAL e DELEGA a Lixeira::visivelPara(): a regra do papel (superadmin NÃO vê nada desde
+ * a Etapa 24; admin e operador, a própria organização; não superadmin sem organização lança exceção)
+ * existe em um lugar só. Nunca é decidido por organizacao_id ser nulo.
  */
 class IsolamentoIndiretoTest extends TestCase
 {
@@ -63,12 +63,13 @@ class IsolamentoIndiretoTest extends TestCase
         $this->assertSame([90], Leitura::visivelPara($this->operadorB)->pluck('ocupacao_pct')->all());
     }
 
-    public function test_superadmin_ve_as_duas_organizacoes_em_todas_as_tabelas_indiretas(): void
+    /** Etapa 24 (invertido): o superadmin não vê nada nas tabelas indiretas (antes: as duas organizações). */
+    public function test_superadmin_nao_ve_nenhuma_organizacao_nas_tabelas_indiretas(): void
     {
-        $this->assertSame(2, Instalacao::visivelPara($this->superadmin)->count());
-        $this->assertSame(2, Alerta::visivelPara($this->superadmin)->count());
-        $this->assertSame(2, Leitura::visivelPara($this->superadmin)->count());
-        $this->assertSame(Leitura::count(), Leitura::visivelPara($this->superadmin)->count());
+        $this->assertSame(0, Instalacao::visivelPara($this->superadmin)->count());
+        $this->assertSame(0, Alerta::visivelPara($this->superadmin)->count());
+        $this->assertSame(0, Leitura::visivelPara($this->superadmin)->count());
+        $this->assertSame(2, Leitura::count());
     }
 
     /** O scope compõe com os filtros da consulta: não os substitui nem é substituído por eles. */

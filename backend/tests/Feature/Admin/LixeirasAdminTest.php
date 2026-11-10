@@ -86,13 +86,13 @@ class LixeirasAdminTest extends TestCase
         $this->assertSame(0, Lixeira::where('codigo', 'NOVA-001')->count());
     }
 
-    public function test_superadmin_informa_a_organizacao(): void
+    /** Etapa 24 (invertido): o superadmin não cadastra lixeira em nenhuma organização (antes: informava qual). */
+    public function test_superadmin_nao_cadastra_lixeira(): void
     {
-        $this->assertErroApi($this->criar($this->superadmin, $this->nova()), 422, 'validacao_falhou');
-        $this->assertErroApi($this->criar($this->superadmin, $this->nova(['organizacao_id' => 999999])), 422, 'validacao_falhou');
-
-        $this->criar($this->superadmin, $this->nova(['organizacao_id' => $this->orgB->id]))
-            ->assertCreated()->assertJsonPath('lixeira.organizacao.id', $this->orgB->id);
+        foreach ([$this->nova(), $this->nova(['organizacao_id' => $this->orgB->id])] as $corpo) {
+            $this->assertErroApiSemDetalhes($this->criar($this->superadmin, $corpo), 403, 'acesso_negado');
+        }
+        $this->assertSame(0, Lixeira::where('codigo', 'NOVA-001')->count());
     }
 
     public function test_operador_nao_administra_lixeiras(): void
@@ -190,7 +190,7 @@ class LixeirasAdminTest extends TestCase
 
     public function test_organizacao_nao_muda(): void
     {
-        $this->assertErroApi($this->atualizar($this->superadmin, $this->lixeiraA, ['organizacao_id' => $this->orgB->id]), 422, 'validacao_falhou');
+        $this->assertErroApi($this->atualizar($this->adminA, $this->lixeiraA, ['organizacao_id' => $this->orgB->id]), 422, 'validacao_falhou');
         $this->assertSame($this->orgA->id, $this->lixeiraA->fresh()->organizacao_id);
     }
 
@@ -203,7 +203,11 @@ class LixeirasAdminTest extends TestCase
         $this->assertErroApiSemDetalhes($this->como($this->adminA)->postJson("/api/v1/lixeiras/{$this->lixeiraB->id}/desativar"), 404, 'recurso_nao_encontrado');
         $this->assertNotSame('invadida', $this->lixeiraB->fresh()->descricao);
 
-        $this->atualizar($this->superadmin, $this->lixeiraB, ['descricao' => 'pelo superadmin'])->assertOk();
+        // Etapa 24 (invertido): o superadmin também não edita nem desativa (antes: editava).
+        $this->assertErroApiSemDetalhes($this->atualizar($this->superadmin, $this->lixeiraB, ['descricao' => 'pelo superadmin']), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->como($this->superadmin)->postJson("/api/v1/lixeiras/{$this->lixeiraB->id}/desativar"), 403, 'acesso_negado');
+        $this->assertNotSame('pelo superadmin', $this->lixeiraB->fresh()->descricao);
+        $this->assertTrue($this->lixeiraB->fresh()->ativo);
     }
 
     // ---- ativar / desativar -------------------------------------------------------------------------

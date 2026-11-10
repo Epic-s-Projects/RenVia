@@ -11,7 +11,8 @@ use Tests\TestCase;
 /**
  * GET /api/v1/lixeiras/{id} (Etapa 19, docs/api/contrato-consultas.md §4).
  *
- * O isolamento por ID entre organizações (404 idêntico a id inexistente, superadmin vê as duas)
+ * O isolamento por ID entre organizações (404 idêntico a id inexistente; desde a Etapa 24 o superadmin
+ * recebe 403 em todas)
  * também é provado em tests/Feature/Auth/IsolamentoOrganizacaoTest.php, contra esta mesma rota.
  */
 class LixeiraDetalheTest extends TestCase

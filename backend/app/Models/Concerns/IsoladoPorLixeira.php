@@ -11,9 +11,9 @@ use Illuminate\Database\Eloquent\Builder;
  * CLAUDE.md §7): Instalacao e Alerta têm lixeira_id; Leitura chega por Instalacao.
  *
  * Complementa IsoladoPorOrganizacao (que é para quem tem organizacao_id). Não repete a regra do
- * papel: DELEGA a Lixeira::visivelPara(), então quem decide "superadmin vê tudo, admin e operador
- * veem a própria organização, não superadmin sem organização lança exceção" continua sendo um
- * lugar só. Também é um scope LOCAL, chamado explicitamente, e não um Global Scope.
+ * papel: DELEGA a Lixeira::visivelPara(), então quem decide "superadmin não vê nada (Etapa 24),
+ * admin e operador veem a própria organização, não superadmin sem organização lança exceção"
+ * continua sendo um lugar só. Também é um scope LOCAL, chamado explicitamente, e não um Global Scope.
  *
  * Uso: Alerta::visivelPara($request->user())->where(...)->paginate().
  *

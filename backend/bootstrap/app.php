@@ -2,6 +2,8 @@
 
 use App\Http\Middleware\AutenticarDispositivo;
 use App\Http\Middleware\ExigirCorpoJson;
+use App\Http\Middleware\ExigirPapelOrganizacional;
+use App\Http\Middleware\ExigirSenhaDefinida;
 use App\Http\Middleware\GarantirAcessoAtivo;
 use App\Http\Respostas\ErroApi;
 use Illuminate\Foundation\Application;
@@ -22,6 +24,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'dispositivo' => AutenticarDispositivo::class,
             'corpo.json' => ExigirCorpoJson::class,
             'usuario.ativo' => GarantirAcessoAtivo::class,
+            // Etapa 24: primeiro acesso (403 senha_pendente) e isolamento institucional do
+            // superadmin (403 acesso_negado nas rotas operacionais e de usuários).
+            'senha.definida' => ExigirSenhaDefinida::class,
+            'papel.organizacional' => ExigirPapelOrganizacional::class,
         ]);
 
         // Etapa 18: o padrão do Laravel manda o visitante não autenticado para route('login'),

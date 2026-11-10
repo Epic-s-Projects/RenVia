@@ -66,6 +66,33 @@ class ErroApi
     }
 
     /**
+     * 403 do SUPERADMIN numa rota operacional ou de usuários (Etapa 24, middleware
+     * papel.organizacional). O código é o mesmo acesso_negado de qualquer recusa por papel; a
+     * mensagem explica a regra. Vem antes de qualquer busca: não distingue id existente de inexistente.
+     */
+    public static function superadminSemAcessoOperacional(): JsonResponse
+    {
+        return self::resposta(
+            403,
+            'acesso_negado',
+            'O superadmin administra apenas o cadastro institucional das organizações. Os dados e as operações de cada organização pertencem aos administradores dela.'
+        );
+    }
+
+    /**
+     * 403 de quem ainda não definiu a própria senha (Etapa 24, middleware senha.definida). Código
+     * próprio e estável: o React decide por ele, nunca pela mensagem.
+     */
+    public static function senhaPendente(): JsonResponse
+    {
+        return self::resposta(
+            403,
+            'senha_pendente',
+            'Defina sua senha pessoal antes de usar a plataforma (PUT /api/v1/auth/senha).'
+        );
+    }
+
+    /**
      * Login recusado. Resposta IDÊNTICA para e-mail inexistente, senha errada, usuário inativo e
      * organização inativa, para não revelar quais e-mails existem (Etapa 18, decisão 4).
      */

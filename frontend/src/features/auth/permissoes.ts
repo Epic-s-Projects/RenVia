@@ -1,16 +1,26 @@
 import type { Papel } from '@/api/tipos'
 
 /**
- * O que cada papel PODE VER ou ACIONAR na interface (contrato-administracao §1).
+ * O que cada papel PODE VER ou ACIONAR na interface (contrato-administracao §1, Etapa 24).
  * Isto só decide o que OFERECER: esconder botão não é autorização. O servidor decide, e toda ação
  * trata o 403 mesmo assim (api/erros.ts).
+ *
+ * Etapa 24: o superadmin é administrador INSTITUCIONAL. Ele não vê nada operacional nem administra
+ * usuários; só organizações e o administrador inicial de cada uma. A decisão é sempre pelo PAPEL,
+ * nunca por `organizacao` ser `null`.
  */
 
-/** Cria e edita lixeiras, dispositivos e instalações; administra usuários. Operador só lê. */
-export const podeAdministrar = (papel: Papel): boolean => papel === 'superadmin' || papel === 'admin'
+/** Monitoramento e operação (lixeiras, alertas, coletas, dispositivos): admin e operador. Superadmin: não. */
+export const podeVerOperacao = (papel: Papel): boolean => papel === 'admin' || papel === 'operador'
 
-/** Organizações: só o superadmin (admin e operador recebem 403 em todas as rotas). */
+/** Cria e edita lixeiras, dispositivos e instalações. Só o admin da organização. */
+export const podeAdministrar = (papel: Papel): boolean => papel === 'admin'
+
+/** Organizações e administrador inicial: só o superadmin (admin e operador recebem 403). */
 export const podeAdministrarOrganizacoes = (papel: Papel): boolean => papel === 'superadmin'
 
-/** Usuários: superadmin e admin; operador recebe 403. */
-export const podeAdministrarUsuarios = (papel: Papel): boolean => podeAdministrar(papel)
+/** Usuários da organização: só o admin (operador e superadmin recebem 403). */
+export const podeAdministrarUsuarios = (papel: Papel): boolean => papel === 'admin'
+
+/** Tela inicial de cada papel. */
+export const inicioDoPapel = (papel: Papel): string => (papel === 'superadmin' ? '/organizacoes' : '/lixeiras')

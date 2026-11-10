@@ -61,10 +61,13 @@ Público. Limite: 5 requisições por minuto por e-mail + IP.
 
 ```json
 {"usuario": {"id": 2, "name": "Admin", "email": "admin@renvia.invalid", "papel": "admin",
+             "precisa_trocar_senha": false,
              "organizacao": {"id": 1, "nome": "FHO — Fundação Hermínio Ometto"}}}
 ```
 
-`papel` ∈ `superadmin`, `admin`, `operador`. Para o superadmin, `organizacao` é `null`: ele não pertence a uma organização e vê todas.
+`papel` ∈ `superadmin`, `admin`, `operador`. Para o superadmin, `organizacao` é `null`: ele não pertence a uma organização. **Desde a Etapa 24 isso não significa "vê todas"**: o superadmin é administrador **institucional** e recebe 403 em toda rota operacional e de usuários (§2.7). O frontend escolhe o shell pelo **papel**, nunca por `organizacao` ser `null`.
+
+`precisa_trocar_senha` (Etapa 24): `true` enquanto a senha atual for a **temporária**, gerada por outra pessoa (cadastro ou redefinição administrativa). O login funciona normalmente; o resto da API fica bloqueado até a troca (§2.6).
 
 Falha de credencial: **401 `credenciais_invalidas`**, com a **mesma** resposta para e-mail inexistente, senha errada, usuário desativado e organização desativada (o servidor não revela qual foi a causa).
 
@@ -74,37 +77,58 @@ Autenticado. Sem corpo. **204.** Encerra a sessão e troca o token CSRF: peça u
 
 ### 2.3 `GET /api/v1/auth/me`
 
-Autenticado. **200**, com o mesmo corpo do login. É como o React descobre, ao abrir, se ainda há sessão (200) ou não (401).
+Autenticado. **200**, com o mesmo corpo do login. É como o React descobre, ao abrir, se ainda há sessão (200) ou não (401), e se precisa levar o usuário à tela de primeiro acesso (`precisa_trocar_senha`), sem provocar uma requisição proibida. Disponível também com a senha pendente.
 
 ### 2.4 `PUT /api/v1/auth/senha`
 
-Autenticado. O usuário troca a **própria** senha.
+Autenticado. O usuário troca a **própria** senha. Serve à troca voluntária e ao **primeiro acesso** (§2.6), em que a "senha atual" é a temporária recebida. Disponível também com a senha pendente.
 
 ```json
 {"senha_atual": "...", "password": "nova-senha", "password_confirmation": "nova-senha"}
 ```
 
-**204.** A senha nova tem no mínimo 8 caracteres e deve ser diferente da atual. A sessão atual continua; as **outras** sessões do usuário são encerradas.
+**204.** A senha nova tem no mínimo 8 caracteres e deve ser diferente da atual (senha atual errada: 422 em `senha_atual`). Grava `usuarios.senha_definida_em = agora`; uma troca voluntária posterior atualiza o instante e **nunca** volta a exigir troca. A sessão atual continua; as **outras** sessões do usuário são encerradas (AuthenticateSession, provado em teste com cookie real).
 
 ### 2.5 `PUT /api/v1/usuarios/{id}/senha`
 
-Autenticado. **Redefinição administrativa**: não há recuperação de senha por e-mail; um administrador define a senha nova e a comunica ao usuário.
+Autenticado. **Redefinição administrativa**: não há recuperação de senha por e-mail. **Etapa 24: o admin NÃO escolhe a senha.** O corpo é **vazio**; o servidor gera uma senha temporária forte, substitui o hash, devolve a conta ao primeiro acesso (`senha_definida_em = NULL`) e a mostra **uma única vez**:
+
+**200** (`Cache-Control: no-store`):
 
 ```json
-{"password": "nova-senha", "password_confirmation": "nova-senha"}
+{"usuario": {"id": 7, "name": "...", "email": "...", "papel": "operador", "precisa_trocar_senha": true,
+             "organizacao": {"id": 1, "nome": "..."}, "ativo": true, "criado_em": "..."},
+ "senha_temporaria": "Kq7m-Xa4P-ru9T-Bz2W"}
 ```
 
-**204.** As sessões abertas do usuário-alvo são encerradas.
+As sessões abertas do usuário-alvo são encerradas na próxima requisição delas (401). No próximo login, com a temporária, ele cai no primeiro acesso (§2.6).
 
 | Quem chama | Pode redefinir a senha de |
 |---|---|
 | admin | admins e operadores da **própria** organização, exceto a si mesmo |
-| superadmin | admins e operadores de **qualquer** organização; **nunca** de outro superadmin |
+| superadmin | **ninguém** (403, Etapa 24; antes: admins e operadores de qualquer organização) |
 | operador | ninguém (403) |
 
 Usuário de outra organização, ou inexistente: **404 `recurso_nao_encontrado`**, a mesma resposta nos dois casos. Para trocar a própria senha, use o §2.4.
 
-Os campos `papel` e `organizacao_id` são **proibidos** neste corpo e no do §2.4: enviá-los dá 422, e nada é alterado.
+`password`, `password_confirmation`, `papel`, `organizacao_id` e `senha_definida_em` são **proibidos** neste corpo (422, nada é alterado). No §2.4 também `papel` e `organizacao_id`.
+
+### 2.6 Primeiro acesso (Etapa 24)
+
+Toda conta criada por **outra pessoa** (admin criando admin ou operador, superadmin designando o administrador inicial) e toda redefinição administrativa deixam `usuarios.senha_definida_em = NULL`. Enquanto estiver assim:
+
+- o login funciona e devolve `precisa_trocar_senha: true`;
+- só respondem `GET /auth/me`, `PUT /auth/senha` e `POST /auth/logout`;
+- **toda** outra rota de usuário responde **403 `senha_pendente`** (middleware `senha.definida`, no backend; não depende do React);
+- ao concluir o §2.4 (informando a temporária como `senha_atual`), o acesso normal é liberado na **mesma** sessão.
+
+A senha temporária é gerada pelo Laravel (CSPRNG, 16 símbolos sem caracteres ambíguos, em 4 grupos), só o hash é gravado, e o texto claro sai **apenas** na resposta da operação que a gerou. Contas anteriores à Etapa 24 e as dos seeders de demonstração já têm a senha definida.
+
+**Limitação conscientemente aceita (escopo acadêmico):** quem recebe a senha temporária ao cadastrar pode conhecê-la até o destinatário fazer a primeira troca. Uma evolução futura pode usar um convite enviado a um canal verificado do destinatário.
+
+### 2.7 Superadmin (Etapa 24)
+
+O superadmin administra **só o cadastro institucional**: organizações e o administrador inicial de cada uma (`contrato-administracao.md` §3). Em **toda** rota operacional (lixeiras, leituras, alertas, coletas, dispositivos, instalações) e de usuários (`/usuarios`, inclusive a redefinição de senha), ele recebe **403 `acesso_negado`**, antes de qualquer busca: a resposta é a mesma para id existente, inexistente ou de qualquer organização, e nunca uma lista vazia. Isso vale também fora do React (chamada direta à API).
 
 ---
 
@@ -116,7 +140,8 @@ Além dos erros gerais do contrato de telemetria §4.2 (404 de rota, 405, 413, 4
 |---|---|---|---|
 | 401 | `nao_autenticado` | Sem sessão, sessão expirada, ou sessão encerrada (logout, senha alterada, usuário ou organização desativados) | Ir para a tela de login |
 | 401 | `credenciais_invalidas` | Login recusado (§2.1) | Mostrar "e-mail ou senha inválidos" |
-| 403 | `acesso_negado` | O papel do usuário não permite a ação; ou login vindo de origem não autorizada (§1.1) | Mostrar a mensagem; não repetir |
+| 403 | `acesso_negado` | O papel do usuário não permite a ação (inclui o superadmin em rota operacional ou de usuários, §2.7); ou login vindo de origem não autorizada (§1.1) | Mostrar a mensagem; não repetir |
+| 403 | `senha_pendente` | A senha ainda é a temporária (§2.6) | Levar à tela "Crie sua senha pessoal"; não é falta de permissão |
 | 404 | `recurso_nao_encontrado` | O registro não existe **ou** é de outra organização | Tratar como inexistente |
 | 419 | `csrf_invalido` | Falta o `X-XSRF-TOKEN`, ou o token expirou | Chamar `/sanctum/csrf-cookie` e repetir a requisição uma vez |
 | 422 | `validacao_falhou` | Corpo inválido; `detalhes` traz as mensagens por campo | Mostrar os erros nos campos |

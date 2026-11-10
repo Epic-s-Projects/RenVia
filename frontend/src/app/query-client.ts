@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ErroApi, ErroConexao, ehErroApi } from '@/api/cliente'
+import type { Usuario } from '@/api/tipos'
 import { CHAVE_SESSAO } from '@/features/auth/sessao'
 
 /**
@@ -10,6 +11,8 @@ import { CHAVE_SESSAO } from '@/features/auth/sessao'
  *   aba, senha trocada, usuário/organização desativados). A sessão em cache vira `null` e a
  *   RotaProtegida leva para o login. O 401 `credenciais_invalidas` do login NÃO passa por aqui:
  *   é um erro do formulário.
+ * - 403 `senha_pendente` (Etapa 24): marca a sessão como "precisa trocar a senha"; as guardas de rota
+ *   levam à tela de primeiro acesso. Sem toast.
  * - 403 `acesso_negado`: avisa e não repete.
  * - 404 / 422: tratados pela tela que os recebe (inexistente; erros por campo).
  * - 419: resolvido no cliente HTTP (renova o CSRF e repete uma vez).
@@ -22,6 +25,17 @@ function tratarErroGlobal(erro: unknown, cliente: QueryClient): void {
     if (cliente.getQueryData(CHAVE_SESSAO)) {
       cliente.setQueryData(CHAVE_SESSAO, null)
       toast.info('Sua sessão terminou. Entre novamente para continuar.', { id: 'sessao-encerrada' })
+    }
+    return
+  }
+  // Etapa 24 (ponto ÚNICO): o servidor diz que a senha ainda é a temporária (por exemplo, um admin a
+  // redefiniu enquanto esta aba estava aberta). A sessão em cache passa a "precisa trocar" e as
+  // guardas de rota levam à tela "Crie sua senha pessoal". Não é "acesso negado": sem toast de 403.
+  if (ehErroApi(erro, 403, 'senha_pendente')) {
+    const sessao = cliente.getQueryData<Usuario | null>(CHAVE_SESSAO)
+    if (sessao && !sessao.precisa_trocar_senha) {
+      const pendente: Usuario = { ...sessao, precisa_trocar_senha: true }
+      cliente.setQueryData(CHAVE_SESSAO, pendente)
     }
     return
   }

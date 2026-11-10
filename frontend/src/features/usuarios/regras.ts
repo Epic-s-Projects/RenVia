@@ -3,11 +3,14 @@ import type { Papel, Usuario, UsuarioAdm } from '@/api/tipos'
 /**
  * Regras de papel da administração de usuários (CLAUDE.md §8). O SERVIDOR é a garantia (403/409);
  * aqui só se decide o que OFERECER e o que EXPLICAR antes de o servidor recusar.
+ *
+ * Etapa 24: só o ADMIN administra usuários, e só os da própria organização (a lista nunca traz
+ * superadmins). O superadmin não chega a esta tela.
  */
 
 /**
  * Papéis que um formulário pode atribuir. NUNCA inclui `superadmin`: nenhum superadmin é criado nem
- * promovido pela API, nem pelo próprio superadmin (o único caminho é o seeder).
+ * promovido pela API (o único caminho é o seeder).
  */
 export const PAPEIS_ATRIBUIVEIS = ['admin', 'operador'] as const satisfies readonly Papel[]
 
@@ -36,10 +39,10 @@ const SEM_SUPERADMIN = 'Superadmins não são administrados por esta tela (nem p
 
 export function permissoesSobre(alvo: UsuarioAdm, ator: Usuario, todos: readonly UsuarioAdm[]): PermissoesSobreUsuario {
   const proprio = alvo.id === ator.id
+  // Defensivo: a lista do admin nunca traz superadmin (o scope do servidor o esconde).
   const superadmin = alvo.papel === 'superadmin'
   return {
-    // O superadmin edita o PRÓPRIO nome e e-mail; outro superadmin, não (403).
-    editar: superadmin && !proprio ? SEM_SUPERADMIN : null,
+    editar: superadmin ? SEM_SUPERADMIN : null,
     editarPapel: proprio ? 'Ninguém muda o próprio papel.' : superadmin ? SEM_SUPERADMIN : null,
     desativar: proprio
       ? 'Você não pode desativar a si mesmo.'
@@ -48,11 +51,11 @@ export function permissoesSobre(alvo: UsuarioAdm, ator: Usuario, todos: readonly
         : ehUltimoAdminAtivo(alvo, todos)
           ? `É o último administrador ativo de ${alvo.organizacao?.nome}. Ative ou crie outro administrador antes.`
           : null,
-    // Redefinição administrativa: nunca a própria conta (a troca da própria senha exige a senha atual) e nunca de superadmin.
+    // Redefinição administrativa: nunca a própria conta (a troca da própria senha exige a senha atual).
     redefinirSenha: proprio
-      ? 'A redefinição administrativa não vale para a sua conta: a troca da própria senha exige a senha atual.'
+      ? 'A redefinição administrativa não vale para a sua conta: use "Alterar minha senha", que exige a senha atual.'
       : superadmin
-        ? 'Ninguém redefine a senha de um superadmin por aqui.'
+        ? SEM_SUPERADMIN
         : null,
   }
 }

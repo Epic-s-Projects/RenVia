@@ -80,8 +80,10 @@ class NenhumaCredencialVazaTest extends TestCase
     {
         $caminho = str_replace('{lixeira}', (string) $this->lixeiraA->id, $caminho);
 
-        // Superadmin: o papel que enxerga mais, o pior caso para um vazamento.
-        $resposta = $this->actingAs($this->superadmin, 'web')->getJson($caminho)->assertOk();
+        // Etapa 24: o superadmin não enxerga mais nada operacional (403). O pior caso para um vazamento
+        // passa a ser o admin da organização, que vê tudo dela.
+        $this->actingAs($this->superadmin, 'web')->getJson($caminho)->assertForbidden();
+        $resposta = $this->novaRequisicao()->actingAs($this->adminA, 'web')->getJson($caminho)->assertOk();
         $corpo = $resposta->getContent();
 
         $this->assertNotSame([], $this->chaves($resposta->json()), 'a resposta devia ter conteúdo');

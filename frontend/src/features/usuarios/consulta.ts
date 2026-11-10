@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api/cliente'
+import { useEmissaoDeSegredo } from '@/api/emissaoDeSegredo'
 import { useAcaoAdm } from '@/api/mutacoes'
 import { buscarTodasPaginas } from '@/api/paginacao'
-import type { UsuarioAdm } from '@/api/tipos'
+import type { RespostaUsuarioComSenha, UsuarioAdm } from '@/api/tipos'
 
 export const CHAVE_USUARIOS = ['usuarios'] as const
 
-/** Todos os usuários visíveis (o admin só vê a própria organização, sem superadmins). Operador: 403. */
+/** Usuários da organização do admin (sem superadmins). Operador e superadmin: 403 (Etapa 24). */
 export function useUsuariosAdm(habilitada = true) {
   return useQuery({
     queryKey: CHAVE_USUARIOS,
@@ -15,21 +16,32 @@ export function useUsuariosAdm(habilitada = true) {
   })
 }
 
-/** `papel` e `organizacao_id` são proibidos no PATCH e `organizacao_id` não existe para admin: o corpo só leva o permitido. */
+/**
+ * Etapa 24: quem cadastra NÃO escolhe a senha (o servidor gera a temporária e recusa `password`), e a
+ * organização é sempre a do admin logado (`organizacao_id` = 422).
+ */
 export interface CorpoNovoUsuario {
   name: string
   email: string
-  password: string
-  password_confirmation: string
   papel: 'admin' | 'operador'
-  /** Só o superadmin envia (obrigatório para ele); admin e operador: 422. */
-  organizacao_id?: number
 }
 
 export type CorpoEdicaoUsuario = Partial<{ name: string; email: string; papel: 'admin' | 'operador' }>
 
-export function useCriarUsuario() {
-  return useAcaoAdm((corpo: CorpoNovoUsuario) => api.post<{ usuario: UsuarioAdm }>('/api/v1/usuarios', corpo), [CHAVE_USUARIOS])
+/** Cria a conta; a resposta traz a senha temporária, UMA vez. */
+export const criarUsuario = async (corpo: CorpoNovoUsuario): Promise<RespostaUsuarioComSenha> =>
+  (await api.postCompleto<RespostaUsuarioComSenha>('/api/v1/usuarios', corpo)).dados
+
+/** Redefinição administrativa: corpo VAZIO; o servidor gera a nova senha temporária e encerra as sessões da pessoa. */
+export const redefinirSenha = async (id: number): Promise<RespostaUsuarioComSenha> =>
+  (await api.put<RespostaUsuarioComSenha>(`/api/v1/usuarios/${id}/senha`, undefined))
+
+/**
+ * Criar e redefinir devolvem a senha temporária EM CLARO: NÃO passam por `useMutation` (o cache de
+ * mutações a reteria). Mesma regra do token de dispositivo (useEmissaoDeSegredo).
+ */
+export function useEmissaoDeSenha<V>(executar: (variaveis: V) => Promise<RespostaUsuarioComSenha>) {
+  return useEmissaoDeSegredo(executar, [CHAVE_USUARIOS])
 }
 
 export function useAtualizarUsuario(id: number) {
@@ -40,13 +52,5 @@ export function useAlternarUsuario() {
   return useAcaoAdm(
     ({ id, ativo }: { id: number; ativo: boolean }) => api.post<{ usuario: UsuarioAdm }>(`/api/v1/usuarios/${id}/${ativo ? 'ativar' : 'desativar'}`),
     [CHAVE_USUARIOS],
-  )
-}
-
-/** Redefinição administrativa (204). Encerra as outras sessões do usuário. */
-export function useRedefinirSenha(id: number) {
-  return useAcaoAdm(
-    (senha: { password: string; password_confirmation: string }) => api.put<undefined>(`/api/v1/usuarios/${id}/senha`, senha),
-    [],
   )
 }

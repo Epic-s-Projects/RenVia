@@ -38,6 +38,15 @@ CREATE TABLE usuarios (
     -- Data/hora da última alteração; mantida pelo Laravel/Eloquent.
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
+    -- Momento em que o PRÓPRIO usuário definiu a senha atual (Etapa 24).
+    -- NULL: a senha atual foi gerada por terceiro (cadastro ou redefinição administrativa)
+    -- e precisa ser trocada antes de usar a plataforma. Não é histórico de trocas.
+    -- Fica depois de updated_at porque foi acrescentada por ALTER TABLE ... ADD COLUMN
+    -- (migration 2026_11_10_000001), que põe a coluna no fim; a validação compara a posição.
+    -- Contas anteriores à Etapa 24 receberam senha_definida_em = created_at (convenção de
+    -- compatibilidade, não o instante real comprovado em que a senha foi escolhida).
+    senha_definida_em TIMESTAMPTZ NULL,
+
     -- PRIMARY KEY: identifica unicamente cada usuário.
     CONSTRAINT pk_usuarios
         PRIMARY KEY (id),

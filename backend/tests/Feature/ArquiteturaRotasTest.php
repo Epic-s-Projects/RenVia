@@ -65,6 +65,65 @@ class ArquiteturaRotasTest extends TestCase
         }
     }
 
+    /** Etapa 24: as ÚNICAS rotas de usuário liberadas a quem ainda não definiu a senha (primeiro acesso). */
+    private const PRIMEIRO_ACESSO = [
+        'POST api/v1/auth/logout',
+        'GET api/v1/auth/me',
+        'PUT api/v1/auth/senha',
+    ];
+
+    /**
+     * Etapa 24: as ÚNICAS rotas de usuário que o superadmin alcança (cadastro institucional). Todas as
+     * outras rotas de usuário exigem papel.organizacional (403 ao superadmin).
+     */
+    private const INSTITUCIONAIS = [
+        'GET api/v1/organizacoes',
+        'POST api/v1/organizacoes',
+        'GET api/v1/organizacoes/{id}',
+        'PATCH api/v1/organizacoes/{id}',
+        'POST api/v1/organizacoes/{id}/ativar',
+        'POST api/v1/organizacoes/{id}/desativar',
+        'POST api/v1/organizacoes/{id}/administrador-inicial',
+        'PATCH api/v1/organizacoes/{id}/administrador-inicial',
+        'POST api/v1/organizacoes/{id}/administrador-inicial/senha',
+    ];
+
+    /**
+     * Etapa 24: barreira contra esquecer as duas regras novas numa rota nova de usuário.
+     * - senha.definida em toda rota de usuário, menos as três do primeiro acesso;
+     * - papel.organizacional em toda rota de usuário, menos as do primeiro acesso e as institucionais.
+     * E nenhuma das duas numa rota de dispositivo (outro fluxo de autenticação).
+     */
+    public function test_rotas_de_usuario_exigem_senha_definida_e_isolam_o_superadmin(): void
+    {
+        foreach ($this->rotasDaApi() as $rota) {
+            $middleware = $rota->gatherMiddleware();
+            $nome = $this->nome($rota);
+
+            if (in_array('dispositivo', $middleware, true) || in_array($nome, self::PUBLICAS, true)) {
+                $this->assertNotContains('senha.definida', $middleware, "{$nome}: rota de dispositivo/pública com senha.definida.");
+                $this->assertNotContains('papel.organizacional', $middleware, "{$nome}: rota de dispositivo/pública com papel.organizacional.");
+
+                continue;
+            }
+
+            if (in_array($nome, self::PRIMEIRO_ACESSO, true)) {
+                $this->assertNotContains('senha.definida', $middleware, "{$nome}: o primeiro acesso não pode exigir a senha já definida.");
+                $this->assertNotContains('papel.organizacional', $middleware, "{$nome}: o superadmin também usa as rotas da própria sessão.");
+
+                continue;
+            }
+
+            $this->assertContains('senha.definida', $middleware, "{$nome}: rota de usuário sem senha.definida.");
+
+            if (in_array($nome, self::INSTITUCIONAIS, true)) {
+                $this->assertNotContains('papel.organizacional', $middleware, "{$nome}: rota institucional barrando o superadmin.");
+            } else {
+                $this->assertContains('papel.organizacional', $middleware, "{$nome}: rota operacional ou de usuários sem papel.organizacional (o superadmin a alcançaria).");
+            }
+        }
+    }
+
     /** O stateful do Sanctum NÃO pode estar no grupo "api" inteiro: atingiria a telemetria. */
     public function test_stateful_do_sanctum_nao_esta_no_grupo_api(): void
     {
@@ -150,6 +209,10 @@ class ArquiteturaRotasTest extends TestCase
             'PATCH api/v1/organizacoes/{id}',
             'POST api/v1/organizacoes/{id}/ativar',
             'POST api/v1/organizacoes/{id}/desativar',
+            // Etapa 24: administrador inicial (institucional, só superadmin).
+            'POST api/v1/organizacoes/{id}/administrador-inicial',
+            'PATCH api/v1/organizacoes/{id}/administrador-inicial',
+            'POST api/v1/organizacoes/{id}/administrador-inicial/senha',
         ];
 
         $encontradas = array_map(fn (Rota $rota) => $this->nome($rota), $this->rotasDaApi());

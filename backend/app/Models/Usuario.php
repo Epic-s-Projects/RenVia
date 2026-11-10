@@ -45,14 +45,29 @@ class Usuario extends Authenticatable
         'password',
     ];
 
+    /**
+     * senha_definida_em (Etapa 24) NÃO está no $fillable: só o fluxo de senha a grava, por forceFill.
+     * NULL = a senha atual foi gerada por terceiro (cadastro ou redefinição administrativa) e precisa
+     * ser trocada no primeiro acesso.
+     */
     protected function casts(): array
     {
         return [
             'password' => 'hashed',
             'ativo' => 'boolean',
+            'senha_definida_em' => 'datetime',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
+    }
+
+    /**
+     * O usuário ainda não definiu a própria senha (Etapa 24). Enquanto true, o middleware
+     * senha.definida só libera /auth/me, /auth/senha e /auth/logout.
+     */
+    public function precisaTrocarSenha(): bool
+    {
+        return $this->senha_definida_em === null;
     }
 
     public function ehSuperadmin(): bool

@@ -5,6 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\Dispositivo;
 use App\Models\Instalacao;
 use App\Models\Usuario;
+use App\Services\InstalacaoService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -86,9 +87,10 @@ class InstalacoesAdminTest extends TestCase
     {
         $dispositivoB = $this->novoDispositivo($this->orgB, 'ESP-B');
 
-        // O superadmin enxerga os dois, mas não pode misturar organizações (CLAUDE.md §7).
-        $corpo = $this->assertErroApi($this->criar($this->superadmin, ['dispositivo_id' => $dispositivoB->id, 'lixeira_id' => $this->lixeiraA->id]), 422, 'validacao_falhou');
-        $this->assertSame(['O dispositivo e a lixeira devem pertencer à mesma organização.'], $corpo->erro->detalhes->lixeira_id);
+        // Etapa 24: o superadmin (que antes enxergava os dois e chegava à regra da mesma organização)
+        // agora recebe 403 antes de qualquer busca. A regra continua no InstalacaoService, provada
+        // direto em test_service_recusa_dispositivo_e_lixeira_de_organizacoes_diferentes.
+        $this->assertErroApiSemDetalhes($this->criar($this->superadmin, ['dispositivo_id' => $dispositivoB->id, 'lixeira_id' => $this->lixeiraA->id]), 403, 'acesso_negado');
 
         // O admin nem enxerga o dispositivo da outra organização: mesma resposta de um id inexistente.
         $outra = $this->criar($this->adminA, ['dispositivo_id' => $dispositivoB->id, 'lixeira_id' => $this->lixeiraA->id]);
@@ -230,7 +232,27 @@ class InstalacoesAdminTest extends TestCase
         $this->assertErroApiSemDetalhes($this->como($this->adminA)->getJson("/api/v1/lixeiras/{$this->lixeiraB->id}/instalacoes"), 404, 'recurso_nao_encontrado');
         $this->assertNull($instalacaoB->fresh()->encerrada_em);
 
-        $this->encerrar($this->superadmin, $instalacaoB->id)->assertOk();
+        // Etapa 24 (invertido): o superadmin também não encerra nem consulta (antes: encerrava).
+        $this->assertErroApiSemDetalhes($this->encerrar($this->superadmin, $instalacaoB->id), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->como($this->superadmin)->getJson("/api/v1/instalacoes/{$instalacaoB->id}"), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->como($this->superadmin)->getJson("/api/v1/lixeiras/{$this->lixeiraB->id}/instalacoes"), 403, 'acesso_negado');
+        $this->assertNull($instalacaoB->fresh()->encerrada_em);
+    }
+
+    /**
+     * CLAUDE.md §7, regra obrigatória: o schema não garante que dispositivo e lixeira sejam da mesma
+     * organização. Pela API nenhum papel chega mais a esta checagem (o scope barra antes), então ela é
+     * provada direto no Service, que é a barreira se algum caminho futuro esquecer o scope.
+     */
+    public function test_service_recusa_dispositivo_e_lixeira_de_organizacoes_diferentes(): void
+    {
+        $dispositivoB = $this->novoDispositivo($this->orgB, 'ESP-B');
+
+        $resultado = app(InstalacaoService::class)->criar($dispositivoB, $this->lixeiraA, []);
+
+        $this->assertSame(422, $resultado['status']);
+        $this->assertSame('O dispositivo e a lixeira devem pertencer à mesma organização.', $resultado['mensagem']);
+        $this->assertSame(0, Instalacao::count());
     }
 
     public function test_sem_sessao_responde_401(): void

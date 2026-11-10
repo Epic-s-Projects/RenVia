@@ -18,7 +18,15 @@ export interface Usuario {
   name: string
   email: string
   papel: Papel
-  /** `null` para o superadmin: ele não pertence a uma organização e vê todas. Não é erro. */
+  /**
+   * Etapa 24: `true` enquanto a senha for a temporária (gerada por quem cadastrou ou redefiniu). A
+   * interface leva à tela "Crie sua senha pessoal"; o backend bloqueia o resto com 403 `senha_pendente`.
+   */
+  precisa_trocar_senha: boolean
+  /**
+   * `null` para o superadmin: ele não pertence a uma organização. Desde a Etapa 24 isso NÃO significa
+   * "vê todas": ele administra só o cadastro institucional e não acessa dados operacionais.
+   */
   organizacao: OrganizacaoResumo | null
 }
 
@@ -276,6 +284,29 @@ export interface Organizacao {
   estado: string
   ativo: boolean
   criado_em: string
+  /** Etapa 24: o único dado de contas que a resposta institucional traz (contrato-administracao §3). */
+  administracao: AdministracaoOrganizacao
+}
+
+/**
+ * Situação administrativa (derivada pelo servidor):
+ * - `sem_administrador`: nunca recebeu admin; o superadmin pode designar o inicial;
+ * - `aguardando_primeiro_acesso`: o inicial foi designado e ainda não criou a senha pessoal; o
+ *   superadmin pode reemitir a senha temporária ou corrigir o e-mail;
+ * - `ativa`: algum admin já ativou a conta; a gestão passou à organização (o superadmin não age mais).
+ */
+export type SituacaoAdministrativa = 'sem_administrador' | 'aguardando_primeiro_acesso' | 'ativa'
+
+export interface AdministracaoOrganizacao {
+  situacao: SituacaoAdministrativa
+  /** Só nome, e-mail e situação da conta do administrador inicial. `null` em `sem_administrador`. */
+  administrador_inicial: { name: string; email: string; ativo: boolean; senha_pendente: boolean } | null
+}
+
+/** Designar ou reemitir (Etapa 24): a ÚNICA resposta com a senha temporária do administrador inicial. */
+export interface RespostaOrganizacaoComSenha {
+  organizacao: Organizacao
+  senha_temporaria: string
 }
 
 /** Usuário como a ADMINISTRAÇÃO o vê. `tag_rfid_uid` e senha nunca saem da API. */
@@ -286,7 +317,18 @@ export interface UsuarioAdm {
   papel: Papel
   organizacao: OrganizacaoResumo | null
   ativo: boolean
+  /** Etapa 24: conta aguardando o primeiro acesso (senha temporária ainda não trocada). */
+  precisa_trocar_senha: boolean
   criado_em: string
+}
+
+/**
+ * Criar usuário e redefinição administrativa (Etapa 24): a ÚNICA resposta com a senha temporária.
+ * Não confundir com o token Bearer do ESP32 (RespostaTokenEmitido): são credenciais independentes.
+ */
+export interface RespostaUsuarioComSenha {
+  usuario: UsuarioAdm
+  senha_temporaria: string
 }
 
 /** Dispositivo na administração. `token_hash` nunca sai; a conectividade só existe nas consultas de lixeira. */

@@ -8,7 +8,7 @@
 #   fluxo completo de cookie + CSRF (ver CLAUDE.md §9.1). Esta fumaça sobe um servidor de verdade,
 #   fala com ele por HTTP (curl, com um "navegador" que guarda cookies) e CONFERE os resultados.
 #
-# O QUE VERIFICA (11 passos; cada um compara o código HTTP e o erro.codigo esperados)
+# O QUE VERIFICA (17 passos; cada um compara o código HTTP e o erro.codigo esperados)
 #    1. preflight CORS (OPTIONS) libera a origem do React, com credenciais
 #    2. /sanctum/csrf-cookie grava XSRF-TOKEN e o cookie de sessão
 #    3. login SEM X-XSRF-TOKEN          -> 419 csrf_invalido
@@ -21,6 +21,13 @@
 #   10. /auth/me sem Accept: application/json -> 401 (e não redirecionamento nem 500)
 #   11. /telemetria com Origin de domínio stateful -> 401 do dispositivo (e não 419): o stateful
 #       do Sanctum não pode vazar para as rotas de dispositivo
+#   Etapa 24:
+#    5b. /lixeiras do admin com senha definida -> 200
+#   12. login de conta PENDENTE (senha gerada por outra pessoa) -> 200, precisa_trocar_senha
+#   13. /lixeiras com a senha pendente -> 403 senha_pendente
+#   14. PUT /auth/senha SEM X-XSRF-TOKEN -> 419
+#   15. PUT /auth/senha com X-XSRF-TOKEN -> 204 (senha pessoal criada)
+#   16. /lixeiras na MESMA sessão -> 200
 #
 # QUANDO RODAR
 #   Depois de mexer em sessão, CORS, CSRF, SANCTUM_STATEFUL_DOMAINS/FRONTEND_URL, no grupo de
@@ -53,7 +60,9 @@ ORIGEM="${ORIGEM:-http://localhost:5173}"
 if [[ "$ORIGEM" == *localhost* ]]; then ORIGEM_ERRADA="${ORIGEM/localhost/127.0.0.1}"; else ORIGEM_ERRADA="${ORIGEM/127.0.0.1/localhost}"; fi
 
 EMAIL="fumaca-$$-$RANDOM@teste.invalid"
+EMAIL_PENDENTE="fumaca-pendente-$$-$RANDOM@teste.invalid"
 SENHA="senha-da-fumaca-1"
+SENHA_PESSOAL="senha-pessoal-da-fumaca-2"
 
 TMP="$(mktemp -d)"
 JAR="$TMP/cookies.txt"
@@ -132,7 +141,7 @@ if [ "$BANCO" != "renvia_test" ]; then
 fi
 
 echo "== 2. Preparando dados (só em renvia_test)"
-(cd "$DIR_BACKEND" && php scripts/fumaca/preparar.php criar "$EMAIL" "$SENHA") || abortar "não foi possível criar os dados da fumaça."
+(cd "$DIR_BACKEND" && php scripts/fumaca/preparar.php criar "$EMAIL" "$SENHA" "$EMAIL_PENDENTE") || abortar "não foi possível criar os dados da fumaça."
 
 echo "== 3. Verificações (origem do React: $ORIGEM)"
 
@@ -166,6 +175,10 @@ conferir "4. POST login com X-XSRF-TOKEN" 200 '"papel":"admin"'
 chamar "${H[@]}" "$API/api/v1/auth/me"
 conferir "5. GET /auth/me com o cookie de sessão" 200 "\"email\":\"$EMAIL\""
 
+# 5b (Etapa 24): admin com a senha definida passa por senha.definida e papel.organizacional.
+chamar "${H[@]}" "$API/api/v1/lixeiras"
+conferir "5b. GET /lixeiras (admin com senha definida)" 200 '"lixeiras"'
+
 chamar "${H[@]}" -X POST "$API/api/v1/auth/logout"
 conferir "6. POST logout SEM X-XSRF-TOKEN" 419 '"csrf_invalido"'
 
@@ -192,9 +205,29 @@ CODIGO_E_CORPO="$(curl -s -w $'\n%{http_code}' -H "Origin: $ORIGEM" -H "Accept: 
 CODIGO="${CODIGO_E_CORPO##*$'\n'}"; CORPO="${CODIGO_E_CORPO%$'\n'*}"
 conferir "11. POST /telemetria com Origin stateful (token inválido)" 401
 
+# 12-16 (Etapa 24): primeiro acesso de uma conta pendente, em OUTRO "navegador" (cookie jar novo),
+# com CSRF de verdade: o bloqueio senha_pendente e a troca pela rota PUT /auth/senha.
+JAR="$TMP/cookies-pendente.txt"
+LOGIN_PENDENTE="{\"email\":\"$EMAIL_PENDENTE\",\"password\":\"$SENHA\"}"
+chamar "${H[@]}" "$API/sanctum/csrf-cookie"
+chamar "${H[@]}" -H "X-XSRF-TOKEN: $(xsrf)" -d "$LOGIN_PENDENTE" "$API/api/v1/auth/login"
+conferir "12. POST login de conta pendente" 200 '"precisa_trocar_senha":true'
+
+chamar "${H[@]}" "$API/api/v1/lixeiras"
+conferir "13. GET /lixeiras com a senha pendente" 403 '"senha_pendente"'
+
+chamar "${H[@]}" -X PUT -d "{\"senha_atual\":\"$SENHA\",\"password\":\"$SENHA_PESSOAL\",\"password_confirmation\":\"$SENHA_PESSOAL\"}" "$API/api/v1/auth/senha"
+conferir "14. PUT /auth/senha SEM X-XSRF-TOKEN" 419 '"csrf_invalido"'
+
+chamar "${H[@]}" -H "X-XSRF-TOKEN: $(xsrf)" -X PUT -d "{\"senha_atual\":\"$SENHA\",\"password\":\"$SENHA_PESSOAL\",\"password_confirmation\":\"$SENHA_PESSOAL\"}" "$API/api/v1/auth/senha"
+conferir "15. PUT /auth/senha com X-XSRF-TOKEN (cria a senha pessoal)" 204
+
+chamar "${H[@]}" "$API/api/v1/lixeiras"
+conferir "16. GET /lixeiras na MESMA sessão, depois da troca" 200 '"lixeiras"'
+
 echo
 if [ "$FALHAS" -eq 0 ]; then
-    echo "RESULTADO: PASSOU — 11 verificações."
+    echo "RESULTADO: PASSOU — 17 verificações."
 else
     echo "RESULTADO: FALHOU — $FALHAS verificação(ões) com problema (veja acima)."
     exit 1

@@ -13,48 +13,48 @@ use Illuminate\Foundation\Http\FormRequest;
  * no controller, nesta ordem: scope visivelPara (outra organização = 404) e depois a Policy (403),
  * porque depende do registro-alvo, que só é buscado lá (o padrão do RedefinirSenhaRequest).
  *
- * organizacao_id (CLAUDE.md §7): para admin e operador a organização é derivada do usuário logado e
- * NUNCA vem do frontend (enviar = 422). Só o superadmin, que não pertence a uma organização, a
- * informa ao CRIAR um registro. Nenhuma atualização muda a organização de um registro: isso
- * quebraria o isolamento e os vínculos históricos (instalações, leituras, coletas).
+ * organizacao_id (CLAUDE.md §7): a organização é SEMPRE derivada do usuário logado e NUNCA vem do
+ * frontend (enviar = 422). Até a Etapa 23 o superadmin a informava ao criar lixeira, dispositivo ou
+ * usuário; desde a Etapa 24 ele não cria nada operacional (papel.organizacional → 403), então a
+ * regra vale para todos. Nenhuma atualização muda a organização de um registro: isso quebraria o
+ * isolamento e os vínculos históricos (instalações, leituras, coletas).
  *
  * Números do corpo usam "integer:strict"/"numeric:strict": o JSON do React manda número, e sem o
  * strict "123" e true seriam aceitos (como na telemetria).
  */
 abstract class CadastroRequest extends FormRequest
 {
+    /**
+     * Etapa 24: cadastro INSTITUCIONAL (organizações) é só do superadmin; cadastro OPERACIONAL e de
+     * usuários, só do admin. Antes, o superadmin passava nos dois.
+     */
     public function authorize(): bool
     {
         /** @var Usuario $usuario */
         $usuario = $this->user();
 
-        return $usuario->ehSuperadmin() || ($usuario->ehAdmin() && ! $this->somenteSuperadmin());
+        return $this->somenteSuperadmin() ? $usuario->ehSuperadmin() : $usuario->ehAdmin();
     }
 
-    /** Organizações: só o superadmin. */
+    /** Organizações e administrador inicial: só o superadmin. */
     protected function somenteSuperadmin(): bool
     {
         return false;
     }
 
-    /** Regra de organizacao_id na CRIAÇÃO: obrigatória para o superadmin, proibida para os demais. */
+    /** Regra de organizacao_id na CRIAÇÃO: proibida para todos (a organização é a do usuário logado). */
     protected function regraDeOrganizacaoNaCriacao(): array
     {
-        /** @var Usuario $usuario */
-        $usuario = $this->user();
-
-        return $usuario->ehSuperadmin()
-            ? ['bail', 'required', 'integer:strict', 'min:1', 'exists:organizacoes,id']
-            : ['prohibited'];
+        return ['prohibited'];
     }
 
-    /** A organização do registro criado: a informada (superadmin) ou a do usuário logado. */
+    /** A organização do registro criado: sempre a do usuário logado (admin). */
     public function organizacaoId(): int
     {
         /** @var Usuario $usuario */
         $usuario = $this->user();
 
-        return $usuario->ehSuperadmin() ? (int) $this->validated('organizacao_id') : (int) $usuario->organizacao_id;
+        return (int) $usuario->organizacao_id;
     }
 
     public function messages(): array

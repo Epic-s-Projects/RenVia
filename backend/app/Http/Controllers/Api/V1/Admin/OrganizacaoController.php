@@ -8,6 +8,7 @@ use App\Http\Requests\Api\V1\ListarPaginadoRequest;
 use App\Http\Respostas\PaginacaoJson;
 use App\Http\Respostas\Tempo;
 use App\Models\Organizacao;
+use App\Services\AdministracaoInicial;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,10 +27,18 @@ use Illuminate\Validation\ValidationException;
  * - POST  /api/v1/organizacoes/{id}/ativar  / desativar
  *
  * Desativar uma organização tira o acesso dos usuários dela na próxima requisição (GarantirAcessoAtivo,
- * Etapa 18). Lixeiras, dispositivos e o histórico continuam lá (sem DELETE, FKs RESTRICT).
+ * Etapa 18). Lixeiras, dispositivos e o histórico continuam lá (sem DELETE, FKs RESTRICT). Desativar o
+ * CADASTRO não dá ao superadmin nenhum acesso aos dados operacionais da organização (Etapa 24).
+ *
+ * Etapa 24: as respostas são INSTITUCIONAIS. Além do cadastro, só a situação administrativa e o
+ * administrador inicial (nome, e-mail e situação da conta), de AdministracaoInicial. Nenhuma lixeira,
+ * localização, dispositivo, leitura, alerta, coleta, contagem ou agregado operacional, nenhum operador
+ * nem outro admin. Lista explícita de campos em json(), nunca toArray() nem relacionamentos.
  */
 class OrganizacaoController extends Controller
 {
+    public function __construct(private readonly AdministracaoInicial $administracao) {}
+
     public function listar(ListarPaginadoRequest $request): JsonResponse
     {
         Gate::authorize('viewAny', Organizacao::class);
@@ -37,8 +46,10 @@ class OrganizacaoController extends Controller
         $pagina = Organizacao::query()->orderBy('nome')->orderBy('id')
             ->paginate($request->porPagina(), ['*'], 'pagina', $request->pagina());
 
+        $resumos = $this->administracao->resumos($pagina->pluck('id')->map(fn ($id) => (int) $id)->all());
+
         return response()->json([
-            'organizacoes' => $pagina->getCollection()->map(fn (Organizacao $o) => self::json($o))->all(),
+            'organizacoes' => $pagina->getCollection()->map(fn (Organizacao $o) => self::json($o, $resumos->get($o->id)))->all(),
             'paginacao' => PaginacaoJson::de($pagina),
         ], 200, [], JSON_UNESCAPED_UNICODE);
     }
@@ -106,11 +117,20 @@ class OrganizacaoController extends Controller
 
     private function resposta(Organizacao $organizacao, int $status): JsonResponse
     {
-        return response()->json(['organizacao' => self::json($organizacao->fresh())], $status, [], JSON_UNESCAPED_UNICODE);
+        $organizacao = $organizacao->fresh();
+
+        return response()->json(
+            ['organizacao' => self::json($organizacao, $this->administracao->resumos([$organizacao->id])->get($organizacao->id))],
+            $status, [], JSON_UNESCAPED_UNICODE,
+        );
     }
 
-    /** Lista explícita de campos. O CNPJ sai formatado, como está gravado. */
-    private static function json(Organizacao $o): array
+    /**
+     * Lista explícita de campos. O CNPJ sai formatado, como está gravado.
+     *
+     * @param  array{situacao: string, administrador_inicial: ?array}  $administracao  AdministracaoInicial::resumos()
+     */
+    public static function json(Organizacao $o, array $administracao): array
     {
         return [
             'id' => $o->id,
@@ -123,6 +143,11 @@ class OrganizacaoController extends Controller
             'estado' => $o->estado,
             'ativo' => $o->ativo,
             'criado_em' => Tempo::iso($o->getRawOriginal('created_at')),
+            // Etapa 24: só o necessário ao fluxo institucional do administrador inicial.
+            'administracao' => [
+                'situacao' => $administracao['situacao'],
+                'administrador_inicial' => $administracao['administrador_inicial'],
+            ],
         ];
     }
 }

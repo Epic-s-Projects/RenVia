@@ -4,9 +4,13 @@ import type { Papel } from '@/api/tipos'
 /**
  * Itens da sidebar, por papel (CLAUDE.md §8 e contrato-administracao.md §1).
  *
+ * Etapa 24: DOIS menus, escolhidos pelo PAPEL (nunca por `organizacao` ser `null`):
+ * - institucional (superadmin): só Organizações. Nada operacional é oferecido nem montado (o
+ *   contador de alertas da sidebar, por exemplo, não existe neste menu, então não consulta /alertas);
+ * - organizacional (admin e operador): monitoramento e administração da própria organização.
+ *
  * `disponivel: false` = tela planejada para uma etapa futura. Aparece desabilitada, com o selo
- * "em breve", e só para os papéis que poderão usá-la. Ao implementar a tela, basta trocar para
- * `true` e registrar a rota em app/rotas.tsx.
+ * "em breve", e só para os papéis que poderão usá-la.
  */
 
 export interface ItemNavegacao {
@@ -26,31 +30,38 @@ export interface SecaoNavegacao {
   itens: ItemNavegacao[]
 }
 
-const TODOS: readonly Papel[] = ['superadmin', 'admin', 'operador']
+const ORGANIZACIONAIS: readonly Papel[] = ['admin', 'operador']
 
-export const NAVEGACAO: SecaoNavegacao[] = [
+export const NAVEGACAO_ORGANIZACIONAL: SecaoNavegacao[] = [
   {
     titulo: 'Monitoramento',
     itens: [
-      { rotulo: 'Lixeiras', caminho: '/lixeiras', icone: Trash2, papeis: TODOS, disponivel: true },
-      { rotulo: 'Alertas', caminho: '/alertas', icone: BellRing, papeis: TODOS, disponivel: true, contador: 'alertas' },
-      // Mapa: depende de coordenadas reais (hoje todas em 0,0). Ver plano da Etapa 24.
-      { rotulo: 'Mapa', caminho: '/mapa', icone: MapIcon, papeis: TODOS, disponivel: false, etapa: 24 },
+      { rotulo: 'Lixeiras', caminho: '/lixeiras', icone: Trash2, papeis: ORGANIZACIONAIS, disponivel: true },
+      { rotulo: 'Alertas', caminho: '/alertas', icone: BellRing, papeis: ORGANIZACIONAIS, disponivel: true, contador: 'alertas' },
+      // Mapa: depende de coordenadas reais (hoje todas em 0,0).
+      { rotulo: 'Mapa', caminho: '/mapa', icone: MapIcon, papeis: ORGANIZACIONAIS, disponivel: false },
     ],
   },
   {
     titulo: 'Administração',
     itens: [
-      // Leitura de dispositivos é permitida a todos os papéis; criar/editar só admin e superadmin.
-      { rotulo: 'Dispositivos', caminho: '/dispositivos', icone: Cpu, papeis: TODOS, disponivel: true },
-      { rotulo: 'Usuários', caminho: '/usuarios', icone: Users, papeis: ['superadmin', 'admin'], disponivel: true },
-      { rotulo: 'Organizações', caminho: '/organizacoes', icone: Building2, papeis: ['superadmin'], disponivel: true },
+      // Leitura de dispositivos: admin e operador; criar/editar só o admin.
+      { rotulo: 'Dispositivos', caminho: '/dispositivos', icone: Cpu, papeis: ORGANIZACIONAIS, disponivel: true },
+      { rotulo: 'Usuários', caminho: '/usuarios', icone: Users, papeis: ['admin'], disponivel: true },
     ],
   },
 ]
 
+export const NAVEGACAO_INSTITUCIONAL: SecaoNavegacao[] = [
+  {
+    titulo: 'Administração institucional',
+    itens: [{ rotulo: 'Organizações', caminho: '/organizacoes', icone: Building2, papeis: ['superadmin'], disponivel: true }],
+  },
+]
+
 export function navegacaoPara(papel: Papel): SecaoNavegacao[] {
-  return NAVEGACAO.map((secao) => ({ ...secao, itens: secao.itens.filter((i) => i.papeis.includes(papel)) })).filter(
-    (secao) => secao.itens.length > 0,
-  )
+  const base = papel === 'superadmin' ? NAVEGACAO_INSTITUCIONAL : NAVEGACAO_ORGANIZACIONAL
+  return base
+    .map((secao) => ({ ...secao, itens: secao.itens.filter((i) => i.papeis.includes(papel)) }))
+    .filter((secao) => secao.itens.length > 0)
 }

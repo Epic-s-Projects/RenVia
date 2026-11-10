@@ -15,6 +15,8 @@ npm run dev                  # http://localhost:5173  ← abra SEMPRE em "localh
 
 Entre com um usuário do seeder (`admin@renvia.invalid`, `operador@renvia.invalid`, `superadmin@renvia.invalid`; as senhas são as `SEED_*_PASSWORD` do `backend/.env`).
 
+Papéis (Etapa 24): o **superadmin** vê só a área institucional (Organizações e o administrador inicial de cada uma); **admin** e **operador** veem o monitoramento e a administração da própria organização. Contas criadas por outra pessoa (ou com a senha redefinida) entram com uma **senha temporária** e caem em `/primeiro-acesso` ("Crie sua senha pessoal") até trocá-la.
+
 Outros comandos: `npm run build` (typecheck + build), `npm run lint` (oxlint), `npm test` (Vitest, sem rede e sem banco).
 
 ## Comunicação com o Laravel
@@ -38,17 +40,17 @@ src/
 │   ├── dominio/    indicadores do RenVia: estado, origem, conectividade, ocupação, tempo
 │   └── marca/      logo e assinatura
 ├── features/
-│   ├── auth/       sessão, login, rota protegida
+│   ├── auth/       sessão, login, rota protegida, guardas por papel e de primeiro acesso, troca da própria senha
 │   ├── alertas/    central de alertas, reconhecimento
 │   ├── dispositivos/ lista, cadastro, token (modal de uso único)
 │   ├── instalacoes/  instalar e encerrar (a partir da lixeira ou do dispositivo)
-│   ├── usuarios/     lista, cadastro, papéis, redefinição de senha
-│   ├── organizacoes/ só superadmin (CNPJ com máscara)
+│   ├── usuarios/     lista, cadastro (senha temporária gerada), papéis, redefinição (nova senha temporária)
+│   ├── organizacoes/ só superadmin: cadastro institucional (CNPJ com máscara) e administrador inicial
 │   ├── coletas/    coletas manuais (formulário e histórico)
 │   └── lixeiras/   listagem, detalhe (detalhe/) e gráfico de ocupação (historico/)
 └── lib/            tempo (formatação e relógio compartilhado), animação, título
 ```
 
-Convenção: domínio em português (como o backend); pastas técnicas em inglês (`components`, `lib`), que é o que o shadcn espera. Cada tela nova entra em `features/<assunto>/` e como filha do `AppShell` em `app/rotas.tsx`. O item da sidebar (`components/layout/navegacao.ts`) passa a `disponivel: true`.
+Convenção: domínio em português (como o backend); pastas técnicas em inglês (`components`, `lib`), que é o que o shadcn espera. Cada tela nova entra em `features/<assunto>/` e como filha do `AppShell` em `app/rotas.tsx`; se for operacional ou de usuários, **dentro de `SomenteOrganizacional`** (o superadmin não a monta). O item da sidebar (`components/layout/navegacao.ts`) passa a `disponivel: true`.
 
 Para adicionar um componente shadcn: `npx shadcn@4.23.0 add <nome>`.

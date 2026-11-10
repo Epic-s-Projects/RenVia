@@ -1,14 +1,13 @@
-import { useCallback, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api/cliente'
-import { type ErroDescrito, descreverErro } from '@/api/erros'
+import { useEmissaoDeSegredo } from '@/api/emissaoDeSegredo'
 import { useAcaoAdm } from '@/api/mutacoes'
 import { buscarTodasPaginas } from '@/api/paginacao'
 import type { DispositivoAdm, RespostaTokenEmitido, TipoDispositivo } from '@/api/tipos'
 
 export const CHAVE_DISPOSITIVOS = ['dispositivos'] as const
 
-/** Todos os dispositivos visíveis. Qualquer papel lê; só admin e superadmin criam e alteram. */
+/** Dispositivos da organização. Admin e operador leem; só o admin cria e altera (Etapa 24: superadmin, nada). */
 export function useDispositivos() {
   return useQuery({
     queryKey: CHAVE_DISPOSITIVOS,
@@ -20,8 +19,7 @@ export function useDispositivos() {
 export interface CorpoNovoDispositivo {
   codigo: string
   tipo: TipoDispositivo
-  /** Só o superadmin envia (obrigatório para ele); admin: 422. */
-  organizacao_id?: number
+  // Sem organizacao_id: é sempre a do admin logado (enviar = 422, Etapa 24).
 }
 
 /** O PATCH só aceita `codigo`. */
@@ -38,35 +36,14 @@ export function useAlternarDispositivo() {
 }
 
 /**
- * CRIAR e ROTACIONAR devolvem o token EM CLARO, uma única vez. Por isso NÃO usam `useMutation`: o
- * resultado de uma mutação fica no cache de mutações do TanStack (global ao app) e sobrevive ao
- * componente. Aqui o segredo existe só no argumento de `aoEmitir` (quem chama o guarda num `useState`
- * local do modal e o descarta ao fechar), nunca em cache, `localStorage` ou URL.
+ * CRIAR e ROTACIONAR devolvem o token EM CLARO, uma única vez. Por isso NÃO usam `useMutation`
+ * (o cache de mutações reteria o segredo): a regra está em useEmissaoDeSegredo, compartilhada com a
+ * senha temporária de usuário (Etapa 24).
  */
+const AFETADAS_PELO_TOKEN = [CHAVE_DISPOSITIVOS, ['lixeiras']] as const
+
 export function useEmissaoDeToken<V>(executar: (variaveis: V) => Promise<RespostaTokenEmitido>) {
-  const cliente = useQueryClient()
-  const [pendente, setPendente] = useState(false)
-  const [erro, setErro] = useState<ErroDescrito | null>(null)
-
-  const emitir = useCallback(
-    async (variaveis: V): Promise<RespostaTokenEmitido | null> => {
-      setPendente(true)
-      setErro(null)
-      try {
-        const resposta = await executar(variaveis)
-        await Promise.all([cliente.invalidateQueries({ queryKey: CHAVE_DISPOSITIVOS }), cliente.invalidateQueries({ queryKey: ['lixeiras'] })])
-        return resposta
-      } catch (e) {
-        setErro(descreverErro(e))
-        return null
-      } finally {
-        setPendente(false)
-      }
-    },
-    [executar, cliente],
-  )
-
-  return { emitir, pendente, erro, limparErro: () => setErro(null) }
+  return useEmissaoDeSegredo(executar, AFETADAS_PELO_TOKEN)
 }
 
 export const criarDispositivo = async (corpo: CorpoNovoDispositivo): Promise<RespostaTokenEmitido> =>

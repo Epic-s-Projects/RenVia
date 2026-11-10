@@ -4,23 +4,31 @@ namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Auth\AlterarPropriaSenhaRequest;
+use App\Services\GestaoDeUsuarios;
 use Illuminate\Http\Response;
 
 /**
- * PUT /api/v1/auth/senha: o usuário troca a própria senha (exige a atual).
+ * PUT /api/v1/auth/senha: o usuário troca a PRÓPRIA senha (exige a atual).
  *
- * Depois de uma redefinição administrativa o admin conhece a senha; esta rota é como o usuário a
- * troca. As OUTRAS sessões dele são encerradas pelo AuthenticateSession do Sanctum, que guarda o
- * hash da senha na sessão. A sessão atual continua: o hash novo é gravado nela ao fim desta
- * requisição, porque o objeto alterado aqui é o mesmo usuário do guard.
+ * Etapa 24: é também a tela "Crie sua senha pessoal" do PRIMEIRO ACESSO. A "senha atual" é a senha
+ * temporária recebida de quem cadastrou (ou redefiniu); a nova precisa ser diferente dela. Ao concluir,
+ * senha_definida_em = agora e o middleware senha.definida libera o resto da API. Numa troca voluntária
+ * posterior, o timestamp é atualizado e a exigência de troca nunca volta.
+ *
+ * Esta rota fica FORA de senha.definida de propósito (com /auth/me e /auth/logout): é por ela que a
+ * conta pendente sai do bloqueio.
+ *
+ * As OUTRAS sessões do usuário são encerradas pelo AuthenticateSession do Sanctum, que guarda o hash
+ * da senha na sessão. A sessão atual continua: o hash novo é gravado nela ao fim desta requisição,
+ * porque o objeto alterado aqui é o mesmo usuário do guard.
  */
 class AlterarPropriaSenhaController extends Controller
 {
-    public function __invoke(AlterarPropriaSenhaRequest $request): Response
+    public function __invoke(AlterarPropriaSenhaRequest $request, GestaoDeUsuarios $gestao): Response
     {
-        // forceFill só com a senha: nada do corpo vai para o Model em massa (CLAUDE.md §14).
-        // O cast "hashed" do Usuario grava o hash, nunca o texto.
-        $request->user()->forceFill(['password' => $request->validated('password')])->save();
+        // Só a senha e o timestamp (forceFill no Service): nada do corpo vai para o Model em massa
+        // (CLAUDE.md §14). O cast "hashed" do Usuario grava o hash, nunca o texto.
+        $gestao->definirPropriaSenha($request->user(), $request->validated('password'));
 
         return response()->noContent();
     }

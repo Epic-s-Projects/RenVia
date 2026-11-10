@@ -25,6 +25,8 @@ class AtualizarUsuarioRequest extends CadastroRequest
             'password' => ['prohibited'],
             'ativo' => ['prohibited'],
             'tag_rfid_uid' => ['prohibited'],
+            // Etapa 24: só o fluxo de senha grava (cadastro/redefinição → NULL; troca própria → agora).
+            'senha_definida_em' => ['prohibited'],
         ];
     }
 }

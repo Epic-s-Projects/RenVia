@@ -9,17 +9,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { useTituloPagina } from '@/lib/titulo'
+import { destinoAposLogin } from './retorno'
 import { useEntrar, useSessao } from './sessao'
-
-/**
- * Etapa 24: "/" decide pelo papel (organizações para o superadmin, lixeiras para os demais) e, com a
- * senha temporária pendente, as guardas levam a /primeiro-acesso.
- */
-const DESTINO_PADRAO = '/'
-
-interface EstadoNavegacao {
-  de?: { pathname: string; search?: string }
-}
 
 type ErrosCampo = { email?: string; password?: string }
 
@@ -61,8 +52,9 @@ export function LoginPage() {
   const [errosCampo, setErrosCampo] = useState<ErrosCampo>({})
   const [aguardar, setAguardar] = useState(0)
 
-  const de = (location.state as EstadoNavegacao | null)?.de
-  const destino = de ? `${de.pathname}${de.search ?? ''}` : DESTINO_PADRAO
+  // O destino depende de QUEM entrou (papel, senha pendente, mesma conta que a sessão que expirou), então
+  // só se calcula com o usuário em mãos: `destinoAposLogin` em retorno.ts. O `state` vem do histórico.
+  const estadoDeRetorno: unknown = location.state
 
   // Contagem regressiva do Retry-After (429).
   useEffect(() => {
@@ -72,7 +64,7 @@ export function LoginPage() {
   }, [aguardar])
 
   // Já há sessão (recarregou a página de login, ou voltou pelo histórico): segue para o painel.
-  if (sessao.data && !entrar.isPending) return <Navigate to={destino} replace />
+  if (sessao.data && !entrar.isPending) return <Navigate to={destinoAposLogin(sessao.data, estadoDeRetorno)} replace />
 
   function validar(): ErrosCampo {
     const erros: ErrosCampo = {}
@@ -94,7 +86,7 @@ export function LoginPage() {
       {
         onSuccess: (usuario) => {
           toast.success(`Olá, ${usuario.name}.`, { description: 'Sessão iniciada.' })
-          navigate(destino, { replace: true })
+          navigate(destinoAposLogin(usuario, estadoDeRetorno), { replace: true })
         },
         onError: (erro) => {
           if (erro instanceof ErroApi && erro.status === 422) {

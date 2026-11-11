@@ -12,6 +12,13 @@ import type { Papel, RespostaUsuario, Usuario } from '@/api/tipos'
 
 export const CHAVE_SESSAO = ['sessao'] as const
 
+/**
+ * Marca "esta sessão acabou porque a PESSOA saiu" (logout explícito). Fica no cache de consultas, não
+ * em localStorage: a `RotaProtegida` a lê para NÃO guardar a página da conta que saiu como destino do
+ * próximo login. O login a apaga (a chave não é `sessao`, então o `removeQueries` do login a leva).
+ */
+export const CHAVE_SAIDA_EXPLICITA = ['saida-explicita'] as const
+
 async function buscarSessao(): Promise<Usuario | null> {
   try {
     const { usuario } = await api.get<RespostaUsuario>('/api/v1/auth/me')
@@ -74,6 +81,9 @@ export function useSair() {
     onSuccess: () => {
       // Remove os dados da organização do cache antes de mostrar o login.
       cliente.removeQueries({ predicate: (q) => q.queryKey[0] !== CHAVE_SESSAO[0] })
+      // A marca vem ANTES de zerar a sessão: é a mudança da sessão que faz a RotaProtegida decidir o
+      // destino do login, e nessa hora ela já precisa saber que foi uma saída explícita.
+      cliente.setQueryData(CHAVE_SAIDA_EXPLICITA, true)
       cliente.setQueryData(CHAVE_SESSAO, null)
     },
   })

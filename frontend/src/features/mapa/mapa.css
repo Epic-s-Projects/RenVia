@@ -1,0 +1,205 @@
+/*
+ * Estilos do mapa (Etapa 25). Carregado só junto com o chunk do mapa (importado por MapaLeaflet.tsx).
+ * Cores com fallback hexadecimal: o Tailwind só emite as variáveis de tema que algum utilitário usa.
+ */
+
+.pino-renvia {
+  background: transparent;
+  border: 0;
+}
+.pino-renvia:focus-visible {
+  outline: none;
+}
+
+/* Foco por teclado visível no marcador (o Leaflet o deixa focável com Tab e abre com Enter). */
+.pino-renvia:focus-visible .pino__aura {
+  opacity: 1;
+  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--color-roxo, #9b2fe8);
+}
+
+.pino {
+  position: relative;
+  display: block;
+  width: 52px;
+  height: 52px;
+  /* Cor de preenchimento por estado, e texto escuro (contraste AA, como os selos). */
+  --pino-fundo: var(--color-status-normal, #5cc287);
+  --pino-texto: var(--color-status-normal-texto, #0b2a1d);
+  --pino-anel: var(--color-verde-900, #0b3d2c);
+  cursor: pointer;
+}
+.pino--atencao {
+  --pino-fundo: var(--color-status-atencao, #f5b03e);
+  --pino-texto: var(--color-status-atencao-texto, #2b1a00);
+}
+.pino--critico {
+  --pino-fundo: var(--color-status-critico, #f07070);
+  --pino-texto: var(--color-status-critico-texto, #2a0a0a);
+}
+
+/* Aura: o destaque da seleção. Fica atrás do corpo (não é cortada pela forma). */
+.pino__aura {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  opacity: 0;
+  background: rgb(155 47 232 / 0.16);
+  box-shadow: 0 0 0 2px var(--color-roxo, #9b2fe8);
+  transform: scale(0.8);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+.pino--selecionado .pino__aura {
+  opacity: 1;
+  transform: scale(1.22);
+}
+
+/* Corpo: o ANEL (origem) é o fundo; o preenchimento (estado) é o ::before, menor, com a MESMA forma. */
+.pino__corpo {
+  position: absolute;
+  inset: 7px;
+  display: grid;
+  place-items: center;
+  background: var(--pino-anel);
+  filter: drop-shadow(0 1px 2px rgb(16 35 27 / 0.35));
+  transition: transform 160ms ease;
+}
+.pino__corpo::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  background: var(--pino-fundo);
+}
+.pino--selecionado .pino__corpo {
+  transform: scale(1.12);
+}
+
+/* ESTADO = forma. */
+.pino--normal .pino__corpo,
+.pino--normal .pino__corpo::before {
+  border-radius: 50%;
+}
+.pino--atencao .pino__corpo {
+  border-radius: 11px;
+}
+.pino--atencao .pino__corpo::before {
+  border-radius: 8px;
+}
+.pino--critico .pino__corpo,
+.pino--critico .pino__corpo::before {
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+}
+
+/* ORIGEM = anel. Real: sólido. Simulado: segmentado (lê-se como tracejado, mesmo em tons de cinza). */
+.pino--simulado .pino__corpo {
+  background: repeating-conic-gradient(var(--pino-anel) 0deg 18deg, #fff 18deg 36deg);
+}
+
+.pino__valor {
+  position: relative;
+  font: 700 13px/1 var(--font-sans, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--pino-texto);
+}
+
+/* CONECTIVIDADE = selinho no canto inferior direito, em outra linguagem (sem usar a cor de estado). */
+.pino__conn {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgb(16 35 27 / 0.35);
+  background: #fff;
+}
+.pino--online .pino__conn {
+  background: var(--color-online, #1f8f50);
+}
+/* Offline: anel claro cortado por uma diagonal. */
+.pino--offline .pino__conn {
+  background:
+    linear-gradient(135deg, transparent 43%, #4b5d54 43% 57%, transparent 57%),
+    #e9eeea;
+}
+/* Nunca comunicou: anel tracejado vazio. */
+.pino--nunca_comunicou .pino__conn {
+  background: #fff;
+  border: 2px dashed #6b7c73;
+  box-shadow: none;
+}
+/* Sem dispositivo: quadrado cinza. */
+.pino--sem_dispositivo .pino__conn {
+  border-radius: 3px;
+  background: #aab6af;
+}
+
+/* Texto para leitor de tela, fora da vista. */
+.pino__texto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Contêiner do Leaflet: cantos e fonte do produto; o fundo cinza some quando o mapa base falha. */
+.leaflet-container {
+  font-family: inherit;
+  background: #e7eee9;
+}
+.leaflet-container a {
+  color: var(--color-verde-800, #124b37);
+}
+.leaflet-control-attribution {
+  font-size: 11px;
+}
+.leaflet-touch .leaflet-bar a {
+  width: 34px;
+  height: 34px;
+  line-height: 34px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pino__aura,
+  .pino__corpo {
+    transition: none;
+  }
+}
+
+/* Marcador de ESCOLHA no seletor de localização: uma gota roxa (roxo é o destaque do produto). */
+.seletor-pino-renvia {
+  background: transparent;
+  border: 0;
+}
+.seletor-pino {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 38px;
+  filter: drop-shadow(0 2px 3px rgb(16 35 27 / 0.4));
+}
+.seletor-pino::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50% 50% 50% 0;
+  background: var(--color-roxo, #9b2fe8);
+  transform: rotate(-45deg);
+}
+.seletor-pino::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+}

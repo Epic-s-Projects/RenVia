@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowDownUp, LayoutGrid, List, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
+import { ArrowDownUp, LayoutGrid, List, Plus, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Conectividade, EstadoLixeira, Origem } from '@/api/tipos'
 import { Button } from '@/components/ui/button'
@@ -17,11 +17,11 @@ import { podeAdministrar } from '@/features/auth/permissoes'
 import { useUsuario } from '@/features/auth/sessao'
 import { FormularioLixeira } from './admin/FormularioLixeira'
 import { useTituloPagina } from '@/lib/titulo'
-import { formatarRelativo, useAgora } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
 import { type Filtros, type Ordem, ROTULO_ORDEM, filtrar, ordenar, resumir } from './apresentacao'
 import { CartaoLixeira } from './componentes/CartaoLixeira'
 import { ErroLixeiras, EsqueletoLixeiras, SemLixeiras, SemResultado } from './componentes/Estados'
+import { IndicadorAtualizacao } from '@/components/dominio/IndicadorAtualizacao'
 import { PainelSituacao } from './componentes/PainelSituacao'
 import { ResumoFrota } from './componentes/ResumoFrota'
 import { TabelaLixeiras } from './componentes/TabelaLixeiras'
@@ -243,27 +243,3 @@ function BotaoVisao({ ativo, onClick, rotulo, children }: { ativo: boolean; onCl
 }
 
 /** "Atualizado há 12 s", que conta. Só este componente re-renderiza a cada segundo. */
-function IndicadorAtualizacao({
-  atualizadoEm,
-  atualizando,
-  falhou,
-  atualizar,
-}: {
-  atualizadoEm: number
-  atualizando: boolean
-  falhou: boolean
-  atualizar: () => void
-}) {
-  const agora = useAgora(1000)
-  return (
-    <div className="flex items-center gap-2 text-sm">
-      {falhou && <TriangleAlert className="size-4 text-barra-atencao" aria-label="Falha na última atualização" />}
-      <span className={cn('tabular-nums', falhou ? 'text-foreground' : 'text-muted-foreground')}>
-        {atualizando ? 'Atualizando…' : `Atualizado ${formatarRelativo(atualizadoEm, agora)}`}
-      </span>
-      <Button variant="ghost" size="icon-sm" onClick={atualizar} disabled={atualizando} aria-label="Atualizar agora" title="Atualizar agora">
-        <RefreshCw className="size-4" />
-      </Button>
-    </div>
-  )
-}

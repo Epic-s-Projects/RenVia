@@ -91,6 +91,7 @@
 
   --animate-entrada: entrada 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
   --animate-brilho: brilho 1.6s ease-in-out infinite;
+  --animate-onda: onda 5s linear infinite;
 
   @keyframes entrada {
     from {
@@ -100,6 +101,16 @@
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+
+  /* Ondulação da superfície do esquema da lixeira: desliza um período (60 px) e recomeça, sem emenda. */
+  @keyframes onda {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-60px);
     }
   }
 

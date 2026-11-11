@@ -1,3 +1,4 @@
+import { CartaoLocalizacao } from '@/features/mapa/CartaoLocalizacao'
 import { describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import { leitura, lixeiraDetalhe } from '@/test/fabricas'
@@ -83,8 +84,9 @@ describe('geometria e limiares', () => {
     expect(screen.getByText(/Histerese de 10 pontos/)).toBeTruthy()
   })
 
+  // Etapa 25: a localização saiu do cartão de Geometria e vive no CartaoLocalizacao (mesma regra).
   it('coordenadas (0, 0) aparecem como "Sem coordenadas cadastradas"', () => {
-    renderizar(<CartaoGeometria lixeira={lixeiraDetalhe()} />)
+    renderizar(<CartaoLocalizacao lixeira={lixeiraDetalhe()} />)
     expect(screen.getByText('Sem coordenadas cadastradas')).toBeTruthy()
   })
 })

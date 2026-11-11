@@ -6,13 +6,20 @@ import { type ErroDescrito, descreverErro } from './erros'
  * Mutação administrativa: executa, invalida as consultas afetadas e devolve o erro já traduzido
  * (api/erros.ts). Não repete (mutations: retry false) e não edita o cache à mão: o servidor é a
  * fonte do estado, a lista é buscada de novo.
+ *
+ * Por padrão a mutação só termina DEPOIS de as consultas invalidadas serem buscadas de novo (a tela já
+ * mostra o resultado quando o diálogo fecha). `aguardarAtualizacao: false` termina assim que o servidor
+ * responde e deixa as consultas se atualizarem em segundo plano: para quem invalida MUITAS consultas
+ * (o mapa tem uma de detalhe por lixeira) e não deve manter o diálogo preso em "Salvando…".
  */
-export function useAcaoAdm<V, R>(executar: (variaveis: V) => Promise<R>, invalidar: readonly QueryKey[]) {
+export function useAcaoAdm<V, R>(executar: (variaveis: V) => Promise<R>, invalidar: readonly QueryKey[], opcoes: { aguardarAtualizacao?: boolean } = {}) {
+  const { aguardarAtualizacao = true } = opcoes
   const cliente = useQueryClient()
   const mutacao = useMutation({
     mutationFn: executar,
     onSuccess: async () => {
-      await Promise.all(invalidar.map((chave) => cliente.invalidateQueries({ queryKey: chave })))
+      const atualizacao = Promise.all(invalidar.map((chave) => cliente.invalidateQueries({ queryKey: chave })))
+      if (aguardarAtualizacao) await atualizacao
     },
   })
   const erro: ErroDescrito | null = useMemo(() => (mutacao.error ? descreverErro(mutacao.error) : null), [mutacao.error])

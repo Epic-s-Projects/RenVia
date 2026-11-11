@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, BellRing, Pencil, CircleOff, CloudOff, History, RadioTower, RefreshCw, SearchX, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
@@ -24,9 +24,14 @@ import { useTituloPagina } from '@/lib/titulo'
 import { cn } from '@/lib/utils'
 import { PainelHistorico } from '../historico/PainelHistorico'
 import { ehPeriodo, type PeriodoGrafico } from '../historico/periodos'
+import { CartaoLocalizacao } from '@/features/mapa/CartaoLocalizacao'
 import { CartaoGeometria, CartaoInstalacao, CartaoUltimaLeitura, Secao } from './componentes/Cartoes'
 import { MedidorOcupacao } from './componentes/MedidorOcupacao'
+import { VisualizacaoLixeira } from './componentes/VisualizacaoLixeira'
 import { useLixeira } from './consulta'
+
+// O seletor de localização carrega o Leaflet: só é baixado quando o admin abre o diálogo (e nunca para o operador).
+const SeletorLocalizacao = lazy(() => import('@/features/mapa/SeletorLocalizacao').then((m) => ({ default: m.SeletorLocalizacao })))
 
 export function DetalheLixeiraPage() {
   const { id: idTexto } = useParams()
@@ -147,6 +152,9 @@ function ConteudoDetalhe({
   const [instalando, setInstalando] = useState(false)
   const [encerrando, setEncerrando] = useState<InstalacaoParaEncerrar | null>(null)
   const [desativando, setDesativando] = useState(false)
+  const [localizando, setLocalizando] = useState(false)
+  // Só pede o código do mapa depois da primeira abertura do seletor.
+  const [seletorPedido, setSeletorPedido] = useState(false)
 
   function mudarPeriodo(p: PeriodoGrafico) {
     setParams(
@@ -256,6 +264,8 @@ function ConteudoDetalhe({
 
       <SecaoAlertas lixeira={lixeira} consulta={abertos} />
 
+      <VisualizacaoLixeira lixeira={lixeira} />
+
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-6">
           <PainelHistorico lixeira={lixeira} periodo={periodo} aoMudarPeriodo={mudarPeriodo} />
@@ -278,8 +288,28 @@ function ConteudoDetalhe({
             }
           />
           <CartaoGeometria lixeira={lixeira} />
+          <CartaoLocalizacao
+            lixeira={lixeira}
+            aoEditar={
+              admin
+                ? () => {
+                    setSeletorPedido(true)
+                    setLocalizando(true)
+                  }
+                : undefined
+            }
+          />
         </div>
       </div>
+
+      {admin && seletorPedido && (
+        <Suspense fallback={null}>
+          <SeletorLocalizacao
+            alvo={localizando ? { id: lixeira.id, codigo: lixeira.codigo, latitude: lixeira.latitude, longitude: lixeira.longitude } : null}
+            aoFechar={() => setLocalizando(false)}
+          />
+        </Suspense>
+      )}
 
       {admin && (
         <>

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatarDataHora } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
-import { exemploDeCalculo, leituraDeOutroDispositivo, rotuloFirmware, rotuloPeso, temCoordenadasReais } from '../apresentacao'
+import { exemploDeCalculo, leituraDeOutroDispositivo, rotuloFirmware, rotuloPeso } from '../apresentacao'
 
 export function Secao({
   titulo,
@@ -333,11 +333,6 @@ export function CartaoGeometria({ lixeira }: { lixeira: LixeiraDetalhe }) {
       </p>
 
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border/70 pt-4">
-        <Dado
-          rotulo="Localização"
-          valor={temCoordenadasReais(lixeira) ? `${lixeira.latitude.toFixed(6)}, ${lixeira.longitude.toFixed(6)}` : 'Sem coordenadas cadastradas'}
-          ausente={!temCoordenadasReais(lixeira)}
-        />
         <Dado rotulo="Cadastrada em" valor={formatarDataHora(lixeira.criado_em)} />
       </dl>
     </Secao>

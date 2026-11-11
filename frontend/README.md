@@ -47,10 +47,20 @@ src/
 │   ├── usuarios/     lista, cadastro (senha temporária gerada), papéis, redefinição (nova senha temporária)
 │   ├── organizacoes/ só superadmin: cadastro institucional (CNPJ com máscara) e administrador inicial
 │   ├── coletas/    coletas manuais (formulário e histórico)
-│   └── lixeiras/   listagem, detalhe (detalhe/) e gráfico de ocupação (historico/)
+│   ├── mapa/       mapa operacional (Leaflet, lazy), seletor de localização, fila de prioridades de coleta
+│   └── lixeiras/   listagem, detalhe (detalhe/, com o esquema 2D do sensor) e gráfico de ocupação (historico/)
 └── lib/            tempo (formatação e relógio compartilhado), animação, título
 ```
 
 Convenção: domínio em português (como o backend); pastas técnicas em inglês (`components`, `lib`), que é o que o shadcn espera. Cada tela nova entra em `features/<assunto>/` e como filha do `AppShell` em `app/rotas.tsx`; se for operacional ou de usuários, **dentro de `SomenteOrganizacional`** (o superadmin não a monta). O item da sidebar (`components/layout/navegacao.ts`) passa a `disponivel: true`.
 
 Para adicionar um componente shadcn: `npx shadcn@4.23.0 add <nome>`.
+
+## Mapa e esquema 2D (Etapa 25)
+
+- `/mapa` usa Leaflet + OpenStreetMap (atribuição visível, sem chave de API, sem cache offline). O Leaflet só entra nos chunks lazy; o restante do app não o carrega.
+- A listagem da API não traz coordenadas: o mapa busca o detalhe de cada lixeira. O par exato (0, 0) significa "localização não cadastrada" e não vira marcador.
+- Só admin define a localização (clique, arraste ou digitação), e só ao confirmar; operador vê, não edita.
+- A fila de prioridades vem dos alertas abertos (crítico antes de atenção, mais antigo primeiro) e **não é uma rota**. Conectividade e atualidade da medição são mostradas à parte da prioridade.
+- O esquema 2D no detalhe da lixeira representa o `ocupacao_pct` calculado pelo servidor; não recalcula nada e mostra a distância bruta como veio.
+- Testes dos componentes do mapa rodam no jsdom com o Leaflet real (`src/features/mapa/ambienteMapa.tsx` dá tamanho ao contêiner); nenhum teste usa rede ou banco.

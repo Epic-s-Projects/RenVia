@@ -1,4 +1,5 @@
 import type { InstalacaoAtiva, Leitura, LixeiraDetalhe } from '@/api/tipos'
+import { ehSentinelaSemLocalizacao } from '@/features/mapa/localizacao'
 
 /**
  * Regras de apresentação do detalhe. Nada inventa dado: o que a API não traz aparece como ausente,
@@ -23,11 +24,11 @@ export function rotuloFirmware(firmware: string): string {
 
 /**
  * Coordenadas (0, 0) são o valor provisório do cadastro (contrato-consultas §4 não tem campo de
- * "sem localização"): não é um ponto real no Golfo da Guiné. Só tratar como localização quando houver
- * coordenada diferente de zero. O mapa (Etapa 24) depende disso.
+ * "sem localização"): não é um ponto real no Golfo da Guiné. A regra é única e vive em
+ * features/mapa/localizacao.ts (o mapa da Etapa 25 depende dela); aqui só se delega.
  */
 export function temCoordenadasReais(l: Pick<LixeiraDetalhe, 'latitude' | 'longitude'>): boolean {
-  return !(l.latitude === 0 && l.longitude === 0)
+  return !ehSentinelaSemLocalizacao(l)
 }
 
 export interface ExemploOcupacao {

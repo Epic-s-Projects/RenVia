@@ -12,8 +12,8 @@ export function useCriarLixeira() {
   )
 }
 
-export function useAtualizarLixeira(id: number) {
-  return useAcaoAdm((corpo: Record<string, string | number>) => api.patch<{ lixeira: LixeiraDetalhe }>(`/api/v1/lixeiras/${id}`, corpo), [CHAVE_LIXEIRAS])
+export function useAtualizarLixeira(id: number, opcoes: { aguardarAtualizacao?: boolean } = {}) {
+  return useAcaoAdm((corpo: Record<string, string | number>) => api.patch<{ lixeira: LixeiraDetalhe }>(`/api/v1/lixeiras/${id}`, corpo), [CHAVE_LIXEIRAS], opcoes)
 }
 
 /** Uma lixeira desativada CONTINUA recebendo telemetria (CLAUDE.md §11.6). */

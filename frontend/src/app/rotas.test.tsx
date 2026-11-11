@@ -54,7 +54,7 @@ describe('superadmin: shell institucional', () => {
   it('"/" leva a Organizações; o menu tem SÓ Organizações; nenhuma consulta operacional (nem o contador de alertas)', async () => {
     const vistas = rede({ atual: USUARIOS.superadmin })
     const { roteador } = abrir('/', USUARIOS.superadmin)
-    expect(await screen.findByRole('heading', { name: 'Organizações' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Organizações' }, { timeout: 5000 })).toBeTruthy()
     expect(roteador.state.location.pathname).toBe('/organizacoes')
 
     const links = within(menu()).getAllByRole('link').map((l) => l.textContent?.trim())
@@ -65,12 +65,13 @@ describe('superadmin: shell institucional', () => {
     expect(operacionais(vistas)).toEqual([])
   })
 
-  it.each(['/lixeiras', '/lixeiras/1', '/alertas', '/dispositivos', '/usuarios'])(
+  it.each(['/lixeiras', '/lixeiras/1', '/alertas', '/dispositivos', '/usuarios', '/mapa'])(
     'URL operacional digitada (%s): explicação, e a tela NÃO é montada (nenhuma consulta operacional)',
     async (rota) => {
       const vistas = rede({ atual: USUARIOS.superadmin })
       abrir(rota, USUARIOS.superadmin)
-      expect(await screen.findByText('Área das organizações')).toBeTruthy()
+      // Renderiza o roteador inteiro: sob carga paralela o 1 s padrão do findBy não basta.
+      expect(await screen.findByText('Área das organizações', {}, { timeout: 5000 })).toBeTruthy()
       expect(screen.getByRole('link', { name: 'Ir para Organizações' })).toBeTruthy()
       // Dá tempo de qualquer consulta indevida sair.
       await new Promise((r) => setTimeout(r, 50))
@@ -86,7 +87,8 @@ describe('admin e operador: o shell organizacional continua igual', () => {
     expect(await screen.findByRole('heading', { name: 'Lixeiras' })).toBeTruthy()
     expect(roteador.state.location.pathname).toBe('/lixeiras')
     const links = within(menu()).getAllByRole('link').map((l) => l.textContent?.replace(/\d+/g, '').trim())
-    expect(links).toEqual(['Lixeiras', 'Alertas', 'Dispositivos', 'Usuários'])
+    // Etapa 25: o Mapa deixou de ser "em breve" e é um link do menu organizacional.
+    expect(links).toEqual(['Lixeiras', 'Alertas', 'Mapa', 'Dispositivos', 'Usuários'])
     expect(within(menu()).queryByText('Organizações')).toBeNull()
   })
 
@@ -95,7 +97,7 @@ describe('admin e operador: o shell organizacional continua igual', () => {
     abrir('/', USUARIOS.operador)
     await screen.findByRole('heading', { name: 'Lixeiras' })
     const links = within(menu()).getAllByRole('link').map((l) => l.textContent?.replace(/\d+/g, '').trim())
-    expect(links).toEqual(['Lixeiras', 'Alertas', 'Dispositivos'])
+    expect(links).toEqual(['Lixeiras', 'Alertas', 'Mapa', 'Dispositivos'])
   })
 
   it('admin que digita /organizacoes vê "sem acesso" e nenhuma consulta de organizações sai', async () => {

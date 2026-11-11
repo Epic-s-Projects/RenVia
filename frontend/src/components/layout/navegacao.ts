@@ -38,8 +38,8 @@ export const NAVEGACAO_ORGANIZACIONAL: SecaoNavegacao[] = [
     itens: [
       { rotulo: 'Lixeiras', caminho: '/lixeiras', icone: Trash2, papeis: ORGANIZACIONAIS, disponivel: true },
       { rotulo: 'Alertas', caminho: '/alertas', icone: BellRing, papeis: ORGANIZACIONAIS, disponivel: true, contador: 'alertas' },
-      // Mapa: depende de coordenadas reais (hoje todas em 0,0).
-      { rotulo: 'Mapa', caminho: '/mapa', icone: MapIcon, papeis: ORGANIZACIONAIS, disponivel: false },
+      // Etapa 25: o mapa operacional. Lixeiras ainda sem localização (0, 0) aparecem numa lista própria.
+      { rotulo: 'Mapa', caminho: '/mapa', icone: MapIcon, papeis: ORGANIZACIONAIS, disponivel: true },
     ],
   },
   {

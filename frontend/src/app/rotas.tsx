@@ -46,6 +46,8 @@ export const ROTAS: RouteObject[] = [
                   { path: 'dispositivos', ...tela(async () => ({ Component: (await import('@/features/dispositivos/DispositivosPage')).DispositivosPage })) },
                   { path: 'usuarios', ...tela(async () => ({ Component: (await import('@/features/usuarios/UsuariosPage')).UsuariosPage })) },
                   { path: 'alertas', ...tela(async () => ({ Component: (await import('@/features/alertas/AlertasPage')).AlertasPage })) },
+                  // Etapa 25: o Leaflet só é baixado aqui (chunk próprio), nunca no pacote inicial.
+                  { path: 'mapa', ...tela(async () => ({ Component: (await import('@/features/mapa/MapaPage')).MapaPage })) },
                 ],
               },
               { path: '*', element: <PaginaNaoEncontrada /> },

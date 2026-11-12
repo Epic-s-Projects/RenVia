@@ -76,6 +76,9 @@ export interface LixeiraResumo {
   descricao: string
   ativo: boolean
   organizacao: OrganizacaoResumo
+  /** Ponto da lixeira (contrato-consultas §3, acrescentado na Etapa 25). O par exato (0, 0) = "localização não cadastrada". */
+  latitude: number
+  longitude: number
   origem: Origem
   /** `null` sem instalação ativa (origem `sem_dispositivo`). */
   dispositivo: DispositivoInstalado | null

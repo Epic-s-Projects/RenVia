@@ -304,6 +304,8 @@ describe('na página do mapa: a nova localização aparece sem recarregar', () =
     await waitFor(() => expect(marcadores()).toHaveLength(2))
     expect(marcadores().map((m) => m.title.split(' · ')[0]).sort()).toEqual(['REN-001', 'REN-002'])
     expect(await screen.findByText('Todas as lixeiras têm localização')).toBeTruthy()
+    // O marcador novo veio da listagem atualizada: nenhum detalhe foi pedido, nem depois de salvar.
+    expect(vistas.filter((v) => /^\/api\/v1\/lixeiras\/\d+$/.test(v.url) && v.metodo === 'GET')).toEqual([])
   })
 
   it('Operador NÃO tem como abrir o seletor (nenhum botão), nem pelo resumo', async () => {

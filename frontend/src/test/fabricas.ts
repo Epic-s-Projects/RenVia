@@ -45,6 +45,8 @@ export function lixeiraResumo(
     descricao: 'Pátio central',
     ativo: true,
     organizacao: { id: 1, nome: 'FHO' },
+    latitude: 0,
+    longitude: 0,
     origem: 'real',
     dispositivo: { id: 1, codigo: 'ESP32-001', tipo: 'real', ultimo_contato_em: '2026-11-02T19:00:00.000Z', conectividade },
     ultima_leitura:

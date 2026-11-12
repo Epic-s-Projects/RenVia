@@ -1,10 +1,8 @@
-import { useCallback } from 'react'
-import { useQueries, useQuery } from '@tanstack/react-query'
-import { api } from '@/api/cliente'
+import { useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { buscarTodasPaginas } from '@/api/paginacao'
-import type { Alerta, RespostaLixeira } from '@/api/tipos'
+import type { Alerta, LixeiraResumo } from '@/api/tipos'
 import { CHAVE_ALERTAS, INTERVALO_ALERTAS_MS } from '@/features/alertas/consulta'
-import { chaveLixeira } from '@/features/lixeiras/detalhe/consulta'
 import type { Coordenadas } from './localizacao'
 
 /**
@@ -25,52 +23,38 @@ export function useTodosAlertasAbertos() {
 /**
  * COORDENADAS das lixeiras.
  *
- * ⚠ A listagem (`GET /lixeiras`, contrato-consultas §3) NÃO traz latitude/longitude; só o detalhe
- * (`GET /lixeiras/{id}`, §4) traz. Sem alterar o backend, o mapa lê o detalhe de cada lixeira. Por isso:
- *  - a chave é a MESMA do detalhe (`chaveLixeira`): quem já abriu o detalhe não paga de novo, e salvar
- *    uma localização (que invalida ['lixeiras']) atualiza o mapa;
- *  - `staleTime` longo e sem `refetchInterval`: o ponto físico de uma lixeira quase nunca muda; o que
- *    muda a cada 30 s (ocupação, estado, conectividade) vem da listagem, que é UMA requisição;
- *  - custo: N requisições de detalhe na primeira abertura do mapa (N = nº de lixeiras). Com 20 é
- *    aceitável. Gatilho para a correção definitiva (acrescentar latitude/longitude ao item da
- *    listagem, uma mudança aditiva no backend): passar de ~50 lixeiras. É a ÚNICA função que mudaria.
+ * Vêm da própria listagem (`GET /lixeiras`, contrato-consultas §3: `latitude` e `longitude` no resumo,
+ * acrescentados no ajuste final da Etapa 25). Não há consulta própria: o mapa NÃO pede o detalhe de cada
+ * lixeira (antes eram N requisições de detalhe na primeira abertura, N = nº de lixeiras). Consequências:
+ *  - atualizar o mapa, o intervalo de 30 s e salvar uma localização (que invalida ['lixeiras']) passam
+ *    todos pela UMA consulta da listagem; não existe um segundo cache de coordenadas para ficar velho;
+ *  - o estado de carregamento e o de erro são os da listagem (a página já os trata).
+ *
+ * Defesa: um item sem `latitude`/`longitude` numéricas (resposta de um servidor mais antigo, ou corrompida)
+ * NÃO vira (0, 0) nem "sem localização": entra em `falhas` e fica com a localização DESCONHECIDA, como antes
+ * acontecia com um detalhe que falhava. Afirmar "sem localização" seria afirmar o que não se verificou.
  */
-const STALE_COORDENADAS_MS = 5 * 60_000
-
 export interface Localizacoes {
-  /** Coordenadas por id da lixeira, só das que já responderam. */
+  /** Coordenadas por id da lixeira, só das que a resposta trouxe de forma válida. */
   porId: ReadonlyMap<number, Coordenadas>
-  /** Alguma consulta ainda está na primeira carga (não se sabe se a lixeira tem localização). */
+  /** Sempre `false`: as coordenadas chegam junto com a listagem (mantido para a tela não depender de como são obtidas). */
   carregando: boolean
-  /** Lixeiras cujo detalhe falhou (403/404/rede): a localização delas é DESCONHECIDA, não "sem localização". */
+  /** Lixeiras cuja resposta veio sem coordenadas numéricas: a localização delas é DESCONHECIDA, não "sem localização". */
   falhas: number
 }
 
-export function useLocalizacoes(ids: readonly number[]): Localizacoes {
-  // Estável enquanto `ids` for: o `combine` só reexecuta quando algum resultado muda.
-  const combine = useCallback(
-    (resultados: { data?: Coordenadas; isPending: boolean; isError: boolean }[]): Localizacoes => {
-      const porId = new Map<number, Coordenadas>()
-      resultados.forEach((r, i) => {
-        if (r.data) porId.set(ids[i]!, r.data)
-      })
-      return {
-        porId,
-        carregando: resultados.some((r) => r.isPending),
-        falhas: resultados.filter((r) => r.isError && !r.data).length,
-      }
-    },
-    [ids],
-  )
+const numeroValido = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
-  return useQueries({
-    queries: ids.map((id) => ({
-      queryKey: chaveLixeira(id),
-      queryFn: async ({ signal }: { signal: AbortSignal }) => (await api.get<RespostaLixeira>(`/api/v1/lixeiras/${id}`, undefined, signal)).lixeira,
-      staleTime: STALE_COORDENADAS_MS,
-      // Só latitude e longitude interessam aqui; o cache continua guardando o detalhe inteiro.
-      select: (d: { latitude: number; longitude: number }): Coordenadas => ({ latitude: d.latitude, longitude: d.longitude }),
-    })),
-    combine,
-  })
+export function localizacoesDe(lixeiras: readonly LixeiraResumo[]): Localizacoes {
+  const porId = new Map<number, Coordenadas>()
+  let falhas = 0
+  for (const l of lixeiras) {
+    if (numeroValido(l.latitude) && numeroValido(l.longitude)) porId.set(l.id, { latitude: l.latitude, longitude: l.longitude })
+    else falhas += 1
+  }
+  return { porId, carregando: false, falhas }
+}
+
+export function useLocalizacoes(lixeiras: readonly LixeiraResumo[] | undefined): Localizacoes {
+  return useMemo(() => localizacoesDe(lixeiras ?? []), [lixeiras])
 }

@@ -59,7 +59,7 @@ Para adicionar um componente shadcn: `npx shadcn@4.23.0 add <nome>`.
 ## Mapa e esquema 2D (Etapa 25)
 
 - `/mapa` usa Leaflet + OpenStreetMap (atribuição visível, sem chave de API, sem cache offline). O Leaflet só entra nos chunks lazy; o restante do app não o carrega.
-- A listagem da API não traz coordenadas: o mapa busca o detalhe de cada lixeira. O par exato (0, 0) significa "localização não cadastrada" e não vira marcador.
+- As coordenadas vêm no item da listagem (`GET /lixeiras`, `latitude` e `longitude`): o mapa não pede o detalhe de cada lixeira. O par exato (0, 0) significa "localização não cadastrada" e não vira marcador.
 - Só admin define a localização (clique, arraste ou digitação), e só ao confirmar; operador vê, não edita.
 - A fila de prioridades vem dos alertas abertos (crítico antes de atenção, mais antigo primeiro) e **não é uma rota**. Conectividade e atualidade da medição são mostradas à parte da prioridade.
 - O esquema 2D no detalhe da lixeira representa o `ocupacao_pct` calculado pelo servidor; não recalcula nada e mostra a distância bruta como veio.

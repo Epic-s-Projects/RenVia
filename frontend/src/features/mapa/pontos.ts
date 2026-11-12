@@ -4,12 +4,12 @@ import { type Coordenadas, temLocalizacao } from './localizacao'
 
 /**
  * Combina a listagem de lixeiras (estado, ocupação, conectividade, origem) com as COORDENADAS (que vêm
- * do detalhe, ver consulta.ts). Funções puras.
+ * da própria listagem, ver consulta.ts). Funções puras.
  *
  * Uma lixeira tem TRÊS situações de localização, não duas:
  *  - `localizada`: coordenadas plotáveis (diferentes da sentinela 0,0);
- *  - `sem_localizacao`: o detalhe respondeu e o par é (0, 0);
- *  - `desconhecida`: o detalhe ainda não respondeu (ou falhou). NÃO é "sem localização": mostrar a
+ *  - `sem_localizacao`: a resposta trouxe o par e ele é (0, 0);
+ *  - `desconhecida`: a resposta não trouxe coordenadas numéricas válidas. NÃO é "sem localização": mostrar a
  *    lixeira como "sem localização" antes de saber seria afirmar o que não se verificou.
  */
 export type SituacaoLocal = 'localizada' | 'sem_localizacao' | 'desconhecida'

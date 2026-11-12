@@ -16,7 +16,7 @@ import { podeAdministrar } from '@/features/auth/permissoes'
 import { useUsuario } from '@/features/auth/sessao'
 import { type Filtros, ROTULO_CONECTIVIDADE, ROTULO_ESTADO, ROTULO_ORIGEM } from '@/features/lixeiras/apresentacao'
 import { ErroLixeiras, SemLixeiras } from '@/features/lixeiras/componentes/Estados'
-import { CHAVE_LIXEIRAS, useLixeiras } from '@/features/lixeiras/consulta'
+import { useLixeiras } from '@/features/lixeiras/consulta'
 import { useTituloPagina } from '@/lib/titulo'
 import { Legenda } from './Legenda'
 import { ListaSemLocalizacao } from './ListaSemLocalizacao'
@@ -36,9 +36,8 @@ import { useSaudeDosTiles } from './useSaudeDosTiles'
  * Admin e operador veem o mapa da própria organização; só o admin define localizações (o Laravel confirma).
  * O superadmin nem monta esta página (SomenteOrganizacional).
  *
- * Três fontes de dado, nenhuma inventada: a listagem de lixeiras (estado, ocupação, conectividade,
- * origem), as coordenadas (do detalhe; a listagem não as traz, ver consulta.ts) e TODOS os alertas
- * abertos (para a fila de prioridades). Filtros e seleção ficam na URL: recarregar ou compartilhar o link
+ * Duas consultas, nenhum dado inventado: a listagem de lixeiras (estado, ocupação, conectividade,
+ * origem E as coordenadas, ver consulta.ts) e TODOS os alertas abertos (para a fila de prioridades). Filtros e seleção ficam na URL: recarregar ou compartilhar o link
  * mantém o recorte.
  */
 
@@ -70,10 +69,8 @@ export function MapaPage() {
   const alertas = useTodosAlertasAbertos()
   const lixeiras = consulta.data
 
-  // Os ids só mudam quando o CONJUNTO muda (não a cada atualização de ocupação).
-  const chaveDosIds = lixeiras?.map((l) => l.id).join(',') ?? ''
-  const ids = useMemo(() => (chaveDosIds ? chaveDosIds.split(',').map(Number) : []), [chaveDosIds])
-  const localizacoes = useLocalizacoes(ids)
+  // As coordenadas vêm da própria listagem: nenhuma consulta de detalhe por lixeira.
+  const localizacoes = useLocalizacoes(lixeiras)
   const saude = useSaudeDosTiles()
 
   // ── Filtros e seleção (URL) ───────────────────────────────────────────────
@@ -179,7 +176,7 @@ export function MapaPage() {
     void consulta.refetch()
     void cliente.invalidateQueries({ queryKey: CHAVE_ALERTAS })
   }
-  const tentarLocalizacoesDeNovo = () => void cliente.invalidateQueries({ queryKey: [...CHAVE_LIXEIRAS, 'detalhe'] })
+  const tentarLocalizacoesDeNovo = () => void consulta.refetch()
 
   // ── Telas de carregamento, erro e vazio ───────────────────────────────────
   const cabecalho = (
@@ -231,7 +228,7 @@ export function MapaPage() {
     )
   }
 
-  const verificando = localizacoes.carregando && localizacoes.porId.size < ids.length
+  const verificando = localizacoes.carregando
   const semPinos = pinos.length === 0
 
   return (

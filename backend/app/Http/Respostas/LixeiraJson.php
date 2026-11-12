@@ -32,6 +32,10 @@ class LixeiraJson
             'descricao' => $lixeira->descricao,
             'ativo' => $lixeira->ativo,
             'organizacao' => self::organizacao($lixeira),
+            // Etapa 25 (ajuste): o mapa precisa do ponto de TODAS as lixeiras; sem isto, pedia o detalhe de cada uma.
+            // Mesmo tipo e mesma origem do detalhe (coluna da própria lixeira, sem consulta extra). (0, 0) = sem localização.
+            'latitude' => (float) $lixeira->latitude,
+            'longitude' => (float) $lixeira->longitude,
             'origem' => ConsultaLixeiras::origem($instalacaoAtiva),
             'dispositivo' => $instalacaoAtiva === null ? null : self::dispositivo($instalacaoAtiva, $lixeira, $agora, false),
             'ultima_leitura' => $ultima === null ? null : LeituraJson::resumo((array) $ultima, self::dispositivoDaLeitura($ultima)),

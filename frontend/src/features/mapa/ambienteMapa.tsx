@@ -1,6 +1,6 @@
 import { afterEach, beforeEach } from 'vitest'
 import type { Alerta, LixeiraResumo } from '@/api/tipos'
-import { erroApi, lixeiraDetalhe, paginaUnica, resposta } from '@/test/fabricas'
+import { paginaUnica, resposta } from '@/test/fabricas'
 import { simularRede } from '@/test/ambiente'
 
 /**
@@ -32,7 +32,10 @@ export function comMapaComTamanho() {
 
 export interface CenarioDoMapa {
   lixeiras: LixeiraResumo[]
-  /** Coordenadas por id. Sem entrada = o detalhe responde 404. (0, 0) = sem localização. */
+  /**
+   * Coordenadas por id, entregues NA LISTAGEM (contrato-consultas §3). (0, 0) = sem localização. Sem entrada,
+   * o item da listagem vai SEM `latitude`/`longitude` (um servidor mais antigo ou uma resposta corrompida).
+   */
   coordenadas: Record<number, { latitude: number; longitude: number }>
   /** Alertas abertos. Uma página só, a menos que `paginasDeAlertas` seja dado. */
   alertas?: Alerta[]
@@ -42,22 +45,23 @@ export interface CenarioDoMapa {
   extras?: Parameters<typeof simularRede>[0]
 }
 
-/** Registra as requisições e responde a lista, os detalhes e os alertas abertos. */
+/**
+ * Registra as requisições e responde a lista (com as coordenadas dentro) e os alertas abertos.
+ * O detalhe `GET /lixeiras/{id}` NÃO é simulado de propósito: se o mapa voltar a pedi-lo, a requisição
+ * cai em `sem_simulacao` (500) e os testes que contam requisições de detalhe falham.
+ */
 export function redeDoMapa(c: CenarioDoMapa) {
-  const detalheDe = (id: number) => {
-    const l = c.lixeiras.find((x) => x.id === id)
-    const coords = c.coordenadas[id]
-    if (!l || !coords) return erroApi(404, 'recurso_nao_encontrado', 'Recurso não encontrado.')
-    return resposta(200, { lixeira: lixeiraDetalhe({ id, codigo: l.codigo, descricao: l.descricao, ...coords }) })
-  }
+  const comCoordenadas = () =>
+    c.lixeiras.map((l) => {
+      const coords = c.coordenadas[l.id]
+      if (coords) return { ...l, ...coords }
+      const { latitude: _latitude, longitude: _longitude, ...semPonto } = l
+      return semPonto
+    })
 
   return simularRede([
     ...(c.extras ?? []),
-    (r) => (r.metodo === 'GET' && r.url.startsWith('/api/v1/lixeiras?') ? paginaUnica('lixeiras', c.lixeiras) : undefined),
-    (r) => {
-      const m = r.metodo === 'GET' ? /^\/api\/v1\/lixeiras\/(\d+)$/.exec(r.url) : null
-      return m ? detalheDe(Number(m[1])) : undefined
-    },
+    (r) => (r.metodo === 'GET' && r.url.startsWith('/api/v1/lixeiras?') ? paginaUnica('lixeiras', comCoordenadas() as LixeiraResumo[]) : undefined),
     (r) => {
       if (r.metodo !== 'GET' || !r.url.startsWith('/api/v1/alertas?')) return undefined
       const consulta = new URLSearchParams(r.url.split('?')[1])

@@ -117,11 +117,10 @@ describe('estado inicial: nenhuma lixeira com localização (como no banco atual
     expect(zoomsDosTiles().has(16)).toBe(false)
   })
 
-  it('enquanto as localizações são verificadas, as lixeiras NÃO são tratadas como "sem localização"', async () => {
+  it('enquanto a listagem carrega: esqueleto, sem afirmar nada sobre localização', async () => {
     redeDoMapa({ lixeiras: [resumo(1)], coordenadas: { 1: CAMPUS } })
     abrir()
-    await esperarMapa()
-    // A primeira renderização ainda não sabe: a lista "sem localização" não afirma nada.
+    expect(screen.getByLabelText('Carregando o mapa')).toBeTruthy()
     expect(screen.queryByRole('list', { name: 'Lixeiras sem localização' })).toBeNull()
     await waitFor(() => expect(marcadores()).toHaveLength(1))
   })
@@ -480,21 +479,53 @@ describe('falha do mapa base (tiles)', () => {
   })
 })
 
-describe('coordenadas: a listagem não as traz, o detalhe sim', () => {
-  it('lê o detalhe de CADA lixeira (documentado: N requisições na primeira abertura)', async () => {
-    const vistas = redeDoMapa({ lixeiras: [resumo(1), resumo(2), resumo(3)], coordenadas: { 1: CAMPUS, 2: OUTRO, 3: SEM } })
+describe('coordenadas: vêm da listagem, sem consulta de detalhe', () => {
+  const urlDeDetalhe = (u: string) => /^\/api\/v1\/lixeiras\/\d+$/.test(u)
+
+  it('com 20 lixeiras: UMA listagem e UMA de alertas (2 requisições), ZERO de detalhe (eram 22)', async () => {
+    const lixeiras = vinte()
+    const coordenadas = Object.fromEntries(lixeiras.map((l, i) => [l.id, { latitude: CAMPUS.latitude + i * 0.0005, longitude: CAMPUS.longitude }]))
+    const vistas = redeDoMapa({ lixeiras, coordenadas })
     abrir()
-    await waitFor(() => expect(marcadores()).toHaveLength(2))
-    const detalhes = vistas.filter((v) => /^\/api\/v1\/lixeiras\/\d+$/.test(v.url)).map((v) => v.url).sort()
-    expect(detalhes).toEqual(['/api/v1/lixeiras/1', '/api/v1/lixeiras/2', '/api/v1/lixeiras/3'])
+    await waitFor(() => expect(marcadores()).toHaveLength(20))
+    await new Promise((r) => setTimeout(r, 300)) // dá tempo a qualquer requisição extra aparecer
+
+    expect(vistas.filter((v) => urlDeDetalhe(v.url))).toEqual([])
+    expect(vistas.filter((v) => v.url.startsWith('/api/v1/lixeiras?'))).toHaveLength(1)
+    expect(vistas.filter((v) => v.url.startsWith('/api/v1/alertas?'))).toHaveLength(1)
+    expect(vistas).toHaveLength(2)
   })
 
-  it('um detalhe que FALHA é "localização desconhecida": avisa, e não vira "sem localização"', async () => {
-    redeDoMapa({ lixeiras: [resumo(1), resumo(2)], coordenadas: { 1: CAMPUS } }) // o detalhe da 2 responde 404
+  it('o ponto de cada marcador é o da listagem, e o (0, 0) da listagem continua sendo "sem localização"', async () => {
+    redeDoMapa({ lixeiras: [resumo(1), resumo(2), resumo(3)], coordenadas: { 1: CAMPUS, 2: OUTRO, 3: SEM } })
+    abrir()
+    await waitFor(() => expect(marcadores()).toHaveLength(2))
+    expect(resumoDoTopo()).toContain('2 de 3 localizadas')
+    expect(resumoDoTopo()).toContain('1 sem localização')
+    expect(marcadores().map((m) => m.title.split(' · ')[0]).sort()).toEqual(['REN-001', 'REN-002'])
+  })
+
+  it('não há "Verificando localizações…": o mapa já nasce com o que sabe', async () => {
+    redeDoMapa({ lixeiras: [resumo(1)], coordenadas: { 1: CAMPUS } })
+    abrir()
+    await waitFor(() => expect(marcadores()).toHaveLength(1))
+    expect(resumoDoTopo()).not.toContain('Verificando')
+  })
+
+  it('um item da listagem SEM coordenadas é "localização desconhecida": avisa, e não vira "sem localização"', async () => {
+    redeDoMapa({ lixeiras: [resumo(1), resumo(2)], coordenadas: { 1: CAMPUS } }) // o item 2 vem sem latitude/longitude
     abrir()
     expect(await screen.findByText(/Não foi possível obter a localização de/)).toBeTruthy()
     await waitFor(() => expect(marcadores()).toHaveLength(1))
     fireEvent.click(screen.getByRole('radio', { name: /Sem localização/ }))
     expect(await screen.findByText('Todas as lixeiras têm localização')).toBeTruthy() // a 2 NÃO foi afirmada como "sem localização"
+  })
+
+  it('"Tentar novamente" refaz a listagem (e só ela), sem pedir detalhes', async () => {
+    const vistas = redeDoMapa({ lixeiras: [resumo(1), resumo(2)], coordenadas: { 1: CAMPUS } })
+    abrir()
+    fireEvent.click(await screen.findByRole('button', { name: /Tentar novamente/ }))
+    await waitFor(() => expect(vistas.filter((v) => v.url.startsWith('/api/v1/lixeiras?'))).toHaveLength(2))
+    expect(vistas.filter((v) => urlDeDetalhe(v.url))).toEqual([])
   })
 })

@@ -96,6 +96,7 @@ A primeira tela do dashboard. Ordenada por `codigo` (depois `id`).
   "lixeiras": [{
     "id": 2, "codigo": "REN-002", "descricao": "…", "ativo": true,
     "organizacao": {"id": 1, "nome": "FHO — Fundação Hermínio Ometto"},
+    "latitude": -22.376053, "longitude": -47.370109,
     "origem": "simulado",
     "dispositivo": {
       "id": 2, "codigo": "SIM-002", "tipo": "simulado",
@@ -114,6 +115,7 @@ A primeira tela do dashboard. Ordenada por `codigo` (depois `id`).
 }
 ```
 
+- `latitude` e `longitude` (**acrescentados no ajuste final da Etapa 25, mudança aditiva**: nenhum campo, tipo, ordem de itens, paginação ou regra de isolamento mudou) são os mesmos números do detalhe (§4), em graus decimais, sempre números JSON (nunca texto nem `null`; a coluna é `NOT NULL`). **O par exato `(0, 0)` é a convenção "localização não cadastrada"**: o servidor o devolve como está e quem exibe decide não desenhar o ponto. Vêm da própria linha da lixeira: **não custam nenhuma consulta a mais** (continuam 6, abaixo). Existem para o mapa não precisar pedir `GET /lixeiras/{id}` de cada lixeira só para saber onde ela está (antes: 1 listagem + N detalhes; agora: 1 listagem).
 - `dispositivo` é o da **instalação ativa** (`null` sem ela).
 - `ultima_leitura` é a de maior `medido_em` entre **todas as instalações** da lixeira (`null` sem nenhuma leitura). O dispositivo dela pode ser o de uma instalação já encerrada.
 - `estado`: o mais grave entre os alertas abertos. Crítico aberto implica atenção aberta (os alertas são aninhados), então `alertas_abertos` de uma lixeira crítica costuma ser 2.

@@ -64,7 +64,7 @@ class LixeirasListagemTest extends TestCase
 
         $item = $resposta->json('lixeiras.0');
         $this->assertSame([
-            'id', 'codigo', 'descricao', 'ativo', 'organizacao', 'origem', 'dispositivo',
+            'id', 'codigo', 'descricao', 'ativo', 'organizacao', 'latitude', 'longitude', 'origem', 'dispositivo',
             'ultima_leitura', 'estado', 'alertas_abertos',
         ], array_keys($item));
         $this->assertSame('REN-001', $item['codigo']);
@@ -88,6 +88,49 @@ class LixeirasListagemTest extends TestCase
             ['pagina' => 1, 'por_pagina' => 20, 'total' => 1, 'ultima_pagina' => 1],
             $resposta->json('paginacao'),
         );
+    }
+
+    /**
+     * Ajuste da Etapa 25: o mapa lê o ponto de cada lixeira DIRETO da listagem (antes: 1 detalhe por lixeira).
+     * Números JSON (nunca texto), o mesmo valor do detalhe, e (0, 0) continua sendo devolvido como está:
+     * a sentinela "sem localização" é decisão do frontend, não do servidor.
+     */
+    public function test_latitude_e_longitude_vem_como_numero_e_iguais_ao_detalhe(): void
+    {
+        $campus = $this->novaLixeira($this->orgA, 'CAM-001', ['latitude' => '-22.356789', 'longitude' => '-47.384123']);
+        $this->novaLixeira($this->orgA, 'CAM-002', ['latitude' => '0.000000', 'longitude' => '-47.384123']);
+
+        $resposta = $this->listar()->assertOk()->json();
+
+        $item = $this->itemDaLista($resposta, 'CAM-001');
+        $this->assertIsFloat($item['latitude']);
+        $this->assertIsFloat($item['longitude']);
+        $this->assertSame(-22.356789, $item['latitude']);
+        $this->assertSame(-47.384123, $item['longitude']);
+
+        $this->assertEquals(0, $this->itemDaLista($resposta, 'REN-001')['latitude']);
+        $this->assertEquals(0, $this->itemDaLista($resposta, 'REN-001')['longitude']);
+        $this->assertEquals(0, $this->itemDaLista($resposta, 'CAM-002')['latitude']);
+        $this->assertSame(-47.384123, $this->itemDaLista($resposta, 'CAM-002')['longitude']);
+
+        // O detalhe devolve exatamente o mesmo ponto: o mapa não precisa dele.
+        $detalhe = $this->novaRequisicao()->actingAs($this->adminA, 'web')->getJson('/api/v1/lixeiras/'.$campus->id)->json('lixeira');
+        $this->assertSame($detalhe['latitude'], $item['latitude']);
+        $this->assertSame($detalhe['longitude'], $item['longitude']);
+    }
+
+    /** O ponto físico de uma organização não aparece na listagem de outra (o scope continua valendo). */
+    public function test_coordenadas_de_outra_organizacao_nao_aparecem_na_listagem(): void
+    {
+        $this->novaLixeira($this->orgB, 'CAM-B01', ['latitude' => '-10.111111', 'longitude' => '-20.222222']);
+
+        $daA = $this->listar()->assertOk();
+        $this->assertNotContains('CAM-B01', $daA->json('lixeiras.*.codigo'));
+        $this->assertStringNotContainsString('-10.111111', $daA->getContent());
+        $this->assertStringNotContainsString('-20.222222', $daA->getContent());
+
+        $daB = $this->novaRequisicao()->actingAs($this->adminB, 'web')->getJson('/api/v1/lixeiras')->assertOk();
+        $this->assertSame(-10.111111, $this->itemDaLista($daB->json(), 'CAM-B01')['latitude']);
     }
 
     public function test_a_ultima_comunicacao_e_a_ultima_medicao_sao_campos_distintos(): void

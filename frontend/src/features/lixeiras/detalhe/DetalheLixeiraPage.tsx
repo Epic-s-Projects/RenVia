@@ -66,7 +66,7 @@ function VoltarParaLixeiras() {
   return (
     <Link
       to="/lixeiras"
-      className="inline-flex items-center gap-1.5 rounded text-sm font-medium text-verde-700 hover:text-verde-900 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+      className="inline-flex items-center gap-1.5 rounded text-sm font-medium text-marca-suave hover:text-forte focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <ArrowLeft className="size-4" aria-hidden /> Lixeiras
     </Link>
@@ -180,10 +180,10 @@ function ConteudoDetalhe({
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <h1 className="text-[34px] leading-none font-semibold text-verde-900 sm:text-[40px]">{lixeira.codigo}</h1>
+            <h1 className="text-[34px] leading-none font-semibold text-forte sm:text-[40px]">{lixeira.codigo}</h1>
             <SeloOrigem origem={lixeira.origem} codigoDispositivo={dispositivo?.codigo} />
             {!lixeira.ativo && (
-              <span className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-white px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+              <span className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-card px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                 <CircleOff className="size-3" aria-hidden /> Desativada
               </span>
             )}
@@ -218,7 +218,7 @@ function ConteudoDetalhe({
       <section
         aria-label="Situação atual"
         className={cn(
-          'grid gap-6 rounded-xl border bg-card p-5 shadow-[0_1px_2px_rgb(16_35_27/0.04)] sm:p-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-10',
+          'grid gap-6 rounded-xl border bg-card p-5 shadow-cartao-leve sm:p-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-10',
           alertaSemComunicacao ? 'border-barra-critico/60 ring-2 ring-status-critico/35' : 'border-border',
         )}
       >
@@ -230,7 +230,7 @@ function ConteudoDetalhe({
             <dd className="mt-1.5 flex items-center gap-2">
               <SeloEstado estado={lixeira.estado} />
               {lixeira.alertas_abertos.length > 0 && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-verde-900 tabular-nums">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-forte tabular-nums">
                   <BellRing className="size-3.5" aria-hidden />
                   {lixeira.alertas_abertos.length}
                   <span className="sr-only">alertas abertos</span>
@@ -255,7 +255,7 @@ function ConteudoDetalhe({
         </dl>
 
         {alertaSemComunicacao && (
-          <p className="flex items-start gap-1.5 rounded-md bg-status-critico/15 px-3 py-2 text-[13px] leading-snug font-medium text-status-critico-texto lg:col-span-2">
+          <p className="flex items-start gap-1.5 rounded-md bg-status-critico/15 px-3 py-2 text-[13px] leading-snug font-medium text-critico-fg lg:col-span-2">
             <RadioTower className="mt-px size-4 shrink-0" aria-hidden />
             Sem comunicação com o dispositivo: o nível real pode ser maior que o último medido.
           </p>
@@ -356,7 +356,7 @@ function SecaoAlertas({ lixeira, consulta }: { lixeira: LixeiraDetalhe; consulta
         <p className="text-sm text-muted-foreground">Não foi possível carregar os alertas desta lixeira.</p>
       ) : lista.length === 0 ? (
         <div className="flex items-start gap-3 text-sm text-muted-foreground">
-          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-verde-700" aria-hidden />
+          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-marca-suave" aria-hidden />
           <p className="leading-relaxed">
             <strong className="font-medium text-foreground">Nenhum alerta aberto nesta lixeira.</strong> Isto reflete as leituras que o sistema recebeu; sem
             comunicação do dispositivo, nada novo abre.
@@ -372,7 +372,7 @@ function SecaoAlertas({ lixeira, consulta }: { lixeira: LixeiraDetalhe; consulta
       <p className={cn('text-[13px]', lista.length > 0 ? 'mt-5' : 'mt-3')}>
         <Link
           to={`/alertas?lixeira=${lixeira.id}`}
-          className="inline-flex items-center gap-1.5 rounded font-medium text-verde-800 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="inline-flex items-center gap-1.5 rounded font-medium text-marca-media underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <History className="size-3.5" aria-hidden /> Histórico de alertas desta lixeira
         </Link>

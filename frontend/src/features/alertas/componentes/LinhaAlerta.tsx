@@ -11,8 +11,8 @@ import { BotaoReconhecer } from './BotaoReconhecer'
 /** Situação do episódio. Outra dimensão que a severidade: por isso NÃO usa cor de status. */
 export function SeloSituacao({ alerta }: { alerta: Pick<Alerta, 'estado'> }) {
   return alerta.estado === 'aberto' ? (
-    <span className="inline-flex h-6 items-center gap-1.5 rounded-full border-2 border-verde-900 bg-white pr-2.5 pl-2 text-xs font-semibold text-verde-900">
-      <span className="size-1.5 rounded-full bg-verde-900" aria-hidden />
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-full border-2 border-forte bg-card pr-2.5 pl-2 text-xs font-semibold text-forte">
+      <span className="size-1.5 rounded-full bg-solido" aria-hidden />
       Aberto
     </span>
   ) : (
@@ -43,7 +43,7 @@ export const LinhaAlerta = memo(function LinhaAlerta({ alerta, semLixeira = fals
         <div className="min-w-0">
           <Link
             to={`/lixeiras/${alerta.lixeira.id}`}
-            className="text-base font-semibold text-verde-900 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="text-base font-semibold text-forte underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             {alerta.lixeira.codigo}
           </Link>
@@ -89,7 +89,7 @@ export const LinhaAlerta = memo(function LinhaAlerta({ alerta, semLixeira = fals
               <span>Continua aberto até a ocupação cair abaixo do limiar de fechamento ou uma coleta ser registrada.</span>
             </p>
             {alerta.reconhecido_em ? (
-              <p className="inline-flex items-center gap-1.5 rounded-full bg-verde-100 px-2.5 py-1 text-xs font-medium text-verde-900">
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-tinta px-2.5 py-1 text-xs font-medium text-forte">
                 <Eye className="size-3.5" aria-hidden />
                 Reconhecido <TempoRelativo iso={alerta.reconhecido_em} />
               </p>

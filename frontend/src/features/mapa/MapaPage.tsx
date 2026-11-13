@@ -182,7 +182,7 @@ export function MapaPage() {
   const cabecalho = (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div>
-        <h1 className="text-[34px] leading-none font-semibold text-verde-900 sm:text-[38px]">Mapa</h1>
+        <h1 className="text-[34px] leading-none font-semibold text-forte sm:text-[38px]">Mapa</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           {usuario.organizacao?.nome}
           {lixeiras && (
@@ -310,7 +310,7 @@ export function MapaPage() {
       )}
 
       {localizacoes.falhas > 0 && (
-        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-status-atencao bg-status-atencao/15 px-3.5 py-2.5 text-[13px] text-status-atencao-texto">
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-status-atencao bg-status-atencao/15 px-3.5 py-2.5 text-[13px] text-atencao-fg">
           <TriangleAlert className="size-4 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 basis-56">
             Não foi possível obter a localização de <strong className="tabular-nums">{localizacoes.falhas}</strong> {localizacoes.falhas === 1 ? 'lixeira' : 'lixeiras'}. Elas não aparecem no mapa
@@ -327,7 +327,7 @@ export function MapaPage() {
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Mapa + legenda. Abaixo de lg a coluna "some" (contents): o mapa, o painel de prioridades e, por último, a legenda empilham, para a fila não ficar 600 px abaixo da dobra. */}
         <div className="contents lg:block lg:min-w-0 lg:space-y-4">
-          <div className="relative h-[440px] overflow-hidden rounded-xl border border-border shadow-[0_1px_2px_rgb(16_35_27/0.04)] sm:h-[520px] lg:h-[620px]">
+          <div className="relative h-[440px] overflow-hidden rounded-xl border border-border shadow-cartao-leve sm:h-[520px] lg:h-[620px]">
             <MapaLeaflet
               pinos={pinos}
               selecionadaId={selecionadaId}
@@ -346,9 +346,9 @@ export function MapaPage() {
 
             {semPinos && (
               <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex justify-center">
-                <div role="status" className="pointer-events-auto max-w-md rounded-xl bg-card/95 p-4 text-center shadow-lg ring-1 ring-black/5">
-                  <MapPinOff className="mx-auto size-6 text-verde-700" aria-hidden />
-                  <p className="mt-2 text-sm font-semibold text-verde-900">
+                <div role="status" className="pointer-events-auto max-w-md rounded-xl bg-card/95 p-4 text-center shadow-lg ring-1 ring-anel">
+                  <MapPinOff className="mx-auto size-6 text-marca-suave" aria-hidden />
+                  <p className="mt-2 text-sm font-semibold text-forte">
                     {verificando
                       ? 'Verificando as localizações…'
                       : resumoLocal.localizadas === 0
@@ -459,7 +459,7 @@ export function MapaPage() {
 
 function Chip({ children, destaque = false }: { children: ReactNode; destaque?: boolean }) {
   return (
-    <li className={destaque ? 'rounded-full bg-verde-900 px-3 py-1 font-medium text-white' : 'rounded-full border border-border bg-card px-3 py-1 text-muted-foreground'}>{children}</li>
+    <li className={destaque ? 'rounded-full bg-solido px-3 py-1 font-medium text-white' : 'rounded-full border border-border bg-card px-3 py-1 text-muted-foreground'}>{children}</li>
   )
 }
 

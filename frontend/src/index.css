@@ -5,17 +5,24 @@
 @import "@fontsource-variable/bricolage-grotesque";
 
 /*
- * O variant `dark:` dos componentes shadcn só vale sob a classe .dark (que o app não usa).
- * Sem esta linha, o Tailwind segue o prefers-color-scheme do sistema e um Windows em modo
- * escuro aplicaria estilos escuros pela metade.
+ * TEMAS (Etapa 26): claro e escuro, escolhidos SÓ pelo usuário (lib/tema.ts) e NUNCA pelo sistema
+ * operacional. Há uma única fonte de verdade: a classe `.dark` no <html>.
+ *
+ * Por que o Windows em modo escuro deixava campos do login cinza (Etapa 21): sem `@custom-variant`, o
+ * `dark:` do Tailwind 4 vale sob `prefers-color-scheme: dark`, e os componentes shadcn (como o
+ * `dark:bg-input/30` do Input) ficavam escuros por conta própria sobre as cores claras do resto. A
+ * correção da Etapa 21 foi fixar o claro; a causa estava aqui. Agora `dark:` vale SÓ sob `.dark` (esta
+ * linha) e o `color-scheme` dos controles nativos acompanha a classe (`:root` e `.dark`, abaixo).
+ * Nenhum `prefers-color-scheme` de COR pode existir neste arquivo (travado por `tema.arquitetura.test.ts`;
+ * o de movimento reduzido, no fim, não é de cor).
  */
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark, .dark *));
 
 /*
  * Identidade RenVia — "a marca vive no cromo, o conteúdo é quieto".
  *
  * Cromo (sidebar, cabeçalho, rodapé): verde profundo, com o roxo só no CTA e na navegação ativa.
- * Conteúdo: cinza-sálvia muito claro, cartões brancos, alto contraste.
+ * Conteúdo: cinza-sálvia muito claro, cartões brancos, alto contraste (no escuro: grafite esverdeado).
  *
  * Cores de status: usadas como PREENCHIMENTO (selo com texto escuro) ou como barra ao lado de um
  * número; nunca como cor de texto sobre fundo claro. Contrastes conferidos (WCAG):
@@ -24,33 +31,62 @@
  */
 
 @theme inline {
-  /* Marca */
+  /*
+   * Cores semânticas. Os VALORES vivem nas variáveis de `:root` (claro) e `.dark` (escuro), abaixo;
+   * aqui só nascem os utilitários (`bg-cromo`, `text-forte`, ...). `@theme inline` faz o utilitário
+   * apontar para `var(--x)`, então a troca de tema é só trocar a classe do <html>, sem recompilar nada.
+   */
+
+  /* Marca: constantes (iguais nos dois temas) */
   --color-verde-950: #072a1e;
-  --color-verde-900: #0b3d2c;
-  --color-verde-800: #124b37;
   --color-verde-700: #3f6b5a;
-  --color-verde-100: #e3ece6;
-  --color-verde-50: #f4f7f4;
   --color-roxo: #9b2fe8;
   --color-roxo-escuro: #8424c9;
   --color-roxo-claro: #d9b8fa;
 
-  /* Status (preenchimento de selo, com texto escuro) */
-  --color-status-normal: #5cc287;
-  --color-status-normal-texto: #0b2a1d;
-  --color-status-atencao: #f5b03e;
-  --color-status-atencao-texto: #2b1a00;
-  --color-status-critico: #f07070;
-  --color-status-critico-texto: #2a0a0a;
+  /* Marca: papéis que mudam com o tema */
+  --color-cromo: var(--cromo); /* sidebar, cabeçalho, rodapé, painéis de marca */
+  --color-solido: var(--solido); /* preenchimento sólido (seleção, selo REAL), com texto branco */
+  --color-forte: var(--forte); /* texto de destaque da marca (títulos, números) */
+  --color-marca-media: var(--marca-media);
+  --color-marca-suave: var(--marca-suave); /* texto secundário de marca, ícones */
+  --color-tinta: var(--tinta); /* fundo de realce suave (chips, ícones de moldura) */
+  --color-tinta-fraca: var(--tinta-fraca); /* cabeçalho de tabela, hover de linha */
+  --color-campo: var(--campo); /* fundo de campo de formulário */
+  --color-overlay: var(--overlay); /* véu atrás de diálogos */
+  --color-anel: var(--anel); /* contorno sutil de painéis flutuantes */
+  --color-roxo-texto: var(--roxo-texto); /* roxo como texto/ícone sobre o conteúdo */
+  --color-roxo-borda: var(--roxo-borda); /* roxo como borda de seleção */
 
-  /* Status (barra de ocupação, sobre o trilho; mais escura para contrastar com ele) */
-  --color-barra-normal: #23854d;
-  --color-barra-atencao: #b97200;
-  --color-barra-critico: #c93434;
-  --color-trilho: #e3eae5;
+  /* Status: preenchimento de selo (texto escuro SOBRE o preenchimento) */
+  --color-status-normal: var(--status-normal);
+  --color-status-normal-texto: var(--status-normal-texto);
+  --color-status-atencao: var(--status-atencao);
+  --color-status-atencao-texto: var(--status-atencao-texto);
+  --color-status-critico: var(--status-critico);
+  --color-status-critico-texto: var(--status-critico-texto);
+  /* Status: texto sobre fundo TINGIDO (a cor do status com 15 % de opacidade), que no escuro é escuro */
+  --color-atencao-fg: var(--atencao-fg);
+  --color-critico-fg: var(--critico-fg);
+
+  /* Contorno do selo de estado (1 px interno): o limite do selo contra o cartão, 3:1 */
+  --color-selo-borda-normal: var(--selo-borda-normal);
+  --color-selo-borda-atencao: var(--selo-borda-atencao);
+  --color-selo-borda-critico: var(--selo-borda-critico);
+
+  /* Status (barra de ocupação, sobre o trilho) */
+  --color-barra-normal: var(--barra-normal);
+  --color-barra-atencao: var(--barra-atencao);
+  --color-barra-critico: var(--barra-critico);
+  --color-trilho: var(--trilho);
 
   /* Conectividade */
-  --color-online: #1f8f50;
+  --color-online: var(--online);
+
+  /* Sombras de painel (no escuro quase não existem: a elevação vem da cor da superfície) */
+  --shadow-cartao: var(--sombra-cartao);
+  --shadow-cartao-leve: var(--sombra-cartao-leve);
+  --shadow-cartao-hover: var(--sombra-cartao-hover);
 
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-heading: "Bricolage Grotesque Variable", "Inter Variable", ui-sans-serif, sans-serif;
@@ -124,8 +160,13 @@
   }
 }
 
-/* Tema claro apenas (painel operacional). As variáveis abaixo alimentam os componentes shadcn/ui. */
+/*
+ * TEMA CLARO (padrão). É o RenVia de antes da Etapa 26, valor por valor: o que mudou foi só o NOME
+ * (as cores literais viraram variáveis). As variáveis do shadcn/ui vêm primeiro.
+ */
 :root {
+  color-scheme: light;
+
   --background: #f4f7f4;
   --foreground: #10231b;
   --card: #ffffff;
@@ -143,7 +184,7 @@
   --accent-foreground: #0b3d2c;
   --destructive: #b42318;
   --border: #dbe4dd;
-  --input: #cdd8d0;
+  --input: #80928a; /* borda de campo: 3,3:1 sobre o cartão e 3,0:1 sobre o fundo (era #cdd8d0, 1,5:1) */
   --ring: #3f6b5a;
   --radius: 0.625rem;
   --sidebar: #0b3d2c;
@@ -154,20 +195,179 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgb(255 255 255 / 0.1);
   --sidebar-ring: #d9b8fa;
+
+  --cromo: #0b3d2c;
+  --solido: #0b3d2c;
+  --forte: #0b3d2c;
+  --marca-media: #124b37;
+  --marca-suave: #3f6b5a;
+  --tinta: #e3ece6;
+  --tinta-fraca: #f4f7f4;
+  --campo: #ffffff;
+  --overlay: rgb(7 42 30 / 0.45);
+  --anel: rgb(0 0 0 / 0.05);
+  --roxo-texto: #9b2fe8;
+  --roxo-borda: #9b2fe8;
+  --roxo-halo: rgb(155 47 232 / 0.25);
+
+  --status-normal: #5cc287;
+  --status-normal-texto: #0b2a1d;
+  --status-atencao: #f5b03e;
+  --status-atencao-texto: #2b1a00;
+  --status-critico: #f07070;
+  --status-critico-texto: #2a0a0a;
+  --atencao-fg: #2b1a00;
+  --critico-fg: #2a0a0a;
+  /* Contorno interno dos selos: o tom escuro de cada estado (o mesmo da barra), 3,8:1 a 5,2:1 sobre o cartão. */
+  --selo-borda-normal: #23854d;
+  --selo-borda-atencao: #b97200;
+  --selo-borda-critico: #c93434;
+
+  /* Barra de ocupação: mais escura que o selo, para contrastar com o trilho. */
+  --barra-normal: #23854d;
+  --barra-atencao: #b97200;
+  --barra-critico: #c93434;
+  --trilho: #e3eae5;
+  --online: #1f8f50;
+
+  --sombra-cartao: 0 1px 2px rgb(16 35 27 / 0.05);
+  --sombra-cartao-leve: 0 1px 2px rgb(16 35 27 / 0.04);
+  --sombra-cartao-hover: 0 12px 28px -14px rgb(16 35 27 / 0.28);
+
+  --hachura: rgb(63 107 90 / 0.1);
+  --esqueleto-brilho: rgb(255 255 255 / 0.65);
+
+  /* Gráfico (Recharts) e esquema 2D (SVG): lidos direto como var() nos atributos. */
+  --grafico-real: #0b3d2c;
+  --grafico-simulado: #3f6b5a;
+  --grafico-atencao: #b97200;
+  --grafico-critico: #c93434;
+  --grafico-grade: #dbe4dd;
+  --grafico-texto: #56675e;
+  --grafico-contorno: #ffffff;
+  /* Texto âmbar (rótulo "Atenção 70%"): o tom da linha não chega a 4,5:1 como texto; este chega (4,7:1). */
+  --grafico-atencao-texto: #9a5f00;
+  --esquema-vazio: #fbfdfb;
+  --esquema-hachura-1: #eef3ef;
+  --esquema-hachura-2: #d3dfd7;
+  --esquema-halo: #eef3ef;
+  --esquema-sensor: #0b1f17;
+  --esquema-contorno: #0b3d2c;
+  --esquema-sensor-corpo: #0b3d2c;
+  --esquema-feixe: #9b2fe8;
+  --esquema-caixa: #f6ecfd;
+  --esquema-caixa-fora: #fff4dd;
+  /* Texto "fora da faixa útil" sobre a caixa âmbar: 4,8:1 (a cor da borda dava 3,5:1). */
+  --esquema-fora-texto: #9a5f00;
+}
+
+/*
+ * TEMA ESCURO. Verde profundo e grafite esverdeado, com elevação por camadas (fundo < cartão <
+ * superfície elevada); roxo só em ação principal e seleção; cores operacionais clareadas para o fundo
+ * escuro. As razões de contraste dos pares principais são conferidas por `contraste.test.ts`.
+ */
+.dark {
+  color-scheme: dark;
+
+  --background: #0d1915;
+  --foreground: #e8f3ed;
+  --card: #172b23;
+  --card-foreground: #e8f3ed;
+  --popover: #20372d;
+  --popover-foreground: #e8f3ed;
+  --primary: #5bc68d;
+  --primary-foreground: #06180f;
+  --secondary: #243e33;
+  --secondary-foreground: #cfe6d8;
+  --muted: #1d332a;
+  --muted-foreground: #a5bcaf;
+  --accent: #274238;
+  --accent-foreground: #e8f3ed;
+  --destructive: #ff8f86;
+  --border: #30493d;
+  --input: #5f8470;
+  --ring: #5bc68d;
+  --sidebar: #091f17;
+  --sidebar-foreground: #e9f1ec;
+  --sidebar-primary: #9b2fe8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #14382a;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.1);
+  --sidebar-ring: #d9b8fa;
+
+  --cromo: #091f17;
+  --solido: #1f7a52;
+  --forte: #dff1e7;
+  --marca-media: #bfdccb;
+  --marca-suave: #94bba6;
+  --tinta: #243d32;
+  --tinta-fraca: #1a3027;
+  --campo: #101f19;
+  --overlay: rgb(2 8 5 / 0.55);
+  --anel: rgb(255 255 255 / 0.08);
+  --roxo-texto: #c58df7;
+  --roxo-borda: #b574f0;
+  --roxo-halo: rgb(181 116 240 / 0.35);
+
+  --status-normal: #5cc287;
+  --status-normal-texto: #0b2a1d;
+  --status-atencao: #f5b03e;
+  --status-atencao-texto: #2b1a00;
+  --status-critico: #f07070;
+  --status-critico-texto: #2a0a0a;
+  --atencao-fg: #ffd58a;
+  --critico-fg: #ffb4ae;
+  /* No escuro o preenchimento já se destaca do cartão (5,2:1 a 7,9:1): o contorno some na cor do preenchimento. */
+  --selo-borda-normal: #5cc287;
+  --selo-borda-atencao: #f5b03e;
+  --selo-borda-critico: #f07070;
+
+  --barra-normal: #3fbf78;
+  --barra-atencao: #e5a53a;
+  --barra-critico: #f26b6b;
+  --trilho: #2c463a;
+  --online: #4ccb82;
+
+  --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.35);
+  --sombra-cartao-leve: 0 1px 2px rgb(0 0 0 / 0.3);
+  --sombra-cartao-hover: 0 12px 28px -14px rgb(0 0 0 / 0.6);
+
+  --hachura: rgb(148 187 166 / 0.14);
+  --esqueleto-brilho: rgb(255 255 255 / 0.07);
+
+  --grafico-real: #5bc68d;
+  --grafico-simulado: #8fb8a2;
+  --grafico-atencao: #e5a53a;
+  --grafico-critico: #f26b6b;
+  --grafico-grade: #3a5649;
+  --grafico-texto: #a5bcaf;
+  --grafico-contorno: #172b23;
+  --grafico-atencao-texto: #e5a53a;
+  --esquema-vazio: #0f1f19;
+  --esquema-hachura-1: #1a3027;
+  --esquema-hachura-2: #284237;
+  --esquema-halo: #172b23;
+  --esquema-sensor: #06130d;
+  --esquema-contorno: #8fc4a8;
+  --esquema-sensor-corpo: #2f5444;
+  --esquema-feixe: #b574f0;
+  --esquema-caixa: #2c1f3d;
+  --esquema-caixa-fora: #3a2c10;
+  --esquema-fora-texto: #e5a53a;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   html {
     @apply font-sans;
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
-    color-scheme: light;
   }
   body {
-    @apply bg-verde-900 text-foreground;
+    @apply bg-cromo text-foreground;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -184,8 +384,8 @@
 @layer components {
   /* Esqueleto com brilho que atravessa (sem pulsar). */
   .esqueleto {
-    background-color: var(--color-verde-100);
-    background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.65) 50%, transparent 100%);
+    background-color: var(--tinta);
+    background-image: linear-gradient(90deg, transparent 0%, var(--esqueleto-brilho) 50%, transparent 100%);
     background-size: 200% 100%;
     background-repeat: no-repeat;
     animation: var(--animate-brilho);
@@ -195,7 +395,7 @@
   .hachura {
     background-image: repeating-linear-gradient(
       -45deg,
-      rgb(63 107 90 / 0.1) 0 4px,
+      var(--hachura) 0 4px,
       transparent 4px 8px
     );
   }

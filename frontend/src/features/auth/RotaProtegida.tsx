@@ -31,7 +31,7 @@ export function RotaProtegida() {
 
   if (sessao.isError) {
     return (
-      <div className="grid min-h-dvh place-items-center bg-verde-900 px-4 text-white">
+      <div className="grid min-h-dvh place-items-center bg-cromo px-4 text-white">
         <div className="max-w-sm text-center animate-entrada">
           <ServerCrash className="mx-auto size-10 text-roxo-claro" aria-hidden />
           <h1 className="mt-5 text-2xl font-semibold">Servidor indisponível</h1>
@@ -61,7 +61,7 @@ export function RotaProtegida() {
 /** Tela de abertura enquanto o /auth/me responde (normalmente poucos milissegundos). */
 function AbrindoSessao() {
   return (
-    <div className="grid min-h-dvh place-items-center bg-verde-900" role="status" aria-label="Verificando sessão">
+    <div className="grid min-h-dvh place-items-center bg-cromo" role="status" aria-label="Verificando sessão">
       <Simbolo decorativo className="h-14 opacity-90 animate-entrada" />
     </div>
   )

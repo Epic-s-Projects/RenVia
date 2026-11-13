@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import type { Usuario } from '@/api/tipos'
 import { Assinatura, SeloOds9, Simbolo } from '@/components/marca/Marca'
 import { LimiteDeErro } from '@/components/layout/LimiteDeErro'
+import { SeletorDeTema } from '@/components/tema/SeletorDeTema'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,14 +35,14 @@ export function AppShell() {
   const navegando = useNavigation().state === 'loading'
 
   return (
-    <div className="min-h-dvh bg-verde-900 lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
+    <div className="min-h-dvh bg-cromo lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
       {/* Barra fina de progresso enquanto o código da próxima tela é baixado (chunks por rota). */}
       <div aria-hidden className={cn('pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5 overflow-hidden', !navegando && 'hidden')}>
         <div className="h-full w-1/3 animate-brilho bg-roxo-claro motion-reduce:animate-none" style={{ backgroundSize: '300% 100%' }} />
       </div>
       <a
         href="#conteudo"
-        className="sr-only z-50 rounded-md bg-white px-3 py-2 text-sm font-medium text-verde-900 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-50 rounded-md bg-card px-3 py-2 text-sm font-medium text-forte focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Pular para o conteúdo
       </a>
@@ -51,7 +52,7 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-h-dvh min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 bg-verde-900 px-4 text-white sm:px-6 lg:static">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 bg-cromo px-4 text-white sm:px-6 lg:static">
           <Sheet open={menuAberto} onOpenChange={setMenuAberto}>
             <SheetTrigger asChild>
               <button
@@ -62,7 +63,7 @@ export function AppShell() {
                 <Menu className="size-5" />
               </button>
             </SheetTrigger>
-            <SheetContent side="left" showCloseButton={false} className="w-[280px] max-w-[85vw] border-none bg-verde-900 p-0 text-white">
+            <SheetContent side="left" showCloseButton={false} className="w-[280px] max-w-[85vw] border-none bg-cromo p-0 text-white">
               <SheetTitle className="sr-only">Menu</SheetTitle>
               <SheetDescription className="sr-only">Navegação principal do RenVia</SheetDescription>
               <BarraLateral usuario={usuario} aoNavegar={() => setMenuAberto(false)} />
@@ -73,12 +74,13 @@ export function AppShell() {
 
           <ContextoOrganizacao usuario={usuario} />
 
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+            <SeletorDeTema />
             <MenuUsuario usuario={usuario} />
           </div>
         </header>
 
-        <main id="conteudo" className="flex-1 bg-background lg:rounded-tl-[28px]">
+        <main id="conteudo" className="flex-1 bg-background lg:rounded-tl-[28px] dark:lg:border-t dark:lg:border-l dark:lg:border-border">
           {/* A chave por rota reinicia a animação de entrada a cada troca de página. */}
           <div key={location.pathname} className="mx-auto w-full max-w-[1440px] animate-entrada px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
             <LimiteDeErro>
@@ -87,7 +89,7 @@ export function AppShell() {
           </div>
         </main>
 
-        <footer className="flex flex-wrap items-center justify-between gap-2 bg-verde-900 px-4 py-3 text-xs text-white/50 sm:px-6 lg:px-10">
+        <footer className="flex flex-wrap items-center justify-between gap-2 bg-cromo px-4 py-3 text-xs text-white/55 sm:px-6 lg:px-10">
           <span>RenVia · telemetria e gestão de pontos de descarte</span>
           <span>Projeto acadêmico · Sistemas de Informação · FHO</span>
         </footer>
@@ -110,7 +112,7 @@ function BarraLateral({ usuario, aoNavegar }: { usuario: Usuario; aoNavegar?: ()
       <div className="flex-1 space-y-7 overflow-y-auto">
         {secoes.map((secao) => (
           <div key={secao.titulo}>
-            <p className="px-3 pb-2 text-[11px] font-medium tracking-[0.14em] text-white/45 uppercase">{secao.titulo}</p>
+            <p className="px-3 pb-2 text-[11px] font-medium tracking-[0.14em] text-white/55 uppercase">{secao.titulo}</p>
             <ul className="space-y-0.5">
               {secao.itens.map((item) => {
                 const Icone = item.icone
@@ -161,7 +163,7 @@ function BarraLateral({ usuario, aoNavegar }: { usuario: Usuario; aoNavegar?: ()
         ))}
       </div>
 
-      <div className="flex items-center gap-3 border-t border-white/10 px-3 py-4 text-[11px] leading-snug text-white/50">
+      <div className="flex items-center gap-3 border-t border-white/10 px-3 py-4 text-[11px] leading-snug text-white/55">
         <SeloOds9 className="size-8" />
         <span>Alinhado à ODS 9: indústria, inovação e infraestrutura</span>
       </div>
@@ -249,7 +251,7 @@ function MenuUsuario({ usuario }: { usuario: Usuario }) {
           <p className="truncate text-sm font-semibold text-foreground">{usuario.name}</p>
           <p className="truncate text-xs text-muted-foreground">{usuario.email}</p>
           <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
-            <span className="rounded-full bg-verde-100 px-2 py-0.5 text-[11px] font-medium text-verde-900">{ROTULO_PAPEL[usuario.papel]}</span>
+            <span className="rounded-full bg-tinta px-2 py-0.5 text-[11px] font-medium text-forte">{ROTULO_PAPEL[usuario.papel]}</span>
             <span className="truncate text-[11px] text-muted-foreground">{usuario.organizacao?.nome ?? 'Administração institucional'}</span>
           </div>
         </DropdownMenuLabel>

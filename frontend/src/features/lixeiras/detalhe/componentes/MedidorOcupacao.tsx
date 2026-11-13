@@ -40,11 +40,11 @@ export const MedidorOcupacao = memo(function MedidorOcupacao({
     <div>
       {valor === null ? (
         <p className="flex flex-col leading-tight">
-          <span className="text-[34px] font-semibold text-verde-700">Sem leitura</span>
+          <span className="text-[34px] font-semibold text-marca-suave">Sem leitura</span>
           <span className="mt-1 text-sm text-muted-foreground">ocupação desconhecida</span>
         </p>
       ) : (
-        <p className="leading-none text-verde-900">
+        <p className="leading-none text-forte">
           <span className="font-heading text-[64px] font-semibold tracking-tight tabular-nums sm:text-[76px]">{numero}</span>
           <span className="ml-1 text-2xl font-medium text-muted-foreground">%</span>
           <span className="sr-only"> de ocupação</span>

@@ -30,11 +30,11 @@ describe('SeloOrigem: real × simulado pela FORMA', () => {
     const real = screen.getByText('Real')
     const simulado = screen.getByText('Simulado')
     const sem = screen.getByText('Sem dispositivo')
-    expect(real.className).toContain('bg-verde-900')
+    expect(real.className).toContain('bg-solido')
     expect(real.className).not.toContain('border-dashed')
     expect(simulado.className).toContain('hachura')
     expect(simulado.className).toContain('border-dashed')
-    expect(sem.className).not.toContain('bg-verde-900')
+    expect(sem.className).not.toContain('bg-solido')
   })
 })
 

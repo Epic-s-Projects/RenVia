@@ -63,14 +63,14 @@ function Corpo({ conteudo, aoConcluir }: { conteudo: ConteudoSegredo; aoConcluir
   return (
     <>
       <DialogHeader>
-        <span className="mb-1 flex size-11 items-center justify-center rounded-xl bg-verde-900 text-white" aria-hidden>
+        <span className="mb-1 flex size-11 items-center justify-center rounded-xl bg-solido text-white" aria-hidden>
           {conteudo.icone}
         </span>
         <DialogTitle>{conteudo.titulo}</DialogTitle>
         <DialogDescription>{conteudo.descricao}</DialogDescription>
       </DialogHeader>
       <DialogBody className="space-y-4">
-        <div className="rounded-xl border-2 border-verde-900 bg-verde-950 p-4">
+        <div className="rounded-xl border-2 border-solido bg-verde-950 p-4">
           <p className="text-[11px] font-medium tracking-wider text-white/60 uppercase">{conteudo.rotulo}</p>
           <code
             data-testid={conteudo.testId}
@@ -90,13 +90,13 @@ function Corpo({ conteudo, aoConcluir }: { conteudo: ConteudoSegredo; aoConcluir
           </p>
         )}
 
-        <div className="flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-status-atencao-texto">
+        <div className="flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-atencao-fg">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <div className="space-y-1">{conteudo.avisos}</div>
         </div>
 
         <label className="flex cursor-pointer items-start gap-2.5 text-sm">
-          <input type="checkbox" checked={guardei} onChange={(e) => setGuardei(e.target.checked)} className="mt-0.5 size-4 accent-verde-900" />
+          <input type="checkbox" checked={guardei} onChange={(e) => setGuardei(e.target.checked)} className="mt-0.5 size-4 accent-primary" />
           <span>{conteudo.confirmacao}</span>
         </label>
       </DialogBody>

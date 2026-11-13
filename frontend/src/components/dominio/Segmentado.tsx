@@ -39,13 +39,13 @@ export function Segmentado<T extends string>({
             aria-checked={ativo}
             onClick={() => onChange(o.valor)}
             className={cn(
-              'flex h-full items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
-              ativo ? 'bg-verde-900 text-white shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-verde-900',
+              'flex h-full items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              ativo ? 'bg-solido text-white shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-forte',
             )}
           >
             {o.rotulo}
             {o.contagem !== undefined && (
-              <span className={cn('rounded-full px-1.5 text-xs tabular-nums', ativo ? 'bg-white/20' : 'bg-verde-100 text-verde-800')}>{o.contagem}</span>
+              <span className={cn('rounded-full px-1.5 text-xs tabular-nums', ativo ? 'bg-white/20' : 'bg-tinta text-marca-media')}>{o.contagem}</span>
             )}
           </button>
         )

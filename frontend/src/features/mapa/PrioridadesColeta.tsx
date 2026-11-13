@@ -100,7 +100,7 @@ function Linha({
       aria-current={selecionada ? 'true' : undefined}
       className={cn(
         'rounded-xl border bg-card p-3.5 transition-shadow',
-        selecionada ? 'border-roxo shadow-[0_0_0_2px_rgb(155_47_232/0.25)]' : 'border-border',
+        selecionada ? 'border-roxo-borda shadow-[0_0_0_2px_var(--roxo-halo)]' : 'border-border',
         critico && !selecionada && 'border-barra-critico/40',
       )}
     >
@@ -109,16 +109,16 @@ function Linha({
         type="button"
         onClick={() => aoSelecionar(lixeira.id)}
         aria-label={`Selecionar ${lixeira.codigo} no mapa`}
-        className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <span
-          className="flex size-6 shrink-0 items-center justify-center rounded-full bg-verde-100 text-xs font-semibold text-verde-900 tabular-nums"
+          className="flex size-6 shrink-0 items-center justify-center rounded-full bg-tinta text-xs font-semibold text-forte tabular-nums"
           title="Posição na fila (ordem de leitura, não rota)"
         >
           {posicao}
         </span>
         <SeloEstado estado={item.prioridade} />
-        <span className="text-base font-semibold text-verde-900">{lixeira.codigo}</span>
+        <span className="text-base font-semibold text-forte">{lixeira.codigo}</span>
         <SeloOrigem origem={item.origem} codigoDispositivo={resumo?.dispositivo?.codigo} />
       </button>
 
@@ -159,7 +159,7 @@ function Linha({
       </dl>
 
       {item.precisaVerificar && (
-        <p className="mt-2.5 flex items-start gap-1.5 rounded-md bg-status-critico/15 px-2.5 py-1.5 text-[12.5px] leading-snug font-medium text-status-critico-texto">
+        <p className="mt-2.5 flex items-start gap-1.5 rounded-md bg-status-critico/15 px-2.5 py-1.5 text-[12.5px] leading-snug font-medium text-critico-fg">
           <RadioTower className="mt-px size-3.5 shrink-0" aria-hidden />
           Sem telemetria recente: o alerta continua aberto e o ponto precisa de verificação. A ocupação acima é a de antes do silêncio, não uma medição atual.
         </p>

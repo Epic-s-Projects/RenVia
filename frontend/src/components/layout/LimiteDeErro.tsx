@@ -22,7 +22,7 @@ export class LimiteDeErro extends Component<{ children: ReactNode }, { erro: Err
     return (
       <div className="mx-auto max-w-md py-16 text-center">
         <TriangleAlert className="mx-auto size-9 text-barra-atencao" aria-hidden />
-        <h1 className="mt-4 text-2xl font-semibold text-verde-900">Esta tela encontrou um problema</h1>
+        <h1 className="mt-4 text-2xl font-semibold text-forte">Esta tela encontrou um problema</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           O erro foi registrado no console do navegador. Os seus dados não foram alterados.
         </p>

@@ -64,7 +64,7 @@ export function SelectNativo({ className, children, ...props }: ComponentProps<'
   return (
     <select
       className={cn(
-        'h-10 w-full rounded-lg border border-input bg-white px-3 text-sm text-foreground transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-destructive',
+        'h-10 w-full rounded-lg border border-input bg-campo px-3 text-sm text-foreground transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-destructive',
         className,
       )}
       {...props}
@@ -87,7 +87,7 @@ export function AvisoDeErro({ erro, extras = [], className }: { erro: ErroDescri
       role="alert"
       className={cn(
         'flex gap-2.5 rounded-lg border p-3 text-sm leading-relaxed animate-entrada',
-        informativo ? 'border-status-atencao bg-status-atencao/15 text-status-atencao-texto' : 'border-destructive/25 bg-destructive/[0.06] text-destructive',
+        informativo ? 'border-status-atencao bg-status-atencao/15 text-atencao-fg' : 'border-destructive/25 bg-destructive/[0.06] text-destructive',
         className,
       )}
     >

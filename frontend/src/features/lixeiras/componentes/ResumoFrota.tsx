@@ -65,9 +65,9 @@ export function ResumoFrota({
             onClick={() => alternar('origem', o)}
             marcador={
               o === 'real' ? (
-                <Cpu className="size-3 text-verde-900" />
+                <Cpu className="size-3 text-forte" />
               ) : o === 'simulado' ? (
-                <FlaskConical className="size-3 text-verde-700" />
+                <FlaskConical className="size-3 text-marca-suave" />
               ) : (
                 <Unplug className="size-3 text-muted-foreground" />
               )
@@ -81,10 +81,10 @@ export function ResumoFrota({
 
 function Grupo({ titulo, ajuda, children }: { titulo: string; ajuda: string; children: ReactNode }) {
   return (
-    <div role="group" aria-label={titulo} className="rounded-xl border border-border bg-card p-1.5 shadow-[0_1px_2px_rgb(16_35_27/0.05)]">
+    <div role="group" aria-label={titulo} className="rounded-xl border border-border bg-card p-1.5 shadow-cartao">
       <div className="flex items-baseline justify-between gap-2 px-2.5 pt-1.5 pb-1">
         <h2 className="font-sans text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">{titulo}</h2>
-        <span className="truncate text-[11px] text-muted-foreground/80">{ajuda}</span>
+        <span className="truncate text-[11px] text-muted-foreground">{ajuda}</span>
       </div>
       <div className="grid grid-cols-3 gap-1">{children}</div>
     </div>
@@ -115,12 +115,12 @@ function Faceta({
       disabled={vazio}
       title={titulo ?? rotulo}
       className={cn(
-        'flex flex-col items-start rounded-lg px-2.5 py-2 text-left transition-[background-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none',
-        ativo ? 'bg-verde-900 text-white shadow-sm' : 'hover:bg-verde-50',
+        'flex flex-col items-start rounded-lg px-2.5 py-2 text-left transition-[background-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        ativo ? 'bg-solido text-white shadow-sm' : 'hover:bg-tinta-fraca',
         vazio && 'cursor-default opacity-55',
       )}
     >
-      <span className={cn('text-[26px] leading-none font-semibold tracking-tight tabular-nums', ativo ? 'text-white' : 'text-verde-900')}>{valor}</span>
+      <span className={cn('text-[26px] leading-none font-semibold tracking-tight tabular-nums', ativo ? 'text-white' : 'text-forte')}>{valor}</span>
       <span className={cn('mt-1.5 flex items-center gap-1.5 text-xs font-medium whitespace-nowrap', ativo ? 'text-white/85' : 'text-muted-foreground')}>
         <span className={cn('flex size-3 items-center justify-center', ativo && '[&_*]:!text-white')} aria-hidden>
           {marcador}

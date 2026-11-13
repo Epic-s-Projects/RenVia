@@ -1,6 +1,12 @@
 /*
  * Estilos do mapa (Etapa 25). Carregado só junto com o chunk do mapa (importado por MapaLeaflet.tsx).
  * Cores com fallback hexadecimal: o Tailwind só emite as variáveis de tema que algum utilitário usa.
+ *
+ * Tema escuro (Etapa 26): o mapa base (tiles do OpenStreetMap) continua CLARO nos dois temas, de propósito
+ * (sem filtro que prejudique a leitura de nomes e ruas). Por isso os marcadores DENTRO do mapa não mudam:
+ * continuam com o anel escuro e os cortes brancos que foram desenhados para aquele fundo. Só mudam o que
+ * é nosso e fica fora do mapa (marcadores da legenda e do resumo, que ficam sobre o cartão escuro) e os
+ * controles do Leaflet (zoom e atribuição).
  */
 
 .pino-renvia {
@@ -14,7 +20,7 @@
 /* Foco por teclado visível no marcador (o Leaflet o deixa focável com Tab e abre com Enter). */
 .pino-renvia:focus-visible .pino__aura {
   opacity: 1;
-  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--color-roxo, #9b2fe8);
+  box-shadow: 0 0 0 3px #fff, 0 0 0 6px #9b2fe8;
 }
 
 .pino {
@@ -23,18 +29,19 @@
   width: 52px;
   height: 52px;
   /* Cor de preenchimento por estado, e texto escuro (contraste AA, como os selos). */
-  --pino-fundo: var(--color-status-normal, #5cc287);
-  --pino-texto: var(--color-status-normal-texto, #0b2a1d);
-  --pino-anel: var(--color-verde-900, #0b3d2c);
+  --pino-fundo: #5cc287;
+  --pino-texto: #0b2a1d;
+  --pino-anel: #0b3d2c;
+  --pino-anel-2: #fff; /* corte do anel segmentado (simulado) */
   cursor: pointer;
 }
 .pino--atencao {
-  --pino-fundo: var(--color-status-atencao, #f5b03e);
-  --pino-texto: var(--color-status-atencao-texto, #2b1a00);
+  --pino-fundo: #f5b03e;
+  --pino-texto: #2b1a00;
 }
 .pino--critico {
-  --pino-fundo: var(--color-status-critico, #f07070);
-  --pino-texto: var(--color-status-critico-texto, #2a0a0a);
+  --pino-fundo: #f07070;
+  --pino-texto: #2a0a0a;
 }
 
 /* Aura: o destaque da seleção. Fica atrás do corpo (não é cortada pela forma). */
@@ -44,7 +51,7 @@
   border-radius: 50%;
   opacity: 0;
   background: rgb(155 47 232 / 0.16);
-  box-shadow: 0 0 0 2px var(--color-roxo, #9b2fe8);
+  box-shadow: 0 0 0 2px #9b2fe8;
   transform: scale(0.8);
   transition: opacity 160ms ease, transform 160ms ease;
 }
@@ -91,7 +98,7 @@
 
 /* ORIGEM = anel. Real: sólido. Simulado: segmentado (lê-se como tracejado, mesmo em tons de cinza). */
 .pino--simulado .pino__corpo {
-  background: repeating-conic-gradient(var(--pino-anel) 0deg 18deg, #fff 18deg 36deg);
+  background: repeating-conic-gradient(var(--pino-anel) 0deg 18deg, var(--pino-anel-2) 18deg 36deg);
 }
 
 .pino__valor {
@@ -115,7 +122,7 @@
   background: #fff;
 }
 .pino--online .pino__conn {
-  background: var(--color-online, #1f8f50);
+  background: #1f8f50;
 }
 /* Offline: anel claro cortado por uma diagonal. */
 .pino--offline .pino__conn {
@@ -135,6 +142,16 @@
   background: #aab6af;
 }
 
+/* Fora do mapa, sobre o cartão escuro (legenda, resumo): anel claro e corte na cor do cartão. */
+.dark .pino {
+  --pino-anel: #8fc4a8;
+  --pino-anel-2: #172b23;
+}
+.dark .leaflet-container .pino {
+  --pino-anel: #0b3d2c;
+  --pino-anel-2: #fff;
+}
+
 /* Texto para leitor de tela, fora da vista. */
 .pino__texto {
   position: absolute;
@@ -152,7 +169,7 @@
   background: #e7eee9;
 }
 .leaflet-container a {
-  color: var(--color-verde-800, #124b37);
+  color: #124b37;
 }
 .leaflet-control-attribution {
   font-size: 11px;
@@ -161,6 +178,34 @@
   width: 34px;
   height: 34px;
   line-height: 34px;
+}
+
+/* Controles do Leaflet no tema escuro: zoom e atribuição na linguagem do produto. */
+.dark .leaflet-bar,
+.dark .leaflet-touch .leaflet-bar {
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+}
+.dark .leaflet-bar a,
+.dark .leaflet-bar a:hover {
+  background-color: var(--card);
+  color: var(--foreground);
+  border-bottom-color: var(--border);
+}
+.dark .leaflet-bar a:hover {
+  background-color: var(--muted);
+}
+.dark .leaflet-bar a.leaflet-disabled {
+  background-color: var(--card);
+  color: var(--muted-foreground);
+  opacity: 0.6;
+}
+.dark .leaflet-control-attribution {
+  background: rgb(23 43 35 / 0.88);
+  color: var(--muted-foreground);
+}
+.dark .leaflet-control-attribution a {
+  color: var(--marca-suave);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -190,7 +235,7 @@
   width: 26px;
   height: 26px;
   border-radius: 50% 50% 50% 0;
-  background: var(--color-roxo, #9b2fe8);
+  background: #9b2fe8;
   transform: rotate(-45deg);
 }
 .seletor-pino::after {

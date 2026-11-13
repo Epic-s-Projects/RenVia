@@ -84,7 +84,7 @@ function Corpo({ organizacao, aoFechar }: { organizacao?: Organizacao; aoFechar:
       <DialogBody className="space-y-4">
         <AvisoDeErro erro={acao.erro} extras={camposSemLugar(acao.erro, CAMPOS)} />
         <Campo rotulo="Nome" obrigatorio erro={erro('nome')}>
-          {(p) => <Input {...p} value={v.nome} onChange={(e) => definir('nome', e.target.value)} maxLength={150} autoFocus className="h-10 bg-white" />}
+          {(p) => <Input {...p} value={v.nome} onChange={(e) => definir('nome', e.target.value)} maxLength={150} autoFocus className="h-10 bg-campo" />}
         </Campo>
         <div className="grid gap-4 sm:grid-cols-2">
           <Campo rotulo="CNPJ" obrigatorio erro={erro('cnpj')} dica="Com os dígitos verificadores corretos; o formato é preenchido por você.">
@@ -95,7 +95,7 @@ function Corpo({ organizacao, aoFechar }: { organizacao?: Organizacao; aoFechar:
                 onChange={(e) => definir('cnpj', mascararCnpj(e.target.value))}
                 inputMode="numeric"
                 placeholder="00.000.000/0000-00"
-                className="h-10 bg-white tabular-nums"
+                className="h-10 bg-campo tabular-nums"
               />
             )}
           </Campo>
@@ -114,15 +114,15 @@ function Corpo({ organizacao, aoFechar }: { organizacao?: Organizacao; aoFechar:
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Campo rotulo="E-mail" obrigatorio erro={erro('email')}>
-            {(p) => <Input {...p} type="email" value={v.email} onChange={(e) => definir('email', e.target.value)} maxLength={160} className="h-10 bg-white" />}
+            {(p) => <Input {...p} type="email" value={v.email} onChange={(e) => definir('email', e.target.value)} maxLength={160} className="h-10 bg-campo" />}
           </Campo>
           <Campo rotulo="Telefone" obrigatorio erro={erro('telefone')}>
-            {(p) => <Input {...p} type="tel" value={v.telefone} onChange={(e) => definir('telefone', e.target.value)} maxLength={30} className="h-10 bg-white" />}
+            {(p) => <Input {...p} type="tel" value={v.telefone} onChange={(e) => definir('telefone', e.target.value)} maxLength={30} className="h-10 bg-campo" />}
           </Campo>
         </div>
         <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
           <Campo rotulo="Cidade" obrigatorio erro={erro('cidade')}>
-            {(p) => <Input {...p} value={v.cidade} onChange={(e) => definir('cidade', e.target.value)} maxLength={100} className="h-10 bg-white" />}
+            {(p) => <Input {...p} value={v.cidade} onChange={(e) => definir('cidade', e.target.value)} maxLength={100} className="h-10 bg-campo" />}
           </Campo>
           <Campo rotulo="UF" obrigatorio erro={erro('estado')}>
             {(p) => (

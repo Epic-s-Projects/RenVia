@@ -39,5 +39,7 @@ afterEach(() => {
   vi.stubGlobal('ResizeObserver', ResizeObserverFalso)
   localStorage.clear()
   sessionStorage.clear()
+  // Tema (Etapa 26): a classe do <html> é estado global; cada teste começa no claro, como a primeira visita.
+  document.documentElement.classList.remove('dark')
   document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
 })

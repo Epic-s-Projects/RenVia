@@ -21,14 +21,21 @@ import { Dado, Secao } from './Cartoes'
  */
 
 const COR_ESTADO: Record<EstadoLixeira, string> = {
-  normal: 'var(--color-barra-normal, #23854d)',
-  atencao: 'var(--color-barra-atencao, #b97200)',
-  critico: 'var(--color-barra-critico, #c93434)',
+  normal: 'var(--barra-normal)',
+  atencao: 'var(--barra-atencao)',
+  critico: 'var(--barra-critico)',
 }
-const VERDE = 'var(--color-verde-900, #0b3d2c)'
-const VERDE_CLARO = 'var(--color-verde-700, #3f6b5a)'
-const ROXO = 'var(--color-roxo, #9b2fe8)'
-const ATENCAO = 'var(--color-barra-atencao, #b97200)'
+/*
+ * Cores do esquema = variáveis CSS do tema (index.css), lidas direto nos atributos SVG: trocar o tema
+ * repinta o desenho na hora, sem re-render. No tema claro cada uma vale o que valia antes da Etapa 26.
+ */
+const VERDE = 'var(--forte)' // texto de destaque
+const VERDE_CLARO = 'var(--marca-suave)' // rótulos, cotas, linhas auxiliares
+const CONTORNO = 'var(--esquema-contorno)' // contorno do corpo da lixeira
+const CAIXA_SENSOR = 'var(--esquema-sensor-corpo)' // tampa e corpo do sensor
+const ROXO = 'var(--esquema-feixe)' // feixe do sensor e seus destaques
+const ATENCAO = 'var(--barra-atencao)'
+const ATENCAO_TEXTO = 'var(--esquema-fora-texto)' // texto "fora da faixa útil": 4,5:1 sobre a caixa âmbar
 
 /** Onde o sensor encosta na tampa (o feixe sai daqui). */
 const Y_FACE_DO_SENSOR = 38
@@ -112,13 +119,13 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
                 <stop offset="1" style={{ stopColor: cor, stopOpacity: 0.62 }} />
               </linearGradient>
               <pattern id={`${uid}-hachura`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-                <rect width="8" height="8" fill="#eef3ef" />
-                <rect width="3" height="8" fill="#d3dfd7" />
+                <rect width="8" height="8" fill="var(--esquema-hachura-1)" />
+                <rect width="3" height="8" fill="var(--esquema-hachura-2)" />
               </pattern>
             </defs>
 
             {/* Interior vazio. */}
-            <path d={caminhoDoCorpo(esquema, esquema.yTopo, esquema.yFundo)} fill="#fbfdfb" />
+            <path d={caminhoDoCorpo(esquema, esquema.yTopo, esquema.yFundo)} fill="var(--esquema-vazio)" />
 
             {/* Zona morta: faixa hachurada junto à tampa, onde o sensor não mede bem. */}
             {esquema.valido && (
@@ -153,12 +160,12 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
             )}
 
             {/* Contorno do corpo, tampa e sensor. */}
-            <path d={caminhoDoCorpo(esquema, esquema.yTopo, esquema.yFundo)} fill="none" stroke={VERDE} strokeWidth="3" strokeLinejoin="round" />
-            <rect x={X_CENTRO - LARGURA_TOPO / 2 - 6} y={esquema.yTopo - 8} width={LARGURA_TOPO + 12} height="9" rx="3" fill={VERDE} />
-            <rect x={X_CENTRO - 44} y="8" width="88" height={Y_FACE_DO_SENSOR - 8} rx="4" fill={VERDE} />
+            <path d={caminhoDoCorpo(esquema, esquema.yTopo, esquema.yFundo)} fill="none" stroke={CONTORNO} strokeWidth="3" strokeLinejoin="round" />
+            <rect x={X_CENTRO - LARGURA_TOPO / 2 - 6} y={esquema.yTopo - 8} width={LARGURA_TOPO + 12} height="9" rx="3" fill={CAIXA_SENSOR} />
+            <rect x={X_CENTRO - 44} y="8" width="88" height={Y_FACE_DO_SENSOR - 8} rx="4" fill={CAIXA_SENSOR} />
             {[X_CENTRO - 22, X_CENTRO + 22].map((cx) => (
               <g key={cx}>
-                <circle cx={cx} cy="22" r="9.5" fill="#0b1f17" stroke={ROXO} strokeWidth="2.5" />
+                <circle cx={cx} cy="22" r="9.5" fill="var(--esquema-sensor)" stroke={ROXO} strokeWidth="2.5" />
                 <circle cx={cx} cy="22" r="3.6" fill={ROXO} fillOpacity="0.55" />
               </g>
             ))}
@@ -216,7 +223,7 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
                 fontWeight="600"
                 fill={VERDE_CLARO}
                 // Halo claro: o feixe do sensor passa por trás do texto sem atrapalhar a leitura.
-                stroke="#eef3ef"
+                stroke="var(--esquema-halo)"
                 strokeWidth="4"
                 strokeLinejoin="round"
                 paintOrder="stroke"
@@ -229,8 +236,8 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
             {esquema.valido && leitura !== null && (
               <g data-testid="esquema-distancia">
                 <line x1={X_CENTRO + 44} x2="236" y1="22" y2="22" stroke={fora ? ATENCAO : ROXO} strokeWidth="1.25" />
-                <rect x="236" y="6" width="118" height="32" rx="7" fill={fora ? '#fff4dd' : '#f6ecfd'} stroke={fora ? ATENCAO : ROXO} strokeWidth="1.25" />
-                <text x="244" y="19" fontSize="9" fontWeight={fora ? 700 : 400} fill={fora ? ATENCAO : VERDE_CLARO}>
+                <rect x="236" y="6" width="118" height="32" rx="7" fill={fora ? 'var(--esquema-caixa-fora)' : 'var(--esquema-caixa)'} stroke={fora ? ATENCAO : ROXO} strokeWidth="1.25" />
+                <text x="244" y="19" fontSize="9" fontWeight={fora ? 700 : 400} fill={fora ? ATENCAO_TEXTO : VERDE_CLARO}>
                   {fora ? 'fora da faixa útil' : 'distância medida'}
                 </text>
                 <text x="244" y="34" fontSize="14" fontWeight="700" fill={VERDE}>
@@ -308,7 +315,7 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
           </dl>
 
           {fora && leitura && (
-            <p role="status" className="flex items-start gap-2 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-status-atencao-texto">
+            <p role="status" className="flex items-start gap-2 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-atencao-fg">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>
                 A distância medida (<strong className="tabular-nums">{distancia} mm</strong>) está{' '}
@@ -320,7 +327,7 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
 
           <div className="space-y-2 rounded-lg bg-background p-3.5 text-[13px] leading-relaxed text-muted-foreground">
             <p className="flex items-start gap-2">
-              <Info className="mt-0.5 size-4 shrink-0 text-verde-700" aria-hidden />
+              <Info className="mt-0.5 size-4 shrink-0 text-marca-suave" aria-hidden />
               <span>
                 O sensor <strong className="font-medium text-foreground">HC-SR04</strong>, na tampa, envia um pulso e mede o tempo do eco até a superfície do conteúdo. Quanto menor a
                 distância, maior a ocupação.

@@ -166,7 +166,7 @@ export function DispositivosPage() {
                 <li key={d.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-4 sm:px-5">
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-semibold text-verde-900">{d.codigo}</span>
+                      <span className="text-base font-semibold text-forte">{d.codigo}</span>
                       <SeloOrigem origem={d.tipo} />
                     </p>
                     <p className="mt-0.5 text-[13px] text-muted-foreground">Firmware: {rotuloFirmware(d.firmware)}</p>
@@ -177,7 +177,7 @@ export function DispositivosPage() {
                       <dt className="text-xs text-muted-foreground">Instalado em</dt>
                       <dd className="font-medium">
                         {d.instalacao_ativa ? (
-                          <Link to={`/lixeiras/${d.instalacao_ativa.lixeira.id}`} className="text-verde-800 underline-offset-4 hover:underline">
+                          <Link to={`/lixeiras/${d.instalacao_ativa.lixeira.id}`} className="text-marca-media underline-offset-4 hover:underline">
                             {d.instalacao_ativa.lixeira.codigo}
                           </Link>
                         ) : (

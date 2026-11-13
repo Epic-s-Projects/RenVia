@@ -38,10 +38,10 @@ export function ResumoSelecionada({
 
   return (
     <section aria-label={`Resumo de ${lixeira.codigo}`} className={className}>
-      <div className="rounded-xl border border-border bg-card p-4 shadow-lg ring-1 ring-black/5">
+      <div className="rounded-xl border border-border bg-card p-4 shadow-lg ring-1 ring-anel">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg leading-tight font-semibold text-verde-900">
+            <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg leading-tight font-semibold text-forte">
               {lixeira.codigo}
               <SeloOrigem origem={lixeira.origem} codigoDispositivo={lixeira.dispositivo?.codigo} />
             </h2>
@@ -70,7 +70,7 @@ export function ResumoSelecionada({
             <dd className="mt-1.5 flex items-center gap-3">
               {leitura ? (
                 <>
-                  <span className="w-14 shrink-0 text-xl leading-none font-semibold text-verde-900 tabular-nums">
+                  <span className="w-14 shrink-0 text-xl leading-none font-semibold text-forte tabular-nums">
                     {leitura.ocupacao_pct}
                     <span className="ml-0.5 text-sm font-medium text-muted-foreground">%</span>
                   </span>
@@ -92,7 +92,7 @@ export function ResumoSelecionada({
             <dd className="mt-0.5 flex items-center gap-1.5">
               {localizada ? (
                 <>
-                  <MapPin className="size-3.5 shrink-0 text-verde-700" aria-hidden />
+                  <MapPin className="size-3.5 shrink-0 text-marca-suave" aria-hidden />
                   <span className="font-mono text-[12px] tabular-nums">{formatarCoordenadas(coordenadas)}</span>
                 </>
               ) : (

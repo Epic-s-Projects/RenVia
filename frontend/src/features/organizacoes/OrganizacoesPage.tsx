@@ -151,8 +151,8 @@ function Conteudo() {
                 <li key={o.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-4 sm:px-5">
                   <div className="min-w-0 flex-1 basis-72">
                     <p className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-semibold text-verde-900">{o.nome}</span>
-                      <span className="rounded-full bg-verde-100 px-2 py-0.5 text-[11px] font-medium text-verde-800">{ROTULO_TIPO_ORGANIZACAO[o.tipo]}</span>
+                      <span className="text-base font-semibold text-forte">{o.nome}</span>
+                      <span className="rounded-full bg-tinta px-2 py-0.5 text-[11px] font-medium text-marca-media">{ROTULO_TIPO_ORGANIZACAO[o.tipo]}</span>
                     </p>
                     <p className="mt-0.5 text-[13px] text-muted-foreground tabular-nums">{o.cnpj}</p>
                   </div>

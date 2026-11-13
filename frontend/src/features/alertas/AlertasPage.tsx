@@ -80,7 +80,7 @@ export function AlertasPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
-          <h1 className="text-[34px] leading-none font-semibold text-verde-900 sm:text-[38px]">Alertas</h1>
+          <h1 className="text-[34px] leading-none font-semibold text-forte sm:text-[38px]">Alertas</h1>
           <p className="mt-2 max-w-xl text-sm text-muted-foreground">
             Episódios de atenção e crítico, abertos e já encerrados. Um alerta abre e fecha por regra do sistema (histerese ou
             coleta); você pode <strong className="font-medium text-foreground">reconhecer</strong>, o que não o resolve.
@@ -135,11 +135,11 @@ export function AlertasPage() {
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <label className="flex items-center gap-1.5">
               De
-              <Input type="date" value={dataDe ?? ''} onChange={(e) => definir({ de: e.target.value })} className="h-10 w-[150px] bg-card" />
+              <Input type="date" value={dataDe ?? ''} onChange={(e) => definir({ de: e.target.value })} className="h-10 w-[150px] bg-campo" />
             </label>
             <label className="flex items-center gap-1.5">
               até
-              <Input type="date" value={dataAte ?? ''} onChange={(e) => definir({ ate: e.target.value })} className="h-10 w-[150px] bg-card" />
+              <Input type="date" value={dataAte ?? ''} onChange={(e) => definir({ ate: e.target.value })} className="h-10 w-[150px] bg-campo" />
             </label>
           </div>
         )}
@@ -147,7 +147,7 @@ export function AlertasPage() {
           <button
             type="button"
             onClick={limpar}
-            className="inline-flex items-center gap-1 rounded text-sm font-medium text-verde-700 hover:text-verde-900 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="inline-flex items-center gap-1 rounded text-sm font-medium text-marca-suave hover:text-forte focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <X className="size-3.5" /> Limpar filtros
           </button>
@@ -155,7 +155,7 @@ export function AlertasPage() {
       </section>
 
       {intervalo.invalido && (
-        <p role="alert" className="rounded-lg border border-status-atencao bg-status-atencao/15 px-3 py-2 text-sm text-status-atencao-texto">
+        <p role="alert" className="rounded-lg border border-status-atencao bg-status-atencao/15 px-3 py-2 text-sm text-atencao-fg">
           A data final é anterior à inicial. Ajuste o período para consultar.
         </p>
       )}
@@ -192,11 +192,11 @@ function PainelAbertos({ consulta, aoVerAbertos }: { consulta: ReturnType<typeof
   if (r.total === 0) {
     return (
       <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card p-5 animate-entrada">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-verde-100 text-verde-800" aria-hidden>
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-tinta text-marca-media" aria-hidden>
           <ShieldCheck className="size-6" />
         </span>
         <div className="min-w-0 flex-1 basis-72">
-          <p className="text-lg font-semibold text-verde-900">Nenhum alerta aberto</p>
+          <p className="text-lg font-semibold text-forte">Nenhum alerta aberto</p>
           <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
             Um alerta abre quando 3 leituras seguidas passam do limiar e fecha quando 3 seguidas ficam abaixo do limiar de
             fechamento. Sem leituras novas, nada abre nem fecha: confira também a conectividade na lista de lixeiras.
@@ -208,11 +208,11 @@ function PainelAbertos({ consulta, aoVerAbertos }: { consulta: ReturnType<typeof
 
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-border bg-card p-5 animate-entrada">
-      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-verde-900 text-white" aria-hidden>
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-solido text-white" aria-hidden>
         <BellRing className="size-6" />
       </span>
       <div>
-        <p className="text-[34px] leading-none font-semibold text-verde-900 tabular-nums">{r.total}</p>
+        <p className="text-[34px] leading-none font-semibold text-forte tabular-nums">{r.total}</p>
         <p className="mt-1 text-sm text-muted-foreground">{r.total === 1 ? 'alerta aberto' : 'alertas abertos'}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -420,7 +420,7 @@ function Seletor({
       aria-label={rotulo}
       value={valor}
       onChange={(e) => onChange(e.target.value)}
-      className="h-10 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+      className="h-10 rounded-lg border border-input bg-campo px-3 text-sm font-medium text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
     >
       {opcoes.map((o) => (
         <option key={o.valor} value={o.valor}>

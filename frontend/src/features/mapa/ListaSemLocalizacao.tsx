@@ -56,14 +56,14 @@ export function ListaSemLocalizacao({
         {lixeiras.map((l) => {
           const selecionada = l.id === selecionadaId
           return (
-            <li key={l.id} className={cn('rounded-xl border bg-card p-3', selecionada ? 'border-roxo shadow-[0_0_0_2px_rgb(155_47_232/0.25)]' : 'border-border')}>
+            <li key={l.id} className={cn('rounded-xl border bg-card p-3', selecionada ? 'border-roxo-borda shadow-[0_0_0_2px_var(--roxo-halo)]' : 'border-border')}>
               <button
                 type="button"
                 onClick={() => aoSelecionar(l.id)}
                 aria-label={`Ver resumo de ${l.codigo}`}
-                className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
-                <span className="text-[15px] font-semibold text-verde-900">{l.codigo}</span>
+                <span className="text-[15px] font-semibold text-forte">{l.codigo}</span>
                 <SeloOrigem origem={l.origem} codigoDispositivo={l.dispositivo?.codigo} />
                 <SeloEstado estado={l.estado} />
               </button>

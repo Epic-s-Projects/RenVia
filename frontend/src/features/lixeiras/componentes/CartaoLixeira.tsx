@@ -26,9 +26,9 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
     <article
       aria-labelledby={`lixeira-${lixeira.id}`}
       className={cn(
-        'group relative flex flex-col rounded-xl bg-card p-4 shadow-[0_1px_2px_rgb(16_35_27/0.05)] transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-14px_rgb(16_35_27/0.28)] sm:p-5',
+        'group relative flex flex-col rounded-xl bg-card p-4 shadow-cartao transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-cartao-hover sm:p-5',
         // Origem pela FORMA: simulado tem borda tracejada; real, borda sólida e marcada.
-        simulado ? 'border border-dashed border-verde-700/40' : lixeira.origem === 'real' ? 'border border-verde-900/35' : 'border border-border',
+        simulado ? 'border border-dashed border-marca-suave/40' : lixeira.origem === 'real' ? 'border border-forte/35' : 'border border-border',
         alertaSemComunicacao && 'border-solid border-barra-critico/70 ring-2 ring-status-critico/45',
         !lixeira.ativo && 'bg-muted/60',
       )}
@@ -37,10 +37,10 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
 
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 id={`lixeira-${lixeira.id}`} className="truncate text-lg leading-tight font-semibold text-verde-900">
+          <h3 id={`lixeira-${lixeira.id}`} className="truncate text-lg leading-tight font-semibold text-forte">
             <Link
               to={`/lixeiras/${lixeira.id}`}
-              className="rounded after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring/60"
+              className="rounded after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
             >
               {lixeira.codigo}
             </Link>
@@ -57,7 +57,7 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
         <div className="flex items-center gap-1.5 pb-1">
           {lixeira.alertas_abertos > 0 && (
             <span
-              className="inline-flex h-6 items-center gap-1 rounded-full bg-verde-100 px-2 text-xs font-semibold text-verde-900 tabular-nums"
+              className="inline-flex h-6 items-center gap-1 rounded-full bg-tinta px-2 text-xs font-semibold text-forte tabular-nums"
               title={`${lixeira.alertas_abertos} alerta(s) aberto(s)`}
             >
               <BellRing className="size-3.5" aria-hidden />
@@ -72,7 +72,7 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
       <BarraOcupacao className="mt-3" valor={leitura?.ocupacao_pct ?? null} estado={lixeira.estado} />
 
       {alertaSemComunicacao && (
-        <p className="mt-3 flex items-start gap-1.5 rounded-md bg-status-critico/15 px-2.5 py-1.5 text-xs leading-snug font-medium text-status-critico-texto">
+        <p className="mt-3 flex items-start gap-1.5 rounded-md bg-status-critico/15 px-2.5 py-1.5 text-xs leading-snug font-medium text-critico-fg">
           <RadioTower className="mt-px size-3.5 shrink-0" aria-hidden />
           Sem comunicação: o nível real pode ser maior que o último medido.
         </p>
@@ -93,7 +93,7 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
       </footer>
 
       {!lixeira.ativo && (
-        <span className="absolute top-0 left-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-border bg-white px-2 py-0.5 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+        <span className="absolute top-0 left-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
           <CircleOff className="size-3" aria-hidden />
           Desativada
         </span>
@@ -105,7 +105,7 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
 function Percentual({ valor }: { valor: number }) {
   const exibido = useNumeroAnimado(valor)
   return (
-    <p className="leading-none text-verde-900">
+    <p className="leading-none text-forte">
       <span className="text-[40px] font-semibold tracking-tight tabular-nums">{exibido}</span>
       <span className="ml-0.5 text-lg font-medium text-muted-foreground">%</span>
       <span className="sr-only"> de ocupação</span>
@@ -117,7 +117,7 @@ function Percentual({ valor }: { valor: number }) {
 function SemLeitura() {
   return (
     <p className="flex h-10 flex-col justify-end leading-tight">
-      <span className="text-base font-semibold text-verde-700">Sem leitura</span>
+      <span className="text-base font-semibold text-marca-suave">Sem leitura</span>
       <span className="text-xs text-muted-foreground">ocupação desconhecida</span>
     </p>
   )

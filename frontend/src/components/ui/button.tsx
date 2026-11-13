@@ -10,9 +10,9 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/80",
         // RenVia: roxo da marca, SÓ para a ação principal da tela (CTA).
-        cta: "bg-roxo text-white shadow-sm shadow-roxo/25 hover:bg-roxo-escuro focus-visible:border-roxo focus-visible:ring-roxo/30",
+        cta: "bg-roxo text-white shadow-sm shadow-roxo/25 hover:bg-roxo-escuro focus-visible:border-roxo-borda focus-visible:ring-roxo/30",
         outline:
-          "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+          "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:

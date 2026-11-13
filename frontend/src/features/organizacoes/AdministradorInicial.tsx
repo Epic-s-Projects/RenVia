@@ -32,9 +32,9 @@ export function ResumoAdministracao({ organizacao }: { organizacao: Organizacao 
       <p
         className={cn(
           'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
-          situacao === 'ativa' && 'bg-verde-100 text-verde-900',
-          situacao === 'aguardando_primeiro_acesso' && 'border border-dashed border-verde-700/40 text-verde-800',
-          situacao === 'sem_administrador' && 'bg-status-atencao/20 text-status-atencao-texto',
+          situacao === 'ativa' && 'bg-tinta text-forte',
+          situacao === 'aguardando_primeiro_acesso' && 'border border-dashed border-marca-suave/40 text-marca-media',
+          situacao === 'sem_administrador' && 'bg-status-atencao/20 text-atencao-fg',
         )}
         title={SITUACAO_ADMINISTRATIVA[situacao].explicacao}
       >
@@ -106,15 +106,15 @@ function CorpoDesignar({ organizacao, aoFechar, aoEmitirSenha }: { organizacao: 
       <DialogBody className="space-y-4">
         <AvisoDeErro erro={emissao.erro} extras={camposSemLugar(emissao.erro, ['name', 'email'])} />
         <Campo rotulo="Nome" obrigatorio erro={erro('name')}>
-          {(p) => <Input {...p} value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} autoFocus className="h-10 bg-white" />}
+          {(p) => <Input {...p} value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} autoFocus className="h-10 bg-campo" />}
         </Campo>
         <Campo rotulo="E-mail" obrigatorio erro={erro('email')} dica="É o login dele. Único em todo o sistema.">
-          {(p) => <Input {...p} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} className="h-10 bg-white" />}
+          {(p) => <Input {...p} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} className="h-10 bg-campo" />}
         </Campo>
-        <p className="flex gap-2.5 rounded-lg bg-verde-100/70 p-3 text-[13px] leading-relaxed text-verde-700">
+        <p className="flex gap-2.5 rounded-lg bg-tinta/70 p-3 text-[13px] leading-relaxed text-marca-suave">
           <KeyRound className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
-            O sistema gera uma <strong className="font-semibold text-verde-900">senha temporária</strong>, mostrada uma única vez. Você a entrega ao administrador, que cria a senha
+            O sistema gera uma <strong className="font-semibold text-forte">senha temporária</strong>, mostrada uma única vez. Você a entrega ao administrador, que cria a senha
             pessoal no primeiro acesso.
           </span>
         </p>
@@ -213,7 +213,7 @@ function CorpoCorrigir({ organizacao, aoFechar }: { organizacao: Organizacao; ao
       <DialogBody className="space-y-4">
         <AvisoDeErro erro={corrigir.erro} extras={camposSemLugar(corrigir.erro, ['email'])} />
         <Campo rotulo="E-mail" obrigatorio erro={local ?? (erroDoCampo(corrigir.erro, 'email') ? EMAIL_INDISPONIVEL : undefined)}>
-          {(p) => <Input {...p} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} autoFocus className="h-10 bg-white" />}
+          {(p) => <Input {...p} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} autoFocus className="h-10 bg-campo" />}
         </Campo>
       </DialogBody>
       <DialogFooter>

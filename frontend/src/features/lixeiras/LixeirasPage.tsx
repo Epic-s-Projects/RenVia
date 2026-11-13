@@ -107,7 +107,7 @@ export function LixeirasPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
-          <h1 className="text-[34px] leading-none font-semibold text-verde-900 sm:text-[38px]">Lixeiras</h1>
+          <h1 className="text-[34px] leading-none font-semibold text-forte sm:text-[38px]">Lixeiras</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {usuario.organizacao?.nome}
             {lixeiras && (
@@ -194,7 +194,7 @@ export function LixeirasPage() {
                 Mostrando <strong className="font-semibold text-foreground tabular-nums">{visiveis.length}</strong> de{' '}
                 <span className="tabular-nums">{lixeiras.length}</span>
               </span>
-              <button type="button" onClick={limpar} className="inline-flex items-center gap-1 rounded font-medium text-verde-700 hover:text-verde-900 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+              <button type="button" onClick={limpar} className="inline-flex items-center gap-1 rounded font-medium text-marca-suave hover:text-forte focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
                 <X className="size-3.5" /> Limpar filtros
               </button>
             </div>
@@ -233,8 +233,8 @@ function BotaoVisao({ ativo, onClick, rotulo, children }: { ativo: boolean; onCl
       aria-label={rotulo}
       title={rotulo}
       className={cn(
-        'flex h-full items-center rounded-md px-2.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
-        ativo ? 'bg-verde-900 text-white' : 'text-muted-foreground hover:text-verde-900',
+        'flex h-full items-center rounded-md px-2.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        ativo ? 'bg-solido text-white' : 'text-muted-foreground hover:text-forte',
       )}
     >
       {children}

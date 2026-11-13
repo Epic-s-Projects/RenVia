@@ -122,10 +122,10 @@ function Corpo({
         <AvisoDeErro erro={erroServidor} extras={camposSemLugar(erroServidor, CAMPOS)} />
 
         <Campo rotulo="Nome" obrigatorio erro={erro('name')}>
-          {(p) => <Input {...p} value={v.name} onChange={(e) => definir('name', e.target.value)} maxLength={120} autoFocus className="h-10 bg-white" />}
+          {(p) => <Input {...p} value={v.name} onChange={(e) => definir('name', e.target.value)} maxLength={120} autoFocus className="h-10 bg-campo" />}
         </Campo>
         <Campo rotulo="E-mail" obrigatorio erro={erro('email')} dica="É o login. Único em todo o sistema.">
-          {(p) => <Input {...p} type="email" autoComplete="off" value={v.email} onChange={(e) => definir('email', e.target.value)} maxLength={160} className="h-10 bg-white" />}
+          {(p) => <Input {...p} type="email" autoComplete="off" value={v.email} onChange={(e) => definir('email', e.target.value)} maxLength={160} className="h-10 bg-campo" />}
         </Campo>
 
         <Campo
@@ -145,7 +145,7 @@ function Corpo({
           )}
         </Campo>
         {rebaixandoUltimo && (
-          <p role="status" className="flex gap-2 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-status-atencao-texto">
+          <p role="status" className="flex gap-2 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-atencao-fg">
             <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               Este é o <strong>último administrador ativo</strong> de {usuario?.organizacao?.nome}. O servidor vai recusar o rebaixamento (a organização não pode ficar sem
@@ -155,10 +155,10 @@ function Corpo({
         )}
 
         {!edicao && (
-          <p className="flex gap-2.5 rounded-lg bg-verde-100/70 p-3 text-[13px] leading-relaxed text-verde-700">
+          <p className="flex gap-2.5 rounded-lg bg-tinta/70 p-3 text-[13px] leading-relaxed text-marca-suave">
             <KeyRound className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
-              Você não escolhe a senha de outra pessoa: o sistema gera uma <strong className="font-semibold text-verde-900">senha temporária</strong>, mostrada uma única vez
+              Você não escolhe a senha de outra pessoa: o sistema gera uma <strong className="font-semibold text-forte">senha temporária</strong>, mostrada uma única vez
               ao concluir. No primeiro acesso, a pessoa cria a senha dela.
             </span>
           </p>

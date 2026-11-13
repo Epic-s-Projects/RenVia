@@ -7,7 +7,7 @@ export function AvisoMapaBase({ aoTentarNovamente, className }: { aoTentarNovame
     <div
       role="status"
       className={
-        'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-status-atencao bg-status-atencao/15 px-3.5 py-2.5 text-[13px] leading-snug text-status-atencao-texto ' +
+        'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-status-atencao bg-status-atencao/15 px-3.5 py-2.5 text-[13px] leading-snug text-atencao-fg ' +
         (className ?? '')
       }
     >

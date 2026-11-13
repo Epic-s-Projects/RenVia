@@ -101,7 +101,7 @@ function Corpo({
             <Label htmlFor={idDigitar}>
               Para confirmar, digite <strong className="font-semibold text-foreground">{digitar}</strong>
             </Label>
-            <Input id={idDigitar} value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" className="h-10 bg-white" />
+            <Input id={idDigitar} value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" className="h-10 bg-campo" />
           </div>
         )}
         <AvisoDeErro erro={erro} />

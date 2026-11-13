@@ -18,13 +18,19 @@ import { type PontoSerie, type SerieOcupacao } from './serie'
 /** Acima disto o gráfico é desenhado direto, sem animação de entrada. */
 const LIMITE_PONTOS_ANIMADOS = 300
 
+/*
+ * Cores = variáveis CSS do tema (index.css), passadas como `var(...)` aos atributos SVG: a troca de
+ * tema repinta o gráfico na hora, sem re-render e sem reconstruir nada (o Recharts só repassa o texto).
+ */
 const COR = {
-  real: '#0b3d2c',
-  simulado: '#3f6b5a',
-  atencao: '#b97200',
-  critico: '#c93434',
-  grade: '#dbe4dd',
-  texto: '#56675e',
+  real: 'var(--grafico-real)',
+  simulado: 'var(--grafico-simulado)',
+  atencao: 'var(--grafico-atencao)',
+  atencaoTexto: 'var(--grafico-atencao-texto)',
+  critico: 'var(--grafico-critico)',
+  grade: 'var(--grafico-grade)',
+  texto: 'var(--grafico-texto)',
+  contorno: 'var(--grafico-contorno)',
 }
 
 interface Props {
@@ -45,14 +51,14 @@ interface PropsPonto {
 
 function PontoIsolado({ cx, cy, payload, stroke }: PropsPonto & { stroke?: string }) {
   if (!(payload as PontoSerie | undefined)?.isolado || cx === undefined || cy === undefined) return <g />
-  return <circle cx={cx} cy={cy} r={5.5} fill={stroke} stroke="#fff" strokeWidth={2} />
+  return <circle cx={cx} cy={cy} r={5.5} fill={stroke} stroke={COR.contorno} strokeWidth={2} />
 }
 
 // Constantes de módulo: props estáveis evitam que o Recharts reprocesse (e reinicie a animação) a cada render.
-const MARCADOR_REAL = { r: 3.5, fill: COR.real, stroke: '#fff', strokeWidth: 1.5 }
-const MARCADOR_SIMULADO = { r: 3.5, fill: COR.simulado, stroke: '#fff', strokeWidth: 1.5 }
-const ATIVO_REAL = { r: 5, fill: COR.real, stroke: '#fff', strokeWidth: 2 }
-const ATIVO_SIMULADO = { r: 5, fill: COR.simulado, stroke: '#fff', strokeWidth: 2 }
+const MARCADOR_REAL = { r: 3.5, fill: COR.real, stroke: COR.contorno, strokeWidth: 1.5 }
+const MARCADOR_SIMULADO = { r: 3.5, fill: COR.simulado, stroke: COR.contorno, strokeWidth: 1.5 }
+const ATIVO_REAL = { r: 5, fill: COR.real, stroke: COR.contorno, strokeWidth: 2 }
+const ATIVO_SIMULADO = { r: 5, fill: COR.simulado, stroke: COR.contorno, strokeWidth: 2 }
 const CURSOR = { stroke: COR.simulado, strokeDasharray: '3 3' }
 const MARGEM = { top: 12, right: 12, bottom: 0, left: 0 }
 const MARCAS_Y = [0, 25, 50, 75, 100]
@@ -69,8 +75,8 @@ function DicaDoGrafico({ active, payload }: { active?: boolean; payload?: { payl
   if (!ponto || !leitura) return null
   return (
     <div className="rounded-lg border border-border bg-popover px-3 py-2.5 text-xs shadow-lg">
-      <p className="font-semibold text-verde-900 tabular-nums">{formatarDiaHoraSegundos(ponto.t)}</p>
-      <p className="mt-1 text-[22px] leading-none font-semibold text-verde-900 tabular-nums">
+      <p className="font-semibold text-forte tabular-nums">{formatarDiaHoraSegundos(ponto.t)}</p>
+      <p className="mt-1 text-[22px] leading-none font-semibold text-forte tabular-nums">
         {leitura.derivado.ocupacao_pct}
         <span className="ml-0.5 text-sm font-medium text-muted-foreground">%</span>
       </p>
@@ -142,7 +148,7 @@ function GraficoOcupacaoBase({ serie, periodo, de, ate, limiares, carregando }: 
             y={limiares.atencao.abre}
             stroke={COR.atencao}
             strokeWidth={1.25}
-            label={{ value: `Atenção ${limiares.atencao.abre}%`, position: 'insideTopLeft', fill: COR.atencao, fontSize: 11, fontWeight: 600 }}
+            label={{ value: `Atenção ${limiares.atencao.abre}%`, position: 'insideTopLeft', fill: COR.atencaoTexto, fontSize: 11, fontWeight: 600 }}
           />
           <ReferenceLine
             y={limiares.critico.abre}

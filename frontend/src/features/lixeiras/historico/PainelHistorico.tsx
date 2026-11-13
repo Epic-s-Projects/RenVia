@@ -134,7 +134,7 @@ function Corpo({
 
   // Falha ao ATUALIZAR com dados já na tela: mantém o gráfico e avisa.
   const avisoDeFalha = consulta.isError ? (
-    <p role="alert" className="mb-3 rounded-lg border border-status-atencao bg-status-atencao/15 px-3 py-2 text-sm text-status-atencao-texto">
+    <p role="alert" className="mb-3 rounded-lg border border-status-atencao bg-status-atencao/15 px-3 py-2 text-sm text-atencao-fg">
       Não foi possível atualizar o histórico. O gráfico mostra o que foi carregado antes.
     </p>
   ) : null
@@ -198,10 +198,10 @@ function Corpo({
         {misturado && (
           <span className="flex items-center gap-4" aria-label="Legenda">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-5 rounded bg-[#0b3d2c]" aria-hidden /> Dispositivo real
+              <span className="h-0.5 w-5 rounded bg-[var(--grafico-real)]" aria-hidden /> Dispositivo real
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-0 w-5 border-t-2 border-dashed border-[#3f6b5a]" aria-hidden /> Dispositivo simulado
+              <span className="h-0 w-5 border-t-2 border-dashed border-[var(--grafico-simulado)]" aria-hidden /> Dispositivo simulado
             </span>
           </span>
         )}
@@ -246,7 +246,7 @@ function TabelaDoGrafico({ leituras }: { leituras: Leitura[] }) {
   if (recentes.length === 0) return null
   return (
     <details className="group mt-4 rounded-lg border border-border">
-      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-medium text-verde-800 select-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-medium text-marca-media select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
         <TableProperties className="size-4" aria-hidden />
         Ver como tabela
         <span className="text-xs font-normal text-muted-foreground">(até 100 mais recentes)</span>

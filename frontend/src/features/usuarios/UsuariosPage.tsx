@@ -145,21 +145,21 @@ function Conteudo() {
                 const ultimo = ehUltimoAdminAtivo(u, lista)
                 return (
                   <li key={u.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 sm:px-5">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-verde-100 text-sm font-semibold text-verde-800" aria-hidden>
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-tinta text-sm font-semibold text-marca-media" aria-hidden>
                       {iniciais(u.name)}
                     </span>
                     <div className="min-w-0 flex-1 basis-56">
                       <p className="flex flex-wrap items-center gap-2">
-                        <span className="text-base font-semibold text-verde-900">{u.name}</span>
+                        <span className="text-base font-semibold text-forte">{u.name}</span>
                         {u.id === ator.id && <span className="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Você</span>}
                       </p>
                       <p className="truncate text-[13px] text-muted-foreground">{u.email}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-verde-100 px-2.5 py-1 text-xs font-medium text-verde-900">{ROTULO_PAPEL_ADM[u.papel]}</span>
+                      <span className="rounded-full bg-tinta px-2.5 py-1 text-xs font-medium text-forte">{ROTULO_PAPEL_ADM[u.papel]}</span>
                       {ultimo && (
                         <span
-                          className="inline-flex items-center gap-1 rounded-full border border-status-atencao bg-status-atencao/15 px-2 py-0.5 text-[11px] font-semibold text-status-atencao-texto"
+                          className="inline-flex items-center gap-1 rounded-full border border-status-atencao bg-status-atencao/15 px-2 py-0.5 text-[11px] font-semibold text-atencao-fg"
                           title="Único administrador ativo da organização: não pode ser desativado nem rebaixado."
                         >
                           <ShieldCheck className="size-3" aria-hidden /> Último admin
@@ -167,7 +167,7 @@ function Conteudo() {
                       )}
                       {u.precisa_trocar_senha && (
                         <span
-                          className="inline-flex items-center gap-1 rounded-full border border-dashed border-verde-700/40 px-2 py-0.5 text-[11px] font-medium text-verde-800"
+                          className="inline-flex items-center gap-1 rounded-full border border-dashed border-marca-suave/40 px-2 py-0.5 text-[11px] font-medium text-marca-media"
                           title="A pessoa ainda não criou a senha pessoal: só entra com a senha temporária e é levada à troca."
                         >
                           <Clock3 className="size-3" aria-hidden /> Aguardando primeiro acesso

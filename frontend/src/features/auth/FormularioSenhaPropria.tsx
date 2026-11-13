@@ -63,19 +63,19 @@ export function FormularioSenhaPropria({
         erro={erro('senha_atual')}
         dica={modo === 'primeiro_acesso' ? 'A que você recebeu de quem criou (ou redefiniu) a sua conta.' : undefined}
       >
-        {(p) => <Input {...p} type={tipo} autoComplete="current-password" autoFocus value={atual} onChange={(e) => setAtual(e.target.value)} className="h-11 bg-white" />}
+        {(p) => <Input {...p} type={tipo} autoComplete="current-password" autoFocus value={atual} onChange={(e) => setAtual(e.target.value)} className="h-11 bg-campo" />}
       </Campo>
 
       <Campo rotulo="Nova senha" obrigatorio erro={erro('password')} dica="Mínimo de 8 caracteres, diferente da atual. Só você vai conhecê-la.">
         {(p) => (
           <div className="relative">
-            <Input {...p} type={tipo} autoComplete="new-password" value={nova} onChange={(e) => setNova(e.target.value)} className="h-11 bg-white pr-11" />
+            <Input {...p} type={tipo} autoComplete="new-password" value={nova} onChange={(e) => setNova(e.target.value)} className="h-11 bg-campo pr-11" />
             <button
               type="button"
               onClick={() => setMostrar((m) => !m)}
               aria-label={mostrar ? 'Ocultar senhas' : 'Mostrar senhas'}
               aria-pressed={mostrar}
-              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted-foreground hover:text-verde-900 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted-foreground hover:text-forte focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               {mostrar ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
@@ -84,7 +84,7 @@ export function FormularioSenhaPropria({
       </Campo>
 
       <Campo rotulo="Confirmar nova senha" obrigatorio erro={erro('password_confirmation')}>
-        {(p) => <Input {...p} type={tipo} autoComplete="new-password" value={confirmacao} onChange={(e) => setConfirmacao(e.target.value)} className="h-11 bg-white" />}
+        {(p) => <Input {...p} type={tipo} autoComplete="new-password" value={confirmacao} onChange={(e) => setConfirmacao(e.target.value)} className="h-11 bg-campo" />}
       </Campo>
 
       <Button type="submit" variant="cta" disabled={troca.pendente} className="h-11 w-full text-[15px]">

@@ -21,7 +21,7 @@ const CAMPOS = [
  */
 export function TextoGeometriaTravada() {
   return (
-    <div className="flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-status-atencao-texto">
+    <div className="flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-atencao-fg">
       <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div className="space-y-1.5">
         <p>
@@ -112,7 +112,7 @@ function Corpo({ lixeira, aoFechar }: { lixeira?: LixeiraDetalhe; aoFechar: () =
             maxLength={extra.max}
             disabled={extra.travado}
             autoFocus={extra.autoFocus}
-            className={`h-10 bg-white tabular-nums ${extra.sufixo ? 'pr-11' : ''}`}
+            className={`h-10 bg-campo tabular-nums ${extra.sufixo ? 'pr-11' : ''}`}
           />
           {extra.sufixo && <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">{extra.sufixo}</span>}
         </div>

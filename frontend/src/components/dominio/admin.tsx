@@ -10,7 +10,7 @@ export function CabecalhoPagina({ titulo, descricao, acao }: { titulo: string; d
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div>
-        <h1 className="text-[34px] leading-none font-semibold text-verde-900 sm:text-[38px]">{titulo}</h1>
+        <h1 className="text-[34px] leading-none font-semibold text-forte sm:text-[38px]">{titulo}</h1>
         {descricao && <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{descricao}</p>}
       </div>
       {acao}
@@ -21,7 +21,7 @@ export function CabecalhoPagina({ titulo, descricao, acao }: { titulo: string; d
 /** Ativo/inativo. Desativar é lógico (nada é excluído): o registro e o histórico continuam. */
 export function SeloAtivo({ ativo, className }: { ativo: boolean; className?: string }) {
   return ativo ? (
-    <span className={cn('inline-flex h-6 items-center gap-1 rounded-full bg-verde-100 pr-2.5 pl-2 text-xs font-semibold text-verde-900', className)}>
+    <span className={cn('inline-flex h-6 items-center gap-1 rounded-full bg-tinta pr-2.5 pl-2 text-xs font-semibold text-forte', className)}>
       <CircleCheck className="size-3.5" aria-hidden /> Ativo
     </span>
   ) : (

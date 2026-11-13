@@ -42,7 +42,7 @@ export function PainelColetas({ lixeira, alertasAbertos, carregandoAlertas = fal
         ) : coletas.isError && !coletas.data ? (
           <p className="mt-3 text-sm text-muted-foreground">
             Não foi possível carregar o histórico de coletas.{' '}
-            <button type="button" onClick={() => void coletas.refetch()} className="font-medium text-verde-800 underline underline-offset-4">
+            <button type="button" onClick={() => void coletas.refetch()} className="font-medium text-marca-media underline underline-offset-4">
               Tentar novamente
             </button>
           </p>
@@ -77,7 +77,7 @@ export function PainelColetas({ lixeira, alertasAbertos, carregandoAlertas = fal
                             <span className="block text-[11px] text-muted-foreground">registrada em {formatarDataHora(c.registrada_em)}</span>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-right font-semibold text-verde-900">{c.ocupacao_antes}%</td>
+                        <td className="px-3 py-2 text-right font-semibold text-forte">{c.ocupacao_antes}%</td>
                         <td className="px-3 py-2 text-right text-muted-foreground">
                           {c.peso_antes_kg === null ? '—' : `${c.peso_antes_kg.toLocaleString('pt-BR')} kg`}
                         </td>
@@ -195,7 +195,7 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
     <form onSubmit={enviar} noValidate>
       <div className="rounded-lg bg-background p-4">
         <p className="flex items-start gap-2 text-[13px] leading-relaxed text-muted-foreground">
-          <Info className="mt-0.5 size-4 shrink-0 text-verde-700" aria-hidden />
+          <Info className="mt-0.5 size-4 shrink-0 text-marca-suave" aria-hidden />
           <span>
             Registre quando alguém esvaziar <strong className="font-medium text-foreground">{lixeira.codigo}</strong>. O RenVia guarda a ocupação da última leitura
             anterior ao esvaziamento.{' '}
@@ -222,7 +222,7 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
               onChange={(e) => setHorario(e.target.value)}
               aria-invalid={erroHorario ? true : undefined}
               aria-describedby={erroHorario ? `${idHorario}-erro` : undefined}
-              className="h-10 bg-white"
+              className="h-10 bg-campo"
             />
           </div>
           <Button type="submit" variant="cta" disabled={registrar.isPending || carregandoAlertas} className="h-10 px-4">
@@ -241,7 +241,7 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
 
       <div aria-live="polite">
         {semLeitura && (
-          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-sm leading-relaxed text-status-atencao-texto animate-entrada">
+          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-sm leading-relaxed text-atencao-fg animate-entrada">
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               <strong>Ainda não existe uma medição anterior a esse horário.</strong> O RenVia precisa de uma leitura para registrar quanto a lixeira estava ocupada
@@ -256,7 +256,7 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
           </div>
         )}
         {resultado && (
-          <div className="mt-3 flex gap-2.5 rounded-lg border border-verde-700/25 bg-verde-100/70 p-3 text-sm leading-relaxed text-verde-900 animate-entrada">
+          <div className="mt-3 flex gap-2.5 rounded-lg border border-marca-suave/25 bg-tinta/70 p-3 text-sm leading-relaxed text-forte animate-entrada">
             <PackageCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               {resultado.nova ? 'Coleta registrada' : 'Coleta já existente'} em <strong className="tabular-nums">{formatarDataHora(resultado.coleta.ocorrida_em)}</strong>

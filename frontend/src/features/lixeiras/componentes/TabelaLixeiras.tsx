@@ -9,10 +9,10 @@ import { emAlertaSemComunicacao } from '../apresentacao'
 /** Visão em lista (densa), para telas largas. No celular a página usa sempre os cartões. */
 export function TabelaLixeiras({ lixeiras, mostrarOrganizacao }: { lixeiras: LixeiraResumo[]; mostrarOrganizacao: boolean }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-[0_1px_2px_rgb(16_35_27/0.05)]">
+    <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-cartao">
       <table className="w-full min-w-[880px] text-sm">
         <thead>
-          <tr className="border-b border-border bg-verde-50 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+          <tr className="border-b border-border bg-tinta-fraca text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
             <th scope="col" className="py-3 pr-3 pl-5 font-semibold">Lixeira</th>
             <th scope="col" className="w-[200px] px-3 font-semibold">Ocupação</th>
             <th scope="col" className="px-3 font-semibold">Estado</th>
@@ -34,12 +34,12 @@ export function TabelaLixeiras({ lixeiras, mostrarOrganizacao }: { lixeiras: Lix
 const Linha = memo(function Linha({ lixeira: l, mostrarOrganizacao }: { lixeira: LixeiraResumo; mostrarOrganizacao: boolean }) {
   const alerta = emAlertaSemComunicacao(l)
   return (
-    <tr className={cn('border-b border-border/70 transition-colors last:border-0 hover:bg-verde-50/80', !l.ativo && 'text-muted-foreground', alerta && 'bg-status-critico/[0.07]')}>
+    <tr className={cn('border-b border-border/70 transition-colors last:border-0 hover:bg-tinta-fraca/80', !l.ativo && 'text-muted-foreground', alerta && 'bg-status-critico/[0.07]')}>
       <td className="py-3 pr-3 pl-5">
         <div className="flex items-center gap-2">
           <Link
             to={`/lixeiras/${l.id}`}
-            className="font-heading text-[15px] font-semibold text-verde-900 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="font-heading text-[15px] font-semibold text-forte underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             {l.codigo}
           </Link>
@@ -48,16 +48,16 @@ const Linha = memo(function Linha({ lixeira: l, mostrarOrganizacao }: { lixeira:
         <p className="max-w-[340px] truncate text-[13px] text-muted-foreground" title={l.descricao}>
           {l.descricao}
         </p>
-        {mostrarOrganizacao && <p className="text-[11px] text-muted-foreground/80">{l.organizacao.nome}</p>}
+        {mostrarOrganizacao && <p className="text-[11px] text-muted-foreground">{l.organizacao.nome}</p>}
       </td>
       <td className="px-3">
         {l.ultima_leitura ? (
           <div className="flex items-center gap-3">
-            <span className="w-11 text-right text-[15px] font-semibold text-verde-900 tabular-nums">{l.ultima_leitura.ocupacao_pct}%</span>
+            <span className="w-11 text-right text-[15px] font-semibold text-forte tabular-nums">{l.ultima_leitura.ocupacao_pct}%</span>
             <BarraOcupacao className="flex-1" valor={l.ultima_leitura.ocupacao_pct} estado={l.estado} />
           </div>
         ) : (
-          <span className="text-[13px] font-medium text-verde-700">Sem leitura</span>
+          <span className="text-[13px] font-medium text-marca-suave">Sem leitura</span>
         )}
       </td>
       <td className="px-3">
@@ -67,7 +67,7 @@ const Linha = memo(function Linha({ lixeira: l, mostrarOrganizacao }: { lixeira:
         <div className="flex flex-col items-start gap-0.5">
           <IndicadorConectividade dispositivo={l.dispositivo} />
           {alerta && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-status-critico-texto">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-critico-fg">
               <RadioTower className="size-3" aria-hidden />
               nível pode ter subido
             </span>

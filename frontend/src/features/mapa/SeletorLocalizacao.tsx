@@ -168,8 +168,8 @@ function Corpo({ alvo, aoFechar }: { alvo: AlvoLocalizacao; aoFechar: () => void
               {par && <Marker position={[par.latitude, par.longitude]} icon={ICONE_ESCOLHIDO} draggable eventHandlers={eventosDoMarcador} keyboard={false} />}
             </MapContainer>
             {!par && (
-              <p className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex items-center gap-2 rounded-lg bg-card/95 px-3 py-2 text-[13px] text-verde-900 shadow-sm ring-1 ring-black/5">
-                <MousePointerClick className="size-4 shrink-0 text-roxo" aria-hidden />
+              <p className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex items-center gap-2 rounded-lg bg-card/95 px-3 py-2 text-[13px] text-forte shadow-sm ring-1 ring-anel">
+                <MousePointerClick className="size-4 shrink-0 text-roxo-texto" aria-hidden />
                 Clique no mapa para escolher o ponto.
               </p>
             )}
@@ -177,10 +177,10 @@ function Corpo({ alvo, aoFechar }: { alvo: AlvoLocalizacao; aoFechar: () => void
 
           <div className="space-y-4">
             <Campo rotulo="Latitude" obrigatorio erro={erroLat} dica="De −90 a 90, até 6 casas. Norte é positivo.">
-              {(p) => <Input {...p} inputMode="decimal" autoComplete="off" value={latitude} onChange={(e) => setLatitude(e.target.value)} className="h-10 bg-white tabular-nums" placeholder="−22,376053" />}
+              {(p) => <Input {...p} inputMode="decimal" autoComplete="off" value={latitude} onChange={(e) => setLatitude(e.target.value)} className="h-10 bg-campo tabular-nums" placeholder="−22,376053" />}
             </Campo>
             <Campo rotulo="Longitude" obrigatorio erro={erroLng} dica="De −180 a 180, até 6 casas. Oeste é negativo.">
-              {(p) => <Input {...p} inputMode="decimal" autoComplete="off" value={longitude} onChange={(e) => setLongitude(e.target.value)} className="h-10 bg-white tabular-nums" placeholder="−47,370109" />}
+              {(p) => <Input {...p} inputMode="decimal" autoComplete="off" value={longitude} onChange={(e) => setLongitude(e.target.value)} className="h-10 bg-campo tabular-nums" placeholder="−47,370109" />}
             </Campo>
 
             <div aria-live="polite" className="rounded-lg bg-background p-3 text-[13px] leading-relaxed">
@@ -188,8 +188,8 @@ function Corpo({ alvo, aoFechar }: { alvo: AlvoLocalizacao; aoFechar: () => void
                 <p className="text-destructive">{erros.par}</p>
               ) : par ? (
                 <>
-                  <p className="flex items-center gap-1.5 font-medium text-verde-900">
-                    <MapPin className="size-4 text-roxo" aria-hidden /> Valores a salvar
+                  <p className="flex items-center gap-1.5 font-medium text-forte">
+                    <MapPin className="size-4 text-roxo-texto" aria-hidden /> Valores a salvar
                   </p>
                   <p className="mt-1 font-mono text-[12px] text-foreground tabular-nums">{formatarCoordenadas(par)}</p>
                   {semMudanca && <p className="mt-1 text-muted-foreground">É a localização que já está cadastrada.</p>}

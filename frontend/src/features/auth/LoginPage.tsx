@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight, Eye, EyeOff, Gauge, Layers, ShieldCheck, Trian
 import { toast } from 'sonner'
 import { ErroApi, ErroConexao } from '@/api/cliente'
 import { Assinatura, SeloOds9, Simbolo } from '@/components/marca/Marca'
+import { SeletorDeTema } from '@/components/tema/SeletorDeTema'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -108,7 +109,7 @@ export function LoginPage() {
   return (
     <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       {/* ── Coluna da marca ─────────────────────────────────────────────── */}
-      <aside className="relative isolate flex flex-col overflow-hidden bg-verde-900 px-6 py-6 text-white sm:px-10 lg:min-h-dvh lg:px-12 lg:py-10">
+      <aside className="relative isolate flex flex-col overflow-hidden bg-cromo px-6 py-6 text-white sm:px-10 lg:min-h-dvh lg:px-12 lg:py-10 dark:lg:border-r dark:lg:border-border">
         <Simbolo
           decorativo
           className="pointer-events-none absolute -right-28 -bottom-40 -z-10 h-[620px] opacity-[0.045] lg:h-[760px]"
@@ -152,13 +153,14 @@ export function LoginPage() {
       </aside>
 
       {/* ── Formulário ──────────────────────────────────────────────────── */}
-      <main className="flex items-start justify-center px-4 py-10 sm:items-center sm:px-8">
+      <main className="relative flex items-start justify-center px-4 py-10 sm:items-center sm:px-8">
+        <SeletorDeTema sobre="conteudo" className="absolute top-4 right-4" />
         <form noValidate onSubmit={enviar} className="w-full max-w-[380px] animate-entrada" aria-describedby={erroGeral ? idErro : undefined}>
-          <h1 className="text-[32px] leading-none font-semibold text-verde-900">Entrar</h1>
+          <h1 className="text-[32px] leading-none font-semibold text-forte">Entrar</h1>
           <p className="mt-2 text-sm text-muted-foreground">Acesse o painel da sua organização.</p>
 
           {hostErrado && (
-            <div className="mt-6 flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-sm text-status-atencao-texto">
+            <div className="mt-6 flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-sm text-atencao-fg">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>
                 Esta página está em <strong>127.0.0.1</strong>. O login só funciona em{' '}
@@ -183,7 +185,7 @@ export function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 aria-invalid={errosCampo.email ? true : undefined}
                 aria-describedby={errosCampo.email ? 'email-erro' : undefined}
-                className="h-11 bg-white px-3 text-[15px]"
+                className="h-11 bg-campo px-3 text-[15px]"
                 placeholder="voce@organizacao.com.br"
               />
               {errosCampo.email && (
@@ -204,12 +206,12 @@ export function LoginPage() {
                   onChange={(e) => setSenha(e.target.value)}
                   aria-invalid={errosCampo.password ? true : undefined}
                   aria-describedby={errosCampo.password ? 'senha-erro' : undefined}
-                  className="h-11 bg-white pr-11 pl-3 text-[15px]"
+                  className="h-11 bg-campo pr-11 pl-3 text-[15px]"
                 />
                 <button
                   type="button"
                   onClick={() => setMostrarSenha((v) => !v)}
-                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-verde-900 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-forte focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   aria-label={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
                   aria-pressed={mostrarSenha}
                 >
@@ -250,10 +252,10 @@ export function LoginPage() {
             {!entrar.isPending && <ArrowRight className="size-4 transition-transform group-hover/button:translate-x-0.5" />}
           </Button>
 
-          <div className="mt-8 flex gap-3 rounded-lg bg-verde-100/70 p-3.5 text-[13px] leading-relaxed text-verde-700">
+          <div className="mt-8 flex gap-3 rounded-lg bg-tinta/70 p-3.5 text-[13px] leading-relaxed text-marca-suave">
             <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
             <p>
-              <span className="font-medium text-verde-900">Esqueceu a senha?</span> Entre em contato com o administrador
+              <span className="font-medium text-forte">Esqueceu a senha?</span> Entre em contato com o administrador
               da sua organização. Não há cadastro público nem recuperação por e-mail.
             </p>
           </div>

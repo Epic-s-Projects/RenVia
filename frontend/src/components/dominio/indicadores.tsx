@@ -16,9 +16,9 @@ import { formatarDataHora, formatarRelativo, useAgora } from '@/lib/tempo'
 // ── Estado ──────────────────────────────────────────────────────────────────
 
 const ESTILO_ESTADO: Record<EstadoLixeira, { classe: string; Icone: typeof CircleCheck }> = {
-  normal: { classe: 'bg-status-normal text-status-normal-texto', Icone: CircleCheck },
-  atencao: { classe: 'bg-status-atencao text-status-atencao-texto', Icone: TriangleAlert },
-  critico: { classe: 'bg-status-critico text-status-critico-texto', Icone: OctagonAlert },
+  normal: { classe: 'bg-status-normal text-status-normal-texto ring-1 ring-inset ring-selo-borda-normal', Icone: CircleCheck },
+  atencao: { classe: 'bg-status-atencao text-status-atencao-texto ring-1 ring-inset ring-selo-borda-atencao', Icone: TriangleAlert },
+  critico: { classe: 'bg-status-critico text-status-critico-texto ring-1 ring-inset ring-selo-borda-critico', Icone: OctagonAlert },
 }
 
 export function SeloEstado({ estado, className }: { estado: EstadoLixeira; className?: string }) {
@@ -34,9 +34,9 @@ export function SeloEstado({ estado, className }: { estado: EstadoLixeira; class
 // ── Origem ──────────────────────────────────────────────────────────────────
 
 const ESTILO_ORIGEM: Record<Origem, { classe: string; Icone: typeof Cpu }> = {
-  real: { classe: 'bg-verde-900 text-white border border-verde-900', Icone: Cpu },
-  simulado: { classe: 'hachura border border-dashed border-verde-700/70 text-verde-700 bg-white', Icone: FlaskConical },
-  sem_dispositivo: { classe: 'border border-border text-muted-foreground bg-white', Icone: Unplug },
+  real: { classe: 'bg-solido text-white border border-solido', Icone: Cpu },
+  simulado: { classe: 'hachura border border-dashed border-marca-suave/70 text-marca-suave bg-card', Icone: FlaskConical },
+  sem_dispositivo: { classe: 'border border-border text-muted-foreground bg-card', Icone: Unplug },
 }
 
 export function SeloOrigem({ origem, codigoDispositivo, className }: { origem: Origem; codigoDispositivo?: string; className?: string }) {
@@ -53,7 +53,7 @@ export function SeloOrigem({ origem, codigoDispositivo, className }: { origem: O
         <span
           tabIndex={0}
           className={cn(
-            'inline-flex h-6 shrink-0 cursor-default items-center gap-1 rounded-md px-2 text-[11px] font-semibold tracking-wide uppercase focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+            'inline-flex h-6 shrink-0 cursor-default items-center gap-1 rounded-md px-2 text-[11px] font-semibold tracking-wide uppercase focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
             classe,
             className,
           )}
@@ -106,7 +106,7 @@ export function IndicadorConectividade({ dispositivo, className }: { dispositivo
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span tabIndex={0} className={cn('inline-flex cursor-default items-center gap-1.5 rounded focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none', className)}>
+        <span tabIndex={0} className={cn('inline-flex cursor-default items-center gap-1.5 rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', className)}>
           {conteudo}
         </span>
       </TooltipTrigger>
@@ -179,7 +179,7 @@ export function TempoRelativo({ iso, prefixo, detalhe, className }: { iso: strin
         <time
           dateTime={iso}
           tabIndex={0}
-          className={cn('cursor-default rounded tabular-nums focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none', className)}
+          className={cn('cursor-default rounded tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', className)}
         >
           {prefixo ? `${prefixo} ${formatarRelativo(iso, agora)}` : formatarRelativo(iso, agora)}
         </time>

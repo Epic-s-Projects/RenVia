@@ -6,6 +6,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0b3d2c" />
     <title>RenVia</title>
+    <!--
+      Tema (Etapa 26): aplicado ANTES da primeira pintura, para quem escolheu o escuro não ver o claro piscar.
+      É a mesma regra de src/lib/tema.ts (chave, valores, padrão claro; sem prefers-color-scheme) escrita à
+      mão porque este script não importa módulos; src/lib/tema.inicial.test.ts executa este bloco e confere
+      que ele concorda com o módulo. Sem armazenamento, ou com valor inválido: claro.
+    -->
+    <script>
+      try {
+        if (localStorage.getItem('renvia:tema') === 'escuro') {
+          document.documentElement.classList.add('dark')
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#091f17')
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -20,10 +20,10 @@ export function Secao({
   className?: string
 }) {
   return (
-    <section className={cn('rounded-xl border border-border bg-card p-5 shadow-[0_1px_2px_rgb(16_35_27/0.04)]', className)}>
-      <h2 className="flex items-center gap-2 text-[17px] font-semibold text-verde-900">
+    <section className={cn('rounded-xl border border-border bg-card p-5 shadow-cartao-leve', className)}>
+      <h2 className="flex items-center gap-2 text-[17px] font-semibold text-forte">
         {icone && (
-          <span className="text-verde-700" aria-hidden>
+          <span className="text-marca-suave" aria-hidden>
             {icone}
           </span>
         )}
@@ -55,7 +55,7 @@ export function Dado({
         {dica && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <button type="button" className="rounded text-muted-foreground/70 hover:text-verde-900 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={`Sobre ${rotulo}`}>
+              <button type="button" className="rounded text-muted-foreground hover:text-forte focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" aria-label={`Sobre ${rotulo}`}>
                 <CircleHelp className="size-3" />
               </button>
             </TooltipTrigger>
@@ -98,7 +98,7 @@ export function CartaoUltimaLeitura({ lixeira }: { lixeira: LixeiraDetalhe }) {
 
       {/* Bruto: o que o sensor mediu */}
       <div className="rounded-lg border border-border bg-background p-4">
-        <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-verde-700 uppercase">
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-marca-suave uppercase">
           <Cpu className="size-3.5" aria-hidden /> Medido pelo sensor
         </p>
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
@@ -137,8 +137,8 @@ export function CartaoUltimaLeitura({ lixeira }: { lixeira: LixeiraDetalhe }) {
       </div>
 
       {/* Derivado: o que o backend calculou */}
-      <div className="mt-3 rounded-lg border border-verde-700/25 bg-verde-100/60 p-4">
-        <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-verde-800 uppercase">
+      <div className="mt-3 rounded-lg border border-marca-suave/25 bg-tinta/60 p-4">
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-marca-media uppercase">
           <Calculator className="size-3.5" aria-hidden /> Calculado pelo RenVia
         </p>
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
@@ -198,7 +198,7 @@ export function CartaoInstalacao({
       {ativa ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-lg font-semibold text-verde-900">{ativa.dispositivo.codigo}</span>
+            <span className="text-lg font-semibold text-forte">{ativa.dispositivo.codigo}</span>
             <SeloOrigem origem={ativa.dispositivo.tipo} />
             {!ativa.dispositivo.ativo && (
               <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground uppercase">Desativado</span>
@@ -251,7 +251,7 @@ export function CartaoInstalacao({
           <ol className="mt-3 space-y-3">
             {anteriores.map((i) => (
               <li key={i.id} className="flex gap-3 text-[13px]">
-                <span className="mt-1.5 size-2 shrink-0 rounded-full border-2 border-verde-700/50" aria-hidden />
+                <span className="mt-1.5 size-2 shrink-0 rounded-full border-2 border-marca-suave/50" aria-hidden />
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-1.5">
                     <span className="font-medium">{i.dispositivo.codigo}</span>
@@ -290,7 +290,7 @@ export function CartaoGeometria({ lixeira }: { lixeira: LixeiraDetalhe }) {
       </dl>
 
       <div className="mt-4 rounded-lg bg-background p-3.5 text-[13px] leading-relaxed">
-        <p className="font-mono text-[12px] text-verde-800">ocupação = (altura útil − distância) ÷ (altura útil − zona morta)</p>
+        <p className="font-mono text-[12px] text-marca-media">ocupação = (altura útil − distância) ÷ (altura útil − zona morta)</p>
         {exemplo ? (
           <p className="mt-1.5 text-muted-foreground">
             Com a última leitura:{' '}

@@ -7,7 +7,7 @@ type Tom = 'ok' | 'neutro' | 'atencao' | 'critico'
 
 const ESTILO: Record<Tom, { caixa: string; icone: string }> = {
   ok: { caixa: 'border-status-normal/50 bg-status-normal/[0.12]', icone: 'bg-status-normal text-status-normal-texto' },
-  neutro: { caixa: 'border-verde-700/20 bg-verde-100/70', icone: 'bg-verde-700 text-white' },
+  neutro: { caixa: 'border-marca-suave/20 bg-tinta/70', icone: 'bg-verde-700 text-white' },
   atencao: { caixa: 'border-status-atencao/60 bg-status-atencao/[0.14]', icone: 'bg-status-atencao text-status-atencao-texto' },
   critico: { caixa: 'border-status-critico/60 bg-status-critico/[0.12]', icone: 'bg-status-critico text-status-critico-texto' },
 }
@@ -70,7 +70,7 @@ export function PainelSituacao({ resumo }: { resumo: Resumo }) {
         <Icone className="size-5" strokeWidth={2.2} />
       </span>
       <div className="min-w-0">
-        <p className="font-heading text-[17px] leading-snug font-semibold text-verde-900">{titulo}</p>
+        <p className="font-heading text-[17px] leading-snug font-semibold text-forte">{titulo}</p>
         <p className="mt-0.5 text-sm leading-relaxed text-foreground/75">{texto}</p>
       </div>
     </div>

@@ -85,7 +85,7 @@ function Corpo({ dispositivo, aoFechar, aoEmitirToken }: { dispositivo?: Disposi
         <AvisoDeErro erro={erroServidor} extras={camposSemLugar(erroServidor, CAMPOS)} />
 
         <Campo rotulo="Código" obrigatorio erro={erro('codigo')} dica="Único na organização. Ex.: ESP32-002.">
-          {(p) => <Input {...p} value={codigo} onChange={(e) => setCodigo(e.target.value)} maxLength={32} autoFocus className="h-10 bg-white" />}
+          {(p) => <Input {...p} value={codigo} onChange={(e) => setCodigo(e.target.value)} maxLength={32} autoFocus className="h-10 bg-campo" />}
         </Campo>
 
         <Campo

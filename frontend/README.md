@@ -61,6 +61,7 @@ Para adicionar um componente shadcn: `npx shadcn@4.23.0 add <nome>`.
 - `/mapa` usa Leaflet + OpenStreetMap (atribuição visível, sem chave de API, sem cache offline). O Leaflet só entra nos chunks lazy; o restante do app não o carrega.
 - As coordenadas vêm no item da listagem (`GET /lixeiras`, `latitude` e `longitude`): o mapa não pede o detalhe de cada lixeira. O par exato (0, 0) significa "localização não cadastrada" e não vira marcador.
 - Só admin define a localização (clique, arraste ou digitação), e só ao confirmar; operador vê, não edita.
+- No cadastro ("Nova lixeira") a localização é opcional: "Definir depois" (padrão, envia 0,0) ou "Definir agora", que abre o MESMO seletor como painel no mesmo diálogo (`modo: 'selecao'`: devolve a coordenada, não grava nada) e só baixa o Leaflet nesse momento. A edição de uma lixeira existente continua pelo seletor de edição (`modo: 'edicao'`, PATCH).
 - A fila de prioridades vem dos alertas abertos (crítico antes de atenção, mais antigo primeiro) e **não é uma rota**. Conectividade e atualidade da medição são mostradas à parte da prioridade.
 - O esquema 2D no detalhe da lixeira representa o `ocupacao_pct` calculado pelo servidor; não recalcula nada e mostra a distância bruta como veio.
 - Testes dos componentes do mapa rodam no jsdom com o Leaflet real (`src/features/mapa/ambienteMapa.tsx` dá tamanho ao contêiner); nenhum teste usa rede ou banco.

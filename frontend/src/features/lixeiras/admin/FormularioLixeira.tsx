@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Info, Lock, MapPin, MapPinOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { camposSemLugar, descreverErro, erroDoCampo } from '@/api/erros'
@@ -8,7 +8,8 @@ import { Recolhivel } from '@/components/formulario/Recolhivel'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { formatarCoordenadas, ehSentinelaSemLocalizacao } from '@/features/mapa/localizacao'
+import { textoDe } from '@/features/mapa/coordenadas'
+import { type Coordenadas, formatarCoordenadas, ehSentinelaSemLocalizacao } from '@/features/mapa/localizacao'
 import { proximoCodigo } from './codigoSugerido'
 import { useAtualizarLixeira, useCriarLixeira } from './consulta'
 import { descreverIntervalo, descreverSegundos, minutosParaSegundos, segundosParaMinutos } from './intervalo'
@@ -23,6 +24,13 @@ import {
   rotuloDoModelo,
 } from './modelos'
 import { VALORES_PADRAO, type ValoresLixeira, corpoDaEdicao, corpoDaLixeira, validarLixeira, valoresDe } from './validacao'
+
+/**
+ * O seletor de localização (Leaflet) só é BAIXADO quando a pessoa entra no painel do mapa: abrir "Nova
+ * lixeira" ou deixar a localização para depois nunca o carrega. Nada aqui importa o Leaflet de forma
+ * estática (só o tipo, apagado na compilação) e o seletor não importa este formulário: sem ciclo.
+ */
+const SeletorLocalizacao = lazy(() => import('@/features/mapa/SeletorLocalizacao').then((m) => ({ default: m.SeletorLocalizacao })))
 
 const CAMPOS = [
   'codigo', 'descricao', 'latitude', 'longitude', 'altura_util_mm', 'zona_morta_mm', 'volume_util_l',
@@ -67,9 +75,30 @@ export function FormularioLixeira({
   /** Códigos já cadastrados, da lista carregada, só para SUGERIR o próximo (nunca reserva). Omitido = sem sugestão. */
   codigosExistentes?: readonly string[]
 }) {
+  // O mapa é um PAINEL dentro deste mesmo Dialog (nunca um segundo diálogo). O estado vive aqui, no
+  // nível do Dialog, porque o Escape e o clique fora são tratados por ele.
+  const [painelAberto, setPainelAberto] = useState(false)
+  const noPainel = aberto && painelAberto
+  const fechar = () => {
+    setPainelAberto(false)
+    aoFechar()
+  }
   return (
-    <Dialog open={aberto} onOpenChange={(v) => !v && aoFechar()}>
-      <DialogContent className="max-w-2xl">{aberto && <Corpo lixeira={lixeira} aoFechar={aoFechar} codigosExistentes={codigosExistentes} />}</DialogContent>
+    <Dialog open={aberto} onOpenChange={(v) => !v && fechar()}>
+      <DialogContent
+        // Mais largo no painel do mapa (o formulário fica em max-w-2xl): o mapa ganha espaço para interagir.
+        className={noPainel ? 'max-w-3xl' : 'max-w-2xl'}
+        // No painel do mapa, Escape e clique fora SÓ saem do painel (ou nada): nunca fecham o cadastro inteiro.
+        // O fechamento do cadastro é explícito: "Cancelar" ou o botão de fechar.
+        onEscapeKeyDown={(e) => {
+          if (!noPainel) return
+          e.preventDefault()
+          setPainelAberto(false)
+        }}
+        onInteractOutside={(e) => noPainel && e.preventDefault()}
+      >
+        {aberto && <Corpo lixeira={lixeira} aoFechar={fechar} codigosExistentes={codigosExistentes} painelAberto={noPainel} definirPainelAberto={setPainelAberto} />}
+      </DialogContent>
     </Dialog>
   )
 }
@@ -94,10 +123,108 @@ function Nota({ children, destaque = false }: { children: ReactNode; destaque?: 
   )
 }
 
+type ModoLocalizacao = 'depois' | 'agora'
+
+const decimais = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 6, maximumFractionDigits: 6 })
+
+/**
+ * Localização na CRIAÇÃO: exatamente duas opções. "Definir depois" (padrão) não mostra mapa nem campos e
+ * envia (0, 0); "Definir agora" leva ao painel do mapa e, confirmada a escolha, mostra o resumo. O ponto
+ * fica só no estado do formulário até "Criar lixeira" (nada é gravado antes).
+ */
+function SecaoLocalizacaoNova({
+  modo,
+  aoMudarModo,
+  localizacao,
+  erro,
+  aoAbrirMapa,
+  refRadioAgora,
+  refBotaoMapa,
+}: {
+  modo: ModoLocalizacao
+  aoMudarModo: (m: ModoLocalizacao) => void
+  localizacao: Coordenadas | null
+  erro?: string
+  aoAbrirMapa: () => void
+  refRadioAgora: React.RefObject<HTMLInputElement | null>
+  refBotaoMapa: React.RefObject<HTMLButtonElement | null>
+}) {
+  const opcao = (valor: ModoLocalizacao, titulo: string, texto: string, ref?: React.RefObject<HTMLInputElement | null>) => (
+    <label
+      className={`flex cursor-pointer gap-3 rounded-lg border px-3.5 py-3 text-[13px] leading-relaxed transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
+        modo === valor ? 'border-solido bg-tinta/70' : 'border-border bg-card hover:bg-tinta/40'
+      }`}
+    >
+      <input ref={ref} type="radio" name="localizacao-da-lixeira" value={valor} checked={modo === valor} onChange={() => aoMudarModo(valor)} className="mt-0.5 size-4 shrink-0 accent-solido" />
+      <span>
+        <span className="block font-medium text-forte">{titulo}</span>
+        <span className="block text-muted-foreground">{texto}</span>
+      </span>
+    </label>
+  )
+
+  return (
+    <Secao titulo="Localização">
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        {opcao('depois', 'Definir depois', 'Você pode cadastrar a lixeira agora e definir sua posição no mapa depois.')}
+        {opcao('agora', 'Definir agora', 'Escolha o ponto no mapa ou digite as coordenadas.', refRadioAgora)}
+      </div>
+
+      <div aria-live="polite" className="text-[13px] leading-relaxed">
+        {modo === 'depois' ? (
+          <div className="flex gap-2.5 text-muted-foreground">
+            <MapPinOff className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <p>
+              <strong className="font-medium text-forte">Localização não definida.</strong> A lixeira será criada sem localização e aparecerá em &ldquo;Lixeiras sem localização&rdquo; até você definir o ponto
+              no mapa. Isso não impede o recebimento de leituras.
+            </p>
+          </div>
+        ) : localizacao ? (
+          <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
+            <div className="flex gap-2.5">
+              <MapPin className="mt-0.5 size-4 shrink-0 text-roxo-texto" aria-hidden />
+              <div>
+                <p className="font-medium text-forte">Localização definida</p>
+                <p className="tabular-nums text-muted-foreground">Latitude: {decimais(localizacao.latitude)}</p>
+                <p className="tabular-nums text-muted-foreground">Longitude: {decimais(localizacao.longitude)}</p>
+              </div>
+            </div>
+            <Button ref={refBotaoMapa} type="button" variant="outline" size="sm" onClick={aoAbrirMapa}>
+              Alterar localização
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-3">
+            <p className="text-muted-foreground">
+              <strong className="font-medium text-forte">Ponto pendente.</strong> Escolha a localização no mapa ou selecione &ldquo;Definir depois&rdquo;.
+            </p>
+            <Button ref={refBotaoMapa} type="button" variant="outline" size="sm" onClick={aoAbrirMapa}>
+              Escolher no mapa
+            </Button>
+          </div>
+        )}
+      </div>
+      {erro && <p className="text-[13px] text-destructive">{erro}</p>}
+    </Secao>
+  )
+}
+
 const geometriaDe = (v: ValoresLixeira): GeometriaTexto => ({ altura_util_mm: v.altura_util_mm, zona_morta_mm: v.zona_morta_mm, volume_util_l: v.volume_util_l })
 
 /** Etapa 24: só o admin chega aqui; a organização é sempre a dele (nunca vai no corpo). */
-function Corpo({ lixeira, aoFechar, codigosExistentes }: { lixeira?: LixeiraDetalhe; aoFechar: () => void; codigosExistentes?: readonly string[] }) {
+function Corpo({
+  lixeira,
+  aoFechar,
+  codigosExistentes,
+  painelAberto,
+  definirPainelAberto,
+}: {
+  lixeira?: LixeiraDetalhe
+  aoFechar: () => void
+  codigosExistentes?: readonly string[]
+  painelAberto: boolean
+  definirPainelAberto: (aberto: boolean) => void
+}) {
   const edicao = lixeira !== undefined
   const criar = useCriarLixeira()
   const atualizar = useAtualizarLixeira(lixeira?.id ?? 0)
@@ -117,6 +244,42 @@ function Corpo({ lixeira, aoFechar, codigosExistentes }: { lixeira?: LixeiraDeta
   const [avisoTroca, setAvisoTroca] = useState<string | null>(null)
   const [bloqueioConfirmado, setBloqueioConfirmado] = useState(false)
   const [falhouConexao, setFalhouConexao] = useState(false)
+  // Localização na criação. `localizacao` é o último ponto CONFIRMADO no mapa (nunca um rascunho) e só é
+  // enviado com o modo "agora"; com "depois" vai (0, 0), mesmo que um ponto antigo tenha ficado guardado.
+  const [modoLocalizacao, setModoLocalizacao] = useState<ModoLocalizacao>('depois')
+  const [localizacao, setLocalizacao] = useState<Coordenadas | null>(null)
+  const radioAgora = useRef<HTMLInputElement>(null)
+  const botaoMapa = useRef<HTMLButtonElement>(null)
+  const abertoPor = useRef<'radio' | 'botao'>('botao')
+  const estavaNoPainel = useRef(false)
+
+  // Ao voltar do mapa, o foco volta ao controle que o abriu (o painel o tirou da tela).
+  useEffect(() => {
+    if (painelAberto) {
+      estavaNoPainel.current = true
+      return
+    }
+    if (!estavaNoPainel.current) return
+    estavaNoPainel.current = false
+    ;(abertoPor.current === 'radio' ? radioAgora : botaoMapa).current?.focus()
+  }, [painelAberto])
+
+  const limparErroLocalizacao = () =>
+    setLocais((a) => {
+      if (!('localizacao' in a)) return a
+      const resto = { ...a }
+      delete resto.localizacao
+      return resto
+    })
+  function abrirMapa(origem: 'radio' | 'botao') {
+    abertoPor.current = origem
+    definirPainelAberto(true)
+  }
+  function mudarModoLocalizacao(novo: ModoLocalizacao) {
+    setModoLocalizacao(novo)
+    limparErroLocalizacao()
+    if (novo === 'agora' && !localizacao) abrirMapa('radio')
+  }
   /** Medidas personalizadas, guardadas ao trocar para um modelo: escolher "Personalizado" de novo as devolve. */
   const personalizadas = useRef<GeometriaTexto | null>(null)
 
@@ -169,6 +332,7 @@ function Corpo({ lixeira, aoFechar, codigosExistentes }: { lixeira?: LixeiraDeta
       problemas.modelo = 'Escolha o modelo do recipiente.'
       for (const campo of CAMPOS_GEOMETRIA) delete problemas[campo]
     }
+    if (!edicao && modoLocalizacao === 'agora' && !localizacao) problemas.localizacao = 'Escolha o ponto no mapa ou selecione “Definir depois”.'
     setLocais(problemas)
     if (Object.keys(problemas).length > 0) {
       if (CAMPOS_AVANCADOS.some((c) => problemas[c])) setAvancadoAberto(true)
@@ -203,8 +367,14 @@ function Corpo({ lixeira, aoFechar, codigosExistentes }: { lixeira?: LixeiraDeta
       return
     }
     criar.mutate(
-      // Sem organizacao_id: é sempre a do admin logado (Etapa 24). Sem localização: 0 e 0 (a sentinela).
-      corpoDaLixeira(v),
+      // Sem organizacao_id: é sempre a do admin logado (Etapa 24). A localização vem do MODO escolhido no
+      // envio: "agora" com ponto confirmado leva esse ponto; "depois" leva (0, 0), a sentinela, nunca um
+      // ponto antigo.
+      corpoDaLixeira(
+        modoLocalizacao === 'agora' && localizacao
+          ? { ...v, latitude: textoDe(localizacao.latitude), longitude: textoDe(localizacao.longitude) }
+          : { ...v, latitude: '0', longitude: '0' },
+      ),
       {
         onSuccess: () => {
           toast.success('Lixeira criada.', { description: 'Falta instalar um dispositivo para ela começar a receber leituras.' })
@@ -255,7 +425,10 @@ function Corpo({ lixeira, aoFechar, codigosExistentes }: { lixeira?: LixeiraDeta
   const semLocalizacao = !lixeira || ehSentinelaSemLocalizacao({ latitude: lixeira.latitude, longitude: lixeira.longitude })
 
   return (
-    <form onSubmit={enviar} noValidate className="flex min-h-0 flex-col">
+    <>
+    {/* O formulário continua MONTADO (só escondido) enquanto o painel do mapa está aberto: nenhum campo,
+        modelo, valor personalizado, limiar ou erro é reiniciado. */}
+    <form onSubmit={enviar} noValidate hidden={painelAberto} className={painelAberto ? 'hidden' : 'flex min-h-0 flex-col'}>
       <DialogHeader>
         <DialogTitle>{edicao ? `Editar ${lixeira.codigo}` : 'Nova lixeira'}</DialogTitle>
         <DialogDescription>
@@ -334,14 +507,27 @@ function Corpo({ lixeira, aoFechar, codigosExistentes }: { lixeira?: LixeiraDeta
             </ul>
           )}
 
-          {modelo !== '' && !geometriaTravada && (
+          {modelo !== '' && modelo !== 'personalizado' && !geometriaTravada && (
             <Nota>As dimensões precisam corresponder ao recipiente e à posição do sensor. Confirme as medidas antes de receber as primeiras leituras.</Nota>
           )}
+          {/* Personalizado: UM aviso só (conferir as medidas + bloqueio depois das leituras). O bloqueio não some: evita o 409. */}
           {modelo === 'personalizado' && !geometriaTravada && (
-            <Nota destaque>Depois que a lixeira receber leituras, a geometria fica bloqueada para preservar o histórico.</Nota>
+            <Nota destaque>Confira as medidas do recipiente e a posição do sensor antes de receber leituras. Depois disso, a geometria ficará bloqueada para preservar o histórico.</Nota>
           )}
         </Secao>
 
+        {!edicao && (
+          <SecaoLocalizacaoNova
+            modo={modoLocalizacao}
+            aoMudarModo={mudarModoLocalizacao}
+            localizacao={localizacao}
+            erro={erro('localizacao') ?? erroDoCampo(acao.erro, 'latitude') ?? erroDoCampo(acao.erro, 'longitude')}
+            aoAbrirMapa={() => abrirMapa('botao')}
+            refRadioAgora={radioAgora}
+            refBotaoMapa={botaoMapa}
+          />
+        )}
+        {edicao && (
         <Secao titulo="Localização">
           {semLocalizacao ? (
             <div className="flex gap-2.5 text-[13px] leading-relaxed text-muted-foreground">
@@ -361,6 +547,7 @@ function Corpo({ lixeira, aoFechar, codigosExistentes }: { lixeira?: LixeiraDeta
             </div>
           )}
         </Secao>
+        )}
 
         <Recolhivel
           titulo="Configurações avançadas"
@@ -412,5 +599,21 @@ function Corpo({ lixeira, aoFechar, codigosExistentes }: { lixeira?: LixeiraDeta
         </Button>
       </DialogFooter>
     </form>
+    {painelAberto && (
+      <Suspense fallback={<p role="status" className="px-6 py-12 text-center text-sm text-muted-foreground">Carregando o mapa…</p>}>
+        <SeletorLocalizacao
+          modo="selecao"
+          inicial={localizacao}
+          aoConfirmar={(c) => {
+            setLocalizacao(c)
+            setModoLocalizacao('agora')
+            limparErroLocalizacao()
+            definirPainelAberto(false)
+          }}
+          aoVoltar={() => definirPainelAberto(false)}
+        />
+      </Suspense>
+    )}
+    </>
   )
 }

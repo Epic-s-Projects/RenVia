@@ -75,10 +75,12 @@ describe('criar: só o essencial na frente', () => {
     ])
   })
 
-  it('sem localização: avisa e explica que será definida no mapa (sem coordenadas inventadas)', () => {
+  // Etapa 29: o texto da localização na criação mudou (agora há duas opções); o comportamento completo
+  // está em FormularioLixeira.localizacao.test.tsx.
+  it('sem localização por padrão: avisa e explica que será definida no mapa (sem coordenadas inventadas)', () => {
     abrirCriacao()
     expect(dialogo().getByText('Localização não definida.')).toBeTruthy()
-    expect(dialogo().getByText(/definido depois, no mapa/)).toBeTruthy()
+    expect(dialogo().getByText(/definir o ponto\s+no mapa/)).toBeTruthy()
   })
 
   it('código, descrição e modelo continuam obrigatórios: nada sai sem eles', () => {
@@ -159,7 +161,7 @@ describe('criar: modelos do recipiente', () => {
 })
 
 describe('criar: Personalizado', () => {
-  it('revela os três campos técnicos, com unidades, e o aviso de bloqueio futuro', () => {
+  it('revela os três campos técnicos, com unidades, e UM aviso só (conferir as medidas + bloqueio futuro)', () => {
     abrirCriacao()
     escolher('personalizado')
     for (const rotulo of [/Altura útil/, /Zona morta/, /Volume útil/]) expect(campo(rotulo)).toBeTruthy()
@@ -167,8 +169,10 @@ describe('criar: Personalizado', () => {
     expect(campos.textContent).toContain('mm')
     expect(campos.textContent).toContain('L')
     expect((campo(/Zona morta/)).value).toBe('20')
-    expect(dialogo().getByText('Depois que a lixeira receber leituras, a geometria fica bloqueada para preservar o histórico.')).toBeTruthy()
-    expect(dialogo().getByText(/As dimensões precisam corresponder ao recipiente/)).toBeTruthy()
+    // Etapa 29: dois avisos empilhados viraram um (a informação do bloqueio continua, contra o 409).
+    expect(dialogo().getByText('Confira as medidas do recipiente e a posição do sensor antes de receber leituras. Depois disso, a geometria ficará bloqueada para preservar o histórico.')).toBeTruthy()
+    expect(dialogo().queryByText(/As dimensões precisam corresponder ao recipiente/)).toBeNull()
+    expect(dialogo().queryByText(/Depois que a lixeira receber leituras, a geometria fica bloqueada/)).toBeNull()
   })
 
   it('aceita valores próprios e os envia como número', async () => {

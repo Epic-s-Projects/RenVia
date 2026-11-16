@@ -29,8 +29,15 @@ use Illuminate\Validation\ValidationException;
  * - POST  /api/v1/dispositivos/{id}/ativar   / desativar (desativado: a API do dispositivo responde 403)
  * - POST  /api/v1/dispositivos/{id}/token    rotacionar: o token anterior para de valer na hora
  *
- * O TOKEN EM CLARO só aparece na resposta de criar e de rotacionar, com Cache-Control: no-store.
- * Nunca é gravado (só o bcrypt, token_hash), nunca é logado e não há rota que o devolva de novo.
+ * O TOKEN EM CLARO só aparece na resposta de criar (dispositivo REAL) e de rotacionar, com
+ * Cache-Control: no-store. Nunca é gravado (só o bcrypt, token_hash), nunca é logado e não há rota que
+ * o devolva de novo.
+ *
+ * Dispositivo SIMULADO: a criação NÃO devolve token. O simulador manual do dashboard usa a sessão do
+ * admin e não precisa dele; só o simulador Python (POST /telemetria) precisa, e o admin o pede
+ * explicitamente rotacionando (POST /dispositivos/{id}/token). `token_hash` é NOT NULL, então a criação
+ * guarda o hash de um segredo gerado e DESCARTADO na hora: ninguém o conhece, e nenhuma credencial
+ * utilizável existe até a rotação. Sem migration.
  */
 class DispositivoController extends Controller
 {
@@ -83,7 +90,10 @@ class DispositivoController extends Controller
         ]);
         $this->salvar($dispositivo);
 
-        return $this->resposta($dispositivo, 201, CredencialDeDispositivo::token($dispositivo->id, $credencial['segredo']));
+        // Simulado: o segredo não sai daqui (nem na resposta, nem em log). Real: exibido uma vez.
+        $token = $dispositivo->tipo === 'real' ? CredencialDeDispositivo::token($dispositivo->id, $credencial['segredo']) : null;
+
+        return $this->resposta($dispositivo, 201, $token);
     }
 
     public function atualizar(AtualizarDispositivoRequest $request, int $id): JsonResponse

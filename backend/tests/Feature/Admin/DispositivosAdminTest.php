@@ -90,6 +90,63 @@ class DispositivosAdminTest extends TestCase
         }
     }
 
+    /** Simulado: criação simples, sem token na resposta nem em lugar nenhum; real continua igual. */
+    public function test_dispositivo_simulado_e_criado_sem_devolver_token(): void
+    {
+        $resposta = $this->criar($this->adminA, ['codigo' => 'SIM-NOVO', 'tipo' => 'simulado'])->assertCreated();
+
+        $id = $resposta->json('dispositivo.id');
+        $resposta->assertJsonPath('dispositivo.tipo', 'simulado')->assertJsonPath('dispositivo.ativo', true);
+        $this->assertArrayNotHasKey('token', $resposta->json());
+        foreach (['"token"', 'token_hash', 'Bearer', 'segredo'] as $proibido) {
+            $this->assertStringNotContainsString($proibido, $resposta->getContent());
+        }
+
+        // Há um hash (a coluna é NOT NULL), mas de um segredo que ninguém conhece: nenhum token funciona.
+        $hash = Dispositivo::findOrFail($id)->token_hash;
+        $this->assertNotEmpty($hash);
+        foreach (["{$id}.", "{$id}.x", "{$id}.".str_repeat('A', 43), "{$id}.{$hash}"] as $palpite) {
+            $this->assertErroApiSemDetalhes($this->comoDispositivo($palpite), 401, 'nao_autenticado');
+        }
+    }
+
+    public function test_dispositivo_real_continua_recebendo_o_token_na_criacao(): void
+    {
+        $resposta = $this->criar($this->adminA, ['codigo' => 'ESP-REAL', 'tipo' => 'real'])->assertCreated();
+
+        $this->assertMatchesRegularExpression('/^'.$resposta->json('dispositivo.id').'\.[A-Za-z0-9_-]{43}$/', $resposta->json('token'));
+        $this->assertStringContainsString('no-store', (string) $resposta->headers->get('Cache-Control'));
+    }
+
+    /** O token do simulador Python só nasce quando o admin o pede (rotação) e então funciona como o de qualquer dispositivo. */
+    public function test_token_do_simulador_python_so_existe_apos_a_rotacao_explicita(): void
+    {
+        $id = $this->criar($this->adminA, ['codigo' => 'SIM-PY', 'tipo' => 'simulado'])->json('dispositivo.id');
+        $hashInicial = Dispositivo::findOrFail($id)->token_hash;
+
+        $rotacao = $this->como($this->adminA)->postJson("/api/v1/dispositivos/{$id}/token")->assertOk();
+        $token = $rotacao->json('token');
+
+        $this->assertMatchesRegularExpression('/^'.$id.'\.[A-Za-z0-9_-]{43}$/', $token);
+        $this->assertStringContainsString('no-store', (string) $rotacao->headers->get('Cache-Control'));
+        $this->assertNotSame($hashInicial, Dispositivo::findOrFail($id)->token_hash);
+        $this->assertErroApiSemDetalhes($this->comoDispositivo($token), 409, 'sem_instalacao_ativa'); // autentica (ainda sem instalação)
+
+        // Rotacionar de novo invalida o anterior na hora.
+        $novo = $this->como($this->adminA)->postJson("/api/v1/dispositivos/{$id}/token")->assertOk()->json('token');
+        $this->assertErroApiSemDetalhes($this->comoDispositivo($token), 401, 'nao_autenticado');
+        $this->assertErroApiSemDetalhes($this->comoDispositivo($novo), 409, 'sem_instalacao_ativa');
+    }
+
+    public function test_operador_nao_cria_dispositivo_simulado_nem_rotaciona_o_token_dele(): void
+    {
+        $this->assertErroApiSemDetalhes($this->criar($this->operadorA, ['codigo' => 'SIM-OP', 'tipo' => 'simulado']), 403, 'acesso_negado');
+
+        $sim = $this->novoDispositivo($this->orgA, 'SIM-X', 'simulado');
+        $this->assertErroApiSemDetalhes($this->como($this->operadorA)->postJson("/api/v1/dispositivos/{$sim->id}/token"), 403, 'acesso_negado');
+        $this->assertErroApiSemDetalhes($this->como($this->adminB)->postJson("/api/v1/dispositivos/{$sim->id}/token"), 404, 'recurso_nao_encontrado');
+    }
+
     public function test_rotacao_invalida_o_token_anterior_na_hora(): void
     {
         $antigo = $this->criar($this->adminA)->json('token');

@@ -43,7 +43,7 @@ src/
 │   ├── auth/       sessão, login, rota protegida, guardas por papel e de primeiro acesso, troca da própria senha
 │   ├── alertas/    central de alertas, reconhecimento
 │   ├── dispositivos/ lista, cadastro, token (modal de uso único)
-│   ├── instalacoes/  instalar e encerrar (a partir da lixeira ou do dispositivo)
+│   ├── instalacoes/  instalar (lixeira, dispositivo, observação; sem calibração de peso) e encerrar
 │   ├── usuarios/     lista, cadastro (senha temporária gerada), papéis, redefinição (nova senha temporária)
 │   ├── organizacoes/ só superadmin: cadastro institucional (CNPJ com máscara) e administrador inicial
 │   ├── coletas/    coletas manuais (formulário e histórico)

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { dispositivoAdm, erroApi, lixeiraDetalhe, lixeiraResumo, paginaUnica, resposta } from '@/test/fabricas'
-import { USUARIOS, renderizar, simularRede } from '@/test/ambiente'
+import { USUARIOS, renderizar, simularRede, type RequisicaoVista } from '@/test/ambiente'
 import { CartaoInstalacao } from '@/features/lixeiras/detalhe/componentes/Cartoes'
 import { EncerrarInstalacaoDialogo } from './EncerrarInstalacaoDialogo'
 import { FormularioInstalacao } from './FormularioInstalacao'
@@ -72,19 +72,6 @@ describe('instalar a partir da lixeira ou do dispositivo', () => {
     expect(post.corpo).toEqual({ dispositivo_id: 10, lixeira_id: 1 }) // sem iniciada_em: é sempre agora, definido pelo servidor
   })
 
-  it('calibração de peso: juntos, como número; offset inteiro e escala positiva; "não se edita" é dito', async () => {
-    const vistas = rotas([(r) => (r.metodo === 'POST' ? resposta(201, { instalacao: { id: 1 } }) : undefined)])
-    await abrir({ lixeiraId: 1 })
-    fireEvent.change(screen.getByLabelText(/^Dispositivo/), { target: { value: '10' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: /módulo de peso/ }))
-    expect(screen.getByRole('dialog').textContent).toMatch(/não se edita/)
-    fireEvent.change(screen.getByLabelText(/^Offset/), { target: { value: '8123' } })
-    fireEvent.change(screen.getByLabelText(/^Escala/), { target: { value: '21,5' } })
-    fireEvent.click(screen.getByRole('button', { name: /Instalar agora/ }))
-    await waitFor(() => expect(vistas.some((v) => v.metodo === 'POST')).toBe(true))
-    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toEqual({ dispositivo_id: 10, lixeira_id: 1, peso_offset: 8123, peso_escala: 21.5 })
-  })
-
   it('409 dispositivo já instalado: explica QUAL é o conflito', async () => {
     rotas([(r) => (r.metodo === 'POST' ? erroApi(409, 'dispositivo_com_instalacao_ativa', 'conflict') : undefined)])
     await abrir({ lixeiraId: 1 })
@@ -116,6 +103,140 @@ describe('instalar a partir da lixeira ou do dispositivo', () => {
     fireEvent.click(screen.getByRole('button', { name: /Instalar agora/ }))
     expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toMatch(/Seu papel não permite esta ação/)
     expect(screen.getByRole('dialog').textContent).not.toMatch(/não deveria aparecer/)
+  })
+})
+
+describe('formulário simples: Lixeira → Dispositivo → Observação → Instalar (sem peso)', () => {
+  const botaoInstalar = () => screen.getByRole('button', { name: /Instalar agora/ })
+  const posts = (v: RequisicaoVista[]) => v.filter((x) => x.metodo === 'POST')
+  const corpoDoPost = (v: RequisicaoVista[]) => posts(v)[0]?.corpo as Record<string, unknown>
+
+  it('tem Lixeira, Dispositivo e Observação, nessa ordem, e só esses três controles', async () => {
+    rotas()
+    await abrir({ lixeiraId: 1 })
+    const lixeira = screen.getByLabelText(/^Lixeira/)
+    const dispositivo = screen.getByLabelText(/^Dispositivo/)
+    const observacao = screen.getByLabelText(/^Observação/)
+    const antes = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(antes(lixeira, dispositivo)).toBe(true)
+    expect(antes(dispositivo, observacao)).toBe(true)
+    // O formulário ficou curto: dois seletores e um campo de texto, nada mais.
+    const controles = Array.from(screen.getByRole('dialog').querySelectorAll('input, select, textarea'))
+    expect(controles.map((c) => c.tagName)).toEqual(['SELECT', 'SELECT', 'INPUT'])
+  })
+
+  it('NÃO existe seção de peso, checkbox de balança, Zero da balança, Fator de calibração, Offset, Escala nem ajuda de calibração', async () => {
+    rotas()
+    await abrir({ lixeiraId: 1 })
+    const dialogo = screen.getByRole('dialog')
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('group')).toBeNull() // o fieldset "Peso (opcional)"
+    expect(screen.queryByLabelText(/Zero da balança|Fator de calibração|Offset|Escala/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Ajuda/ })).toBeNull()
+    expect(dialogo.textContent).not.toMatch(/balança|peso|offset|escala|calibra|recalibrar|HX711/i)
+    // Não é CSS: os elementos nem existem no DOM.
+    expect(dialogo.querySelector('fieldset, input[type=checkbox]')).toBeNull()
+  })
+
+  it('o texto introdutório é curto e sem jargão, e a observação tem o placeholder sugerido', async () => {
+    rotas()
+    await abrir({ lixeiraId: 1 })
+    expect(screen.getByText('Escolha a lixeira e o dispositivo que deseja conectar. Depois da instalação, ele poderá enviar leituras para essa lixeira.')).toBeTruthy()
+    expect((screen.getByLabelText(/^Observação/) as HTMLInputElement).placeholder).toBe('Ex.: Instalação inicial ou motivo da troca do dispositivo.')
+  })
+
+  it('a observação é OPCIONAL: sem ela o corpo leva só os dois ids, e nunca peso_offset nem peso_escala', async () => {
+    const vistas = rotas([(r) => (r.metodo === 'POST' ? resposta(201, { instalacao: { id: 1 } }) : undefined)])
+    await abrir({ lixeiraId: 1 })
+    fireEvent.change(screen.getByLabelText(/^Dispositivo/), { target: { value: '10' } })
+    fireEvent.click(botaoInstalar())
+    await waitFor(() => expect(posts(vistas)).toHaveLength(1))
+    const corpo = corpoDoPost(vistas)
+    expect(corpo).toEqual({ dispositivo_id: 10, lixeira_id: 1 })
+    expect('peso_offset' in corpo).toBe(false)
+    expect('peso_escala' in corpo).toBe(false)
+  })
+
+  it('com observação: vai aparada no corpo, ainda sem nenhum parâmetro de peso', async () => {
+    const vistas = rotas([(r) => (r.metodo === 'POST' ? resposta(201, { instalacao: { id: 1 } }) : undefined)])
+    await abrir({ lixeiraId: 1 })
+    fireEvent.change(screen.getByLabelText(/^Dispositivo/), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText(/^Observação/), { target: { value: '  troca do sensor  ' } })
+    fireEvent.click(botaoInstalar())
+    await waitFor(() => expect(posts(vistas)).toHaveLength(1))
+    expect(corpoDoPost(vistas)).toEqual({ dispositivo_id: 10, lixeira_id: 1, observacao: 'troca do sensor' })
+    expect(JSON.stringify(posts(vistas)[0]?.corpo)).not.toMatch(/peso/)
+  })
+
+  it('observação só de espaços não vai no corpo, e o limite de 2000 caracteres continua no campo', async () => {
+    const vistas = rotas([(r) => (r.metodo === 'POST' ? resposta(201, { instalacao: { id: 1 } }) : undefined)])
+    await abrir({ lixeiraId: 1 })
+    expect((screen.getByLabelText(/^Observação/) as HTMLInputElement).maxLength).toBe(2000)
+    fireEvent.change(screen.getByLabelText(/^Dispositivo/), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText(/^Observação/), { target: { value: '   ' } })
+    fireEvent.click(botaoInstalar())
+    await waitFor(() => expect(posts(vistas)).toHaveLength(1))
+    expect(corpoDoPost(vistas)).toEqual({ dispositivo_id: 10, lixeira_id: 1 })
+  })
+
+  it('lixeira e dispositivo continuam obrigatórios (nada é enviado sem eles)', async () => {
+    const vistas = rotas()
+    await abrir()
+    fireEvent.click(botaoInstalar())
+    expect(await screen.findByText('Escolha a lixeira.')).toBeTruthy()
+    expect(screen.getByText('Escolha o dispositivo.')).toBeTruthy()
+    expect(posts(vistas)).toHaveLength(0)
+  })
+
+  it('cada dispositivo continua identificado como (real) ou (simulado), e os indisponíveis mantêm o motivo', async () => {
+    simularRede([
+      (r) => (r.metodo === 'GET' && r.url.startsWith('/api/v1/lixeiras') ? paginaUnica('lixeiras', [semDispositivo]) : undefined),
+      (r) =>
+        r.metodo === 'GET' && r.url.startsWith('/api/v1/dispositivos')
+          ? paginaUnica('dispositivos', [livre, dispositivoAdm({ id: 20, codigo: 'SIM-020', tipo: 'simulado' }), dispositivoAdm({ id: 21, codigo: 'SIM-021', tipo: 'simulado', ativo: false }), instalado])
+          : undefined,
+    ])
+    await abrir({ lixeiraId: 1 })
+    const d = opcoes(/^Dispositivo/).map((o) => o.textContent)
+    expect(d).toContain('ESP32-010 (real)')
+    expect(d).toContain('SIM-020 (simulado)')
+    expect(d.find((t) => t?.startsWith('SIM-021'))).toBe('SIM-021 (simulado) — dispositivo desativado')
+    expect(d.find((t) => t?.startsWith('ESP32-011'))).toBe('ESP32-011 (real) — já instalado em REN-002')
+  })
+
+  it('o erro 422 de um campo do corpo ainda aparece (inclusive um peso_*, que a tela não pede mais, não some em silêncio)', async () => {
+    rotas([(r) => (r.metodo === 'POST' ? erroApi(422, 'validacao_falhou', 'x', { peso_offset: ['Informe peso_offset e peso_escala juntos (calibração de peso).'] }) : undefined)])
+    await abrir({ lixeiraId: 1 })
+    fireEvent.change(screen.getByLabelText(/^Dispositivo/), { target: { value: '10' } })
+    fireEvent.click(botaoInstalar())
+    expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toMatch(/peso_offset/)
+  })
+
+  it('cancelar fecha sem enviar nada', async () => {
+    const vistas = rotas()
+    const fechou = vi.fn()
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    renderizar(<FormularioInstalacao aberto aoFechar={fechou} lixeiraId={1} />, '/', { usuario: USUARIOS.admin })
+    await screen.findByLabelText(/^Lixeira/)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(fechou).toHaveBeenCalledTimes(1)
+    expect(posts(vistas)).toHaveLength(0)
+  })
+
+  it.each([['claro', false], ['escuro', true]])('tema %s: sem cor fixa', async (_, escuro) => {
+    if (escuro) document.documentElement.classList.add('dark')
+    rotas()
+    await abrir({ lixeiraId: 1 })
+    expect(screen.getByRole('dialog').innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b|bg-white|text-black/)
+    document.documentElement.classList.remove('dark')
+  })
+
+  it('layout de celular: uma coluna só, sem grade de calibração e sem largura fixa grande', async () => {
+    rotas()
+    await abrir({ lixeiraId: 1 })
+    const dialogo = screen.getByRole('dialog')
+    expect(dialogo.querySelector('.grid')).toBeNull()
+    expect(dialogo.innerHTML).not.toMatch(/w-\[\d{3,}px\]|min-w-\[\d{3,}px\]/)
   })
 })
 

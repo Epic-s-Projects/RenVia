@@ -3,7 +3,10 @@ import { useAcaoAdm } from '@/api/mutacoes'
 import type { InstalacaoAdm } from '@/api/tipos'
 import { CHAVE_DISPOSITIVOS } from '@/features/dispositivos/consulta'
 
-/** `iniciada_em` é sempre agora (servidor); a calibração de peso não se edita: recalibrar = encerrar e criar outra. */
+/**
+ * `iniciada_em` é sempre agora (servidor). O formulário comum NÃO envia calibração de peso (MVP só com ocupação): o
+ * contrato continua aceitando `peso_offset`/`peso_escala` (juntos ou nenhum), mas nenhuma tela os preenche hoje.
+ */
 export interface CorpoNovaInstalacao {
   dispositivo_id: number
   lixeira_id: number

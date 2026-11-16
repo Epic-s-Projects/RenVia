@@ -1,6 +1,7 @@
 import { useId, type ComponentProps, type ReactNode } from 'react'
 import { AlertCircle, Info, ShieldAlert } from 'lucide-react'
 import type { ErroDescrito } from '@/api/erros'
+import { AjudaDoCampo } from '@/components/formulario/AjudaDoCampo'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
@@ -18,6 +19,7 @@ export function Campo({
   rotulo,
   obrigatorio = false,
   dica,
+  ajuda,
   erro,
   className,
   children,
@@ -25,6 +27,8 @@ export function Campo({
   rotulo: string
   obrigatorio?: boolean
   dica?: ReactNode
+  /** Texto de ajuda sob demanda: ícone "i" ao lado do rótulo que abre um popover por clique, toque ou teclado. */
+  ajuda?: ReactNode
   erro?: string
   className?: string
   children: (props: PropsControle) => ReactNode
@@ -33,17 +37,27 @@ export function Campo({
   const idDica = `${id}-dica`
   const idErro = `${id}-erro`
   const descritoPor = [erro ? idErro : null, dica ? idDica : null].filter(Boolean).join(' ') || undefined
+  const rotuloDoCampo = (
+    <Label htmlFor={id}>
+      {rotulo}
+      {obrigatorio && (
+        <span className="text-muted-foreground" aria-hidden>
+          {' '}
+          *
+        </span>
+      )}
+    </Label>
+  )
   return (
     <div className={cn('space-y-1.5', className)}>
-      <Label htmlFor={id}>
-        {rotulo}
-        {obrigatorio && (
-          <span className="text-muted-foreground" aria-hidden>
-            {' '}
-            *
-          </span>
-        )}
-      </Label>
+      {ajuda ? (
+        <div className="flex items-center gap-0.5">
+          {rotuloDoCampo}
+          <AjudaDoCampo campo={rotulo}>{ajuda}</AjudaDoCampo>
+        </div>
+      ) : (
+        rotuloDoCampo
+      )}
       {children({ id, 'aria-invalid': erro ? true : undefined, 'aria-describedby': descritoPor })}
       {dica && (
         <p id={idDica} className="text-xs leading-relaxed text-muted-foreground">

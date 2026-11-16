@@ -3,7 +3,7 @@ import { api } from '@/api/cliente'
 import { useEmissaoDeSegredo } from '@/api/emissaoDeSegredo'
 import { useAcaoAdm } from '@/api/mutacoes'
 import { buscarTodasPaginas } from '@/api/paginacao'
-import type { DispositivoAdm, RespostaTokenEmitido, TipoDispositivo } from '@/api/tipos'
+import type { DispositivoAdm, RespostaCriacaoDispositivo, RespostaTokenEmitido, TipoDispositivo } from '@/api/tipos'
 
 export const CHAVE_DISPOSITIVOS = ['dispositivos'] as const
 
@@ -42,12 +42,13 @@ export function useAlternarDispositivo() {
  */
 const AFETADAS_PELO_TOKEN = [CHAVE_DISPOSITIVOS, ['lixeiras']] as const
 
-export function useEmissaoDeToken<V>(executar: (variaveis: V) => Promise<RespostaTokenEmitido>) {
+export function useEmissaoDeToken<V, R extends { token?: string }>(executar: (variaveis: V) => Promise<R>) {
   return useEmissaoDeSegredo(executar, AFETADAS_PELO_TOKEN)
 }
 
-export const criarDispositivo = async (corpo: CorpoNovoDispositivo): Promise<RespostaTokenEmitido> =>
-  (await api.postCompleto<RespostaTokenEmitido>('/api/v1/dispositivos', corpo)).dados
+/** Real: a resposta traz o token. Simulado: não traz (o simulador manual usa a sessão do admin). */
+export const criarDispositivo = async (corpo: CorpoNovoDispositivo): Promise<RespostaCriacaoDispositivo> =>
+  (await api.postCompleto<RespostaCriacaoDispositivo>('/api/v1/dispositivos', corpo)).dados
 
 export const rotacionarToken = async (id: number): Promise<RespostaTokenEmitido> =>
   (await api.postCompleto<RespostaTokenEmitido>(`/api/v1/dispositivos/${id}/token`)).dados

@@ -127,7 +127,7 @@ describe('criar dispositivo: o token não vaza para estado global, storage nem U
     const formulario = await screen.findByRole('dialog')
     fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'X' } })
     fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'simulado' } })
-    fireEvent.click(within(formulario).getByRole('button', { name: /Criar e emitir token/ }))
+    fireEvent.click(within(formulario).getByRole('button', { name: /Criar dispositivo/ }))
     const aviso = await within(formulario).findByRole('alert')
     expect(aviso.textContent).toMatch(/Seu papel não permite esta ação/)
     expect(formulario.textContent).not.toMatch(/campo obrigatório/)
@@ -152,7 +152,7 @@ describe('criar dispositivo: o token não vaza para estado global, storage nem U
   it('admin: o corpo NÃO leva organizacao_id e não há seletor de organização', async () => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
     const vistas = simularRede([
-      (r) => (r.metodo === 'POST' ? resposta(201, { dispositivo: dispositivoAdm({ id: 8, codigo: 'SIM-1', tipo: 'simulado' }), token: SEGREDO }) : undefined),
+      (r) => (r.metodo === 'POST' ? resposta(201, { dispositivo: dispositivoAdm({ id: 8, codigo: 'SIM-1', tipo: 'simulado' }) }) : undefined),
       lista(),
     ])
     renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
@@ -161,8 +161,8 @@ describe('criar dispositivo: o token não vaza para estado global, storage nem U
     expect(within(formulario).queryByLabelText(/Organização/)).toBeNull()
     fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'SIM-1' } })
     fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'simulado' } })
-    fireEvent.click(within(formulario).getByRole('button', { name: /Criar e emitir token/ }))
-    await screen.findByTestId('token-em-claro')
+    fireEvent.click(within(formulario).getByRole('button', { name: /Criar dispositivo/ }))
+    await screen.findByText('Dispositivo criado')
     expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toEqual({ codigo: 'SIM-1', tipo: 'simulado' })
     expect(vistas.some((v) => v.url.includes('/organizacoes'))).toBe(false)
   })
@@ -234,5 +234,182 @@ describe('operador: somente leitura', () => {
     renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.operador })
     expect(await screen.findByText('Sem instalação')).toBeTruthy()
     expect(screen.getByText('Nunca comunicou')).toBeTruthy()
+  })
+})
+
+describe('criar dispositivo SIMULADO: sem token, sem confirmação de armazenamento', () => {
+  const simulado = dispositivoAdm({ id: 9, codigo: 'SIM-009', tipo: 'simulado' })
+
+  async function criarSimulado(extra: Parameters<typeof simularRede>[0] = []) {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const vistas = simularRede([(r) => (r.metodo === 'POST' && r.url === '/api/v1/dispositivos' ? resposta(201, { dispositivo: simulado }) : undefined), lista(dispositivoAdm()), ...extra])
+    const r = renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'SIM-009' } })
+    fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'simulado' } })
+    return { vistas, formulario, ...r }
+  }
+
+  it('o formulário diz que nenhum token é mostrado e o botão é "Criar dispositivo"', async () => {
+    const { formulario } = await criarSimulado()
+    expect(within(formulario).getByRole('button', { name: 'Criar dispositivo' })).toBeTruthy()
+    expect(within(formulario).queryByRole('button', { name: /emitir token/ })).toBeNull()
+    expect(formulario.textContent).toMatch(/Nenhum token é mostrado/)
+  })
+
+  it('mostra uma confirmação simples e orienta: instalar em uma lixeira e abrir o Simulador manual', async () => {
+    const { formulario, cliente } = await criarSimulado()
+    fireEvent.click(within(formulario).getByRole('button', { name: 'Criar dispositivo' }))
+
+    const dialogo = within(await screen.findByRole('dialog', { name: /Dispositivo criado/ }))
+    expect(dialogo.getByText('Dispositivo criado')).toBeTruthy()
+    expect(dialogo.getByText(/Instale-o em uma lixeira/)).toBeTruthy()
+    expect(dialogo.getByText('Simulador manual')).toBeTruthy()
+    expect(dialogo.getByRole('link', { name: 'Abrir o Simulador' }).getAttribute('href')).toBe('/simulacao')
+    // NADA de token: nem modal, nem checkbox de armazenamento, nem texto de "guardei".
+    expect(screen.queryByTestId('token-em-claro')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Guardei o token|Concluir e apagar da tela|não será mostrado de novo/)
+    expect(ondeEstaOSegredo(cliente)).toEqual([])
+  })
+
+  it('a confirmação fecha livremente (Esc), porque não há segredo a proteger', async () => {
+    const { formulario } = await criarSimulado()
+    fireEvent.click(within(formulario).getByRole('button', { name: 'Criar dispositivo' }))
+    const dialogo = await screen.findByRole('dialog', { name: /Dispositivo criado/ })
+    fireEvent.keyDown(dialogo, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByText('Dispositivo criado')).toBeNull())
+  })
+
+  it('"Instalar em uma lixeira" abre o formulário de instalação já com o dispositivo', async () => {
+    const { formulario } = await criarSimulado([(r) => (r.metodo === 'GET' && r.url.startsWith('/api/v1/lixeiras') ? paginaUnica('lixeiras', []) : undefined)])
+    fireEvent.click(within(formulario).getByRole('button', { name: 'Criar dispositivo' }))
+    const dialogo = within(await screen.findByRole('dialog', { name: /Dispositivo criado/ }))
+    fireEvent.click(dialogo.getByRole('button', { name: 'Instalar em uma lixeira' }))
+    await waitFor(() => expect(screen.queryByText('Dispositivo criado')).toBeNull())
+    expect((await screen.findByRole('dialog')).textContent).toMatch(/Instalar|instalação/i)
+  })
+
+  it('defesa: se a API trouxesse um token (ex.: servidor antigo), ele NUNCA é descartado: vai para o modal seguro', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([(r) => (r.metodo === 'POST' ? resposta(201, { dispositivo: simulado, token: SEGREDO }) : undefined), lista(dispositivoAdm())])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'SIM-009' } })
+    fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'simulado' } })
+    fireEvent.click(within(formulario).getByRole('button', { name: 'Criar dispositivo' }))
+    expect((await screen.findByTestId('token-em-claro')).textContent).toBe(SEGREDO)
+  })
+
+  it('dispositivo REAL: o fluxo do token (modal + confirmação de armazenamento) continua igual', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true })
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([(r) => (r.metodo === 'POST' ? resposta(201, { dispositivo: dispositivoAdm({ id: 7, codigo: 'ESP32-002' }), token: SEGREDO }) : undefined), lista(dispositivoAdm())])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'ESP32-002' } })
+    fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'real' } })
+    expect(within(formulario).getByRole('button', { name: 'Criar e emitir token' })).toBeTruthy()
+    fireEvent.click(within(formulario).getByRole('button', { name: 'Criar e emitir token' }))
+
+    expect((await screen.findByTestId('token-em-claro')).textContent).toBe(SEGREDO)
+    expect(screen.getByText(/secrets\.h/)).toBeTruthy()
+    expect(screen.getByRole('checkbox')).toBeTruthy()
+    expect(screen.getByText(/Guardei o token/)).toBeTruthy()
+  })
+})
+
+describe('token para o simulador Python (dispositivo simulado): ação explícita do admin', () => {
+  const simulado = dispositivoAdm({ id: 9, codigo: 'SIM-009', tipo: 'simulado' })
+
+  it('o menu de um simulado oferece "Gerar token para o simulador Python…", e o de um real, "Rotacionar token…"', async () => {
+    simularRede([lista(simulado, dispositivoAdm({ id: 1, codigo: 'ESP32-001' }))])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    await screen.findByText('SIM-009')
+    abrirMenu(/Ações de SIM-009/)
+    expect(await screen.findByRole('menuitem', { name: /Gerar token para o simulador Python/ })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: /Rotacionar token/ })).toBeNull()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    abrirMenu(/Ações de ESP32-001/)
+    expect(await screen.findByRole('menuitem', { name: /Rotacionar token/ })).toBeTruthy()
+  })
+
+  it('pede confirmação, avisa que gerar um novo invalida o anterior e que o simulador manual não usa token — e NÃO gera antes de confirmar', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const vistas = simularRede([lista(simulado)])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    await screen.findByText('SIM-009')
+    abrirMenu(/Ações de SIM-009/)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Gerar token para o simulador Python/ }))
+
+    const dialogo = await screen.findByRole('dialog')
+    expect(dialogo.textContent).toMatch(/Gerar token para o simulador Python de SIM-009/)
+    expect(dialogo.textContent).toMatch(/invalida o anterior/)
+    expect(dialogo.textContent).toMatch(/Simulador manual do dashboard não usa token/)
+    expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(0)
+  })
+
+  it('confirmado: mostra o token UMA vez com orientação do Python, e depois de concluir ele não está em lugar nenhum', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const vistas = simularRede([(r) => (r.metodo === 'POST' && r.url === '/api/v1/dispositivos/9/token' ? resposta(200, { dispositivo: simulado, token: SEGREDO }) : undefined), lista(simulado)])
+    const { cliente } = renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    await screen.findByText('SIM-009')
+    abrirMenu(/Ações de SIM-009/)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Gerar token para o simulador Python/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Gerar token de SIM-009/ }))
+
+    expect((await screen.findByTestId('token-em-claro')).textContent).toBe(SEGREDO)
+    expect(screen.getByText(/simulador Python/, { selector: 'strong' })).toBeTruthy()
+    expect(screen.queryByText(/secrets\.h/)).toBeNull() // orientação de ESP32 não se aplica
+    expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(1)
+    expect(ondeEstaOSegredo(cliente)).toEqual(['DOM'])
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: /Concluir e apagar da tela/ }))
+    await waitFor(() => expect(screen.queryByTestId('token-em-claro')).toBeNull())
+    expect(ondeEstaOSegredo(cliente)).toEqual([])
+  })
+
+  it('nunca escreve o token no console do navegador', async () => {
+    const espioes = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}))
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([(r) => (r.metodo === 'POST' && r.url === '/api/v1/dispositivos/9/token' ? resposta(200, { dispositivo: simulado, token: SEGREDO }) : undefined), lista(simulado)])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    await screen.findByText('SIM-009')
+    abrirMenu(/Ações de SIM-009/)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Gerar token para o simulador Python/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Gerar token de SIM-009/ }))
+    await screen.findByTestId('token-em-claro')
+
+    for (const e of espioes) expect(JSON.stringify(e.mock.calls)).not.toContain(SEGREDO)
+    espioes.forEach((e) => e.mockRestore())
+  })
+
+  it('operador não vê menu algum (nem para gerar o token): o servidor responderia 403', async () => {
+    simularRede([lista(simulado)])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.operador })
+    await screen.findByText('SIM-009')
+    expect(screen.queryByRole('button', { name: /Ações de/ })).toBeNull()
+    expect(screen.queryByRole('menuitem')).toBeNull()
+  })
+
+  it.each([['claro', false], ['escuro', true]])('tema %s: a confirmação do simulado não usa cor fixa', async (_, escuro) => {
+    if (escuro) document.documentElement.classList.add('dark')
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([(r) => (r.metodo === 'POST' && r.url === '/api/v1/dispositivos' ? resposta(201, { dispositivo: simulado }) : r.metodo === 'POST' ? resposta(200, { dispositivo: simulado, token: SEGREDO }) : undefined), lista(simulado)])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: 'SIM-009' } })
+    fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: 'simulado' } })
+    fireEvent.click(within(formulario).getByRole('button', { name: 'Criar dispositivo' }))
+    const confirmacao = await screen.findByRole('dialog', { name: /Dispositivo criado/ })
+    expect(confirmacao.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b|bg-white|text-black/)
+    document.documentElement.classList.remove('dark')
   })
 })

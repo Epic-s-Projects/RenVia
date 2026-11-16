@@ -253,14 +253,11 @@ describe('instalação: elegibilidade e validação', () => {
     expect(daMesmaOrganizacao([a, b], null)).toHaveLength(2)
   })
 
-  it('calibração de peso: offset inteiro e escala POSITIVA com até 4 casas, juntos', () => {
-    const base = { lixeiraId: '1', dispositivoId: '2', comPeso: true, pesoOffset: '8123', pesoEscala: '21,5' }
+  it('instalação: só lixeira e dispositivo são exigidos (sem calibração de peso no formulário comum)', () => {
+    const base = { lixeiraId: '1', dispositivoId: '2' }
     expect(validarInstalacao(base)).toEqual({})
-    expect(validarInstalacao({ ...base, pesoEscala: '0' }).peso_escala).toBeDefined()
-    expect(validarInstalacao({ ...base, pesoEscala: '-1' }).peso_escala).toBeDefined()
-    expect(validarInstalacao({ ...base, pesoEscala: '1,23456' }).peso_escala).toBeDefined()
-    expect(validarInstalacao({ ...base, pesoOffset: '1,5' }).peso_offset).toBeDefined()
-    expect(validarInstalacao({ ...base, comPeso: false, pesoOffset: '', pesoEscala: '' })).toEqual({})
     expect(validarInstalacao({ ...base, lixeiraId: '' }).lixeira_id).toBeDefined()
+    expect(validarInstalacao({ ...base, dispositivoId: '' }).dispositivo_id).toBeDefined()
+    expect(Object.keys(validarInstalacao({ lixeiraId: '', dispositivoId: '' })).sort()).toEqual(['dispositivo_id', 'lixeira_id'])
   })
 })

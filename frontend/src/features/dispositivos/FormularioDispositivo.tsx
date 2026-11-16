@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { camposSemLugar, erroDoCampo } from '@/api/erros'
-import type { DispositivoAdm, RespostaTokenEmitido, TipoDispositivo } from '@/api/tipos'
+import type { DispositivoAdm, TipoDispositivo } from '@/api/tipos'
 import { AvisoDeErro, Campo, SelectNativo } from '@/components/formulario/Campo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -15,22 +15,35 @@ export function FormularioDispositivo({
   aoFechar,
   dispositivo,
   aoEmitirToken,
+  aoCriarSimulado,
 }: {
   aberto: boolean
   aoFechar: () => void
   dispositivo?: DispositivoAdm
-  /** Recebe o token em claro da CRIAÇÃO; quem recebe o guarda só em estado local e o descarta ao fechar. */
-  aoEmitirToken: (resposta: RespostaTokenEmitido) => void
+  /** Dispositivo REAL: recebe o token em claro da CRIAÇÃO; quem recebe o guarda só em estado local e o descarta ao fechar. */
+  aoEmitirToken: (resposta: { dispositivo: DispositivoAdm; token: string }) => void
+  /** Dispositivo SIMULADO: criado sem token. Só confirma e orienta o próximo passo. */
+  aoCriarSimulado: (dispositivo: DispositivoAdm) => void
 }) {
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && aoFechar()}>
-      <DialogContent className="max-w-md">{aberto && <Corpo dispositivo={dispositivo} aoFechar={aoFechar} aoEmitirToken={aoEmitirToken} />}</DialogContent>
+      <DialogContent className="max-w-md">{aberto && <Corpo dispositivo={dispositivo} aoFechar={aoFechar} aoEmitirToken={aoEmitirToken} aoCriarSimulado={aoCriarSimulado} />}</DialogContent>
     </Dialog>
   )
 }
 
 /** Etapa 24: só o admin chega aqui; a organização é sempre a dele (nunca vai no corpo). */
-function Corpo({ dispositivo, aoFechar, aoEmitirToken }: { dispositivo?: DispositivoAdm; aoFechar: () => void; aoEmitirToken: (r: RespostaTokenEmitido) => void }) {
+function Corpo({
+  dispositivo,
+  aoFechar,
+  aoEmitirToken,
+  aoCriarSimulado,
+}: {
+  dispositivo?: DispositivoAdm
+  aoFechar: () => void
+  aoEmitirToken: (r: { dispositivo: DispositivoAdm; token: string }) => void
+  aoCriarSimulado: (d: DispositivoAdm) => void
+}) {
   const edicao = dispositivo !== undefined
   const renomear = useRenomearDispositivo(dispositivo?.id ?? 0)
   const criacao = useEmissaoDeToken(criarDispositivo)
@@ -67,7 +80,9 @@ function Corpo({ dispositivo, aoFechar, aoEmitirToken }: { dispositivo?: Disposi
     const resposta = await criacao.emitir(corpo)
     if (resposta) {
       aoFechar()
-      aoEmitirToken(resposta)
+      // Se a resposta trouxe um token (REAL), ele é SEMPRE exibido: nunca se perde um segredo emitido.
+      if (resposta.token) aoEmitirToken({ dispositivo: resposta.dispositivo, token: resposta.token })
+      else aoCriarSimulado(resposta.dispositivo)
     }
   }
 
@@ -78,7 +93,9 @@ function Corpo({ dispositivo, aoFechar, aoEmitirToken }: { dispositivo?: Disposi
         <DialogDescription>
           {edicao
             ? 'Só o código pode mudar. O tipo e a organização ficam como foram criados.'
-            : 'Cria o dispositivo e emite o token que ele usa para autenticar. O token aparece uma única vez.'}
+            : tipo === 'simulado'
+              ? 'Cria o dispositivo simulado. Nenhum token é mostrado: o Simulador manual do dashboard usa a sua sessão.'
+              : 'Cria o dispositivo e emite o token que ele usa para autenticar. O token aparece uma única vez.'}
         </DialogDescription>
       </DialogHeader>
       <DialogBody className="space-y-4">
@@ -95,7 +112,7 @@ function Corpo({ dispositivo, aoFechar, aoEmitirToken }: { dispositivo?: Disposi
           dica={
             edicao
               ? 'O tipo não muda: ele define a janela de tempo aceita nas leituras e o significado de boot_count.'
-              : 'Real: ESP32 físico. Simulado: gerado pelo simulador, pela mesma API. Não muda depois da criação.'
+              : 'Real: ESP32 físico. Simulado: para demonstração e testes, sem hardware. Não muda depois da criação.'
           }
         >
           {(p) => (
@@ -112,7 +129,7 @@ function Corpo({ dispositivo, aoFechar, aoEmitirToken }: { dispositivo?: Disposi
           Cancelar
         </Button>
         <Button type="submit" variant="cta" disabled={pendente}>
-          {pendente ? 'Salvando…' : edicao ? 'Salvar código' : 'Criar e emitir token'}
+          {pendente ? 'Salvando…' : edicao ? 'Salvar código' : tipo === 'simulado' ? 'Criar dispositivo' : 'Criar e emitir token'}
         </Button>
       </DialogFooter>
     </form>

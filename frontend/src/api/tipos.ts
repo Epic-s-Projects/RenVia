@@ -348,10 +348,19 @@ export interface DispositivoAdm {
   criado_em: string
 }
 
-/** Resposta de criar e de rotacionar: o ÚNICO lugar em que o token em claro existe. */
+/** Resposta de ROTACIONAR (e de criar um dispositivo REAL): o ÚNICO lugar em que o token em claro existe. */
 export interface RespostaTokenEmitido {
   dispositivo: DispositivoAdm
   token: string
+}
+
+/**
+ * Resposta de CRIAR dispositivo. REAL: traz o token (exibido uma vez). SIMULADO: NÃO traz token; o admin
+ * o pede depois, explicitamente, se for usar o simulador Python.
+ */
+export interface RespostaCriacaoDispositivo {
+  dispositivo: DispositivoAdm
+  token?: string
 }
 
 export interface InstalacaoAdm {

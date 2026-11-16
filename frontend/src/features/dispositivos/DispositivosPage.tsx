@@ -20,6 +20,7 @@ import { normalizar } from '@/lib/texto'
 import { useTituloPagina } from '@/lib/titulo'
 import { rotacionarToken, useAlternarDispositivo, useDispositivos, useEmissaoDeToken } from './consulta'
 import { FormularioDispositivo } from './FormularioDispositivo'
+import { DispositivoSimuladoCriado } from './DispositivoSimuladoCriado'
 import { ModalToken, type TokenEmitido } from './ModalToken'
 
 type Filtro = 'todos' | 'real' | 'simulado'
@@ -46,6 +47,8 @@ export function DispositivosPage() {
   const [rotacionando, setRotacionando] = useState<DispositivoAdm | null>(null)
   // O token em claro vive SÓ aqui, em estado local, e é zerado ao concluir (ModalToken).
   const [emissao, setEmissao] = useState<TokenEmitido | null>(null)
+  // Dispositivo SIMULADO recém-criado (sem token): só uma confirmação e o próximo passo.
+  const [simuladoCriado, setSimuladoCriado] = useState<DispositivoAdm | null>(null)
 
   const lista = consulta.data
   const visiveis = useMemo(() => {
@@ -61,7 +64,7 @@ export function DispositivosPage() {
     const resposta = await rotacao.emitir(alvo.id)
     if (resposta) {
       setRotacionando(null)
-      setEmissao({ codigo: alvo.codigo, token: resposta.token, motivo: 'rotacionado' })
+      setEmissao({ codigo: alvo.codigo, token: resposta.token, motivo: 'rotacionado', tipo: alvo.tipo })
     }
   }
 
@@ -89,7 +92,11 @@ export function DispositivosPage() {
             aoAcionar: () => setEncerrando({ id: instalada.id, codigoLixeira: instalada.lixeira.codigo, codigoDispositivo: d.codigo }),
           }
         : { rotulo: 'Instalar em uma lixeira…', aoAcionar: () => setInstalando(d), desabilitadaPor: d.ativo ? undefined : 'Dispositivo desativado não pode ser instalado.' },
-      { rotulo: 'Rotacionar token…', aoAcionar: () => setRotacionando(d), separadorAntes: true },
+      {
+        rotulo: d.tipo === 'simulado' ? 'Gerar token para o simulador Python…' : 'Rotacionar token…',
+        aoAcionar: () => setRotacionando(d),
+        separadorAntes: true,
+      },
       d.ativo
         ? { rotulo: 'Desativar dispositivo', aoAcionar: () => setDesativando(d), perigo: true }
         : {
@@ -105,7 +112,7 @@ export function DispositivosPage() {
         titulo="Dispositivos"
         descricao={
           admin
-            ? 'ESP32 reais e simuladores. Cada um autentica com um token que só aparece quando é criado ou rotacionado. Nada é excluído: desative.'
+            ? 'ESP32 reais e simulados. O token de um ESP32 só aparece quando é criado ou rotacionado; um simulado não precisa de token no dashboard (gere um só para o simulador Python). Nada é excluído: desative.'
             : 'Dispositivos da sua organização (somente leitura).'
         }
         acao={
@@ -125,7 +132,7 @@ export function DispositivosPage() {
         <Moldura
           icone={<Cpu className="size-7" />}
           titulo="Nenhum dispositivo cadastrado"
-          texto={admin ? 'Crie um dispositivo para receber o token que o ESP32 (ou o simulador) usa para enviar leituras.' : 'Ainda não há dispositivos na sua organização.'}
+          texto={admin ? 'Crie um dispositivo: um real (ESP32) recebe o token para enviar leituras; um simulado serve ao Simulador manual do dashboard.' : 'Ainda não há dispositivos na sua organização.'}
           acao={
             admin ? (
               <Button variant="cta" onClick={() => setFormulario({})}>
@@ -210,7 +217,16 @@ export function DispositivosPage() {
         aberto={formulario !== null}
         aoFechar={() => setFormulario(null)}
         dispositivo={formulario?.dispositivo}
-        aoEmitirToken={(r) => setEmissao({ codigo: r.dispositivo.codigo, token: r.token, motivo: 'criado' })}
+        aoEmitirToken={(r) => setEmissao({ codigo: r.dispositivo.codigo, token: r.token, motivo: 'criado', tipo: r.dispositivo.tipo })}
+        aoCriarSimulado={setSimuladoCriado}
+      />
+      <DispositivoSimuladoCriado
+        dispositivo={simuladoCriado}
+        aoFechar={() => setSimuladoCriado(null)}
+        aoInstalar={(d) => {
+          setSimuladoCriado(null)
+          setInstalando(d)
+        }}
       />
       <FormularioInstalacao aberto={instalando !== null} aoFechar={() => setInstalando(null)} dispositivoId={instalando?.id} />
       <EncerrarInstalacaoDialogo instalacao={encerrando} aoFechar={() => setEncerrando(null)} />
@@ -236,14 +252,21 @@ export function DispositivosPage() {
           setRotacionando(null)
           rotacao.limparErro()
         }}
-        titulo={`Rotacionar o token de ${rotacionando?.codigo ?? ''}?`}
+        titulo={rotacionando?.tipo === 'simulado' ? `Gerar token para o simulador Python de ${rotacionando.codigo}?` : `Rotacionar o token de ${rotacionando?.codigo ?? ''}?`}
         descricao={
-          <>
-            O token atual de <strong className="font-semibold text-foreground">{rotacionando?.codigo}</strong> <strong className="font-semibold text-foreground">deixa de valer na hora</strong>. O
-            dispositivo não autentica até receber o novo.
-          </>
+          rotacionando?.tipo === 'simulado' ? (
+            <>
+              Só é preciso para o <strong className="font-semibold text-foreground">simulador Python</strong>: o Simulador manual do dashboard não usa token. Gerar um novo token{' '}
+              <strong className="font-semibold text-foreground">invalida o anterior</strong>, se houver, e o simulador Python que o usava deixa de autenticar até receber o novo.
+            </>
+          ) : (
+            <>
+              O token atual de <strong className="font-semibold text-foreground">{rotacionando?.codigo}</strong> <strong className="font-semibold text-foreground">deixa de valer na hora</strong>.
+              O dispositivo não autentica até receber o novo.
+            </>
+          )
         }
-        rotuloConfirmar={`Rotacionar token de ${rotacionando?.codigo ?? ''}`}
+        rotuloConfirmar={rotacionando?.tipo === 'simulado' ? `Gerar token de ${rotacionando.codigo}` : `Rotacionar token de ${rotacionando?.codigo ?? ''}`}
         perigo
         pendente={rotacao.pendente}
         erro={rotacao.erro}
@@ -255,7 +278,11 @@ export function DispositivosPage() {
               Ele está instalado em <strong className="font-medium text-foreground">{rotacionando.instalacao_ativa.lixeira.codigo}</strong>: a lixeira para de receber leituras até o novo token ser gravado no firmware.
             </li>
           )}
-          <li>O novo token aparece uma única vez. Para um ESP32, ele precisa ser regravado no firmware (secrets.h).</li>
+          <li>
+            {rotacionando?.tipo === 'simulado'
+              ? 'O novo token aparece uma única vez. Copie-o para a configuração do simulador Python.'
+              : 'O novo token aparece uma única vez. Para um ESP32, ele precisa ser regravado no firmware (secrets.h).'}
+          </li>
         </ul>
       </ConfirmarDialogo>
 

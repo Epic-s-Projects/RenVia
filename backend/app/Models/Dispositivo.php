@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Tabela dispositivos (RenVia/database/04_dispositivos.sql). ESP32 real ou simulado.
@@ -43,6 +44,19 @@ class Dispositivo extends Model
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Registra o contato do dispositivo agora, com o relógio do PostgreSQL (TIMESTAMPTZ, sem depender
+     * do fuso da sessão). Usado pelo AutenticarDispositivo (toda requisição autenticada de dispositivo
+     * ativo) e pela simulação manual (Etapa 30), para as duas darem o MESMO efeito.
+     *
+     * Por que não save(): save() também atualizaria updated_at, e ultimo_contato_em é estado de
+     * comunicação, não alteração de cadastro. toBase() pula o Eloquent e grava só esta coluna.
+     */
+    public function registrarContato(): void
+    {
+        static::whereKey($this->getKey())->toBase()->update(['ultimo_contato_em' => DB::raw('now()')]);
     }
 
     public function scopeAtivo(Builder $query): Builder

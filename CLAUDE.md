@@ -324,6 +324,7 @@ NÃO usar upsert que atualize `recebido_em`. O primeiro recebimento deve ser pre
 | `simulado` | Um **namespace de idempotência**, não uma contagem de boot. Cada campanha do simulador recebe `max(último + 1, segundos desde 2026-01-01)`, e o valor nunca é reutilizado entre campanhas (`simulador/renvia_sim/estado.py`) | Salta milhares de unidades (os segundos decorridos) entre uma campanha e a seguinte, por construção; hoje está na casa dos 26 milhões |
 
 - **Consequência para alertas futuros:** o alerta `dispositivo_instavel` (ou equivalente), se for derivado de aumentos de `boot_count`, **NÃO pode** interpretar o aumento de um dispositivo `simulado` como reinicialização física: ele aumenta de propósito a cada campanha, sem reinício nenhum. Precisará excluir `tipo = 'simulado'` ou usar outro critério (a definir na etapa própria; não decidido). O mesmo vale para qualquer análise que compare ou conte `boot_count` entre dispositivos reais e simulados.
+- **Namespace da SIMULAÇÃO MANUAL do dashboard (Etapa 30, CONVENÇÃO PROVISÓRIA):** `boot_count = 2.000.000.000` (`SimulacaoManual::BOOT_COUNT`), com `sequencia = MAX + 1` da instalação sob o lock do dispositivo. Não colide com o Python (que fica em ~27 milhões em 16/11/2026 e só chegaria a 2 bilhões por volta de 2089, com o limite do INTEGER como guarda) nem com ESP32 real. Distingue a origem sem mudar o schema: `boot_count >= 2e9` = web, e uma análise que precise excluí-las usa `boot_count < 2000000000`. Revisar se outra fonte passar a usar valores altos; se a análise passar a depender disso, a saída é uma coluna `origem`, começando pelo script SQL.
 - **Limite do mecanismo do simulador:** ele REDUZ o risco de colisão de chave a um nível desprezível, mas **não é garantia matemática**. Depende de o estado local persistir (`simulador/estado/`), de o relógio do PC não voltar, e, no fim, da verificação de idempotência do backend: se uma chave `(instalacao_id, boot_count, sequencia)` for reaproveitada para outro instante, a API responde `duplicada` e descarta a leitura nova sem erro (contrato §8, regra 4). Se o estado local for perdido, o simulador repete o período com chaves novas e o banco fica com o período duplicado em `(instalacao_id, medido_em)`, onde não há unicidade (ver `simulador/README.md`).
 
 ### 11.3 medido_em vs recebido_em
@@ -530,6 +531,20 @@ GET   /api/v1/organizacoes | GET /organizacoes/{id} | POST /organizacoes | PATCH
 POST  /api/v1/organizacoes/{id}/administrador-inicial | PATCH (só email) | POST .../administrador-inicial/senha   SÓ superadmin (Etapa 24)
 ```
 
+Implementados (Etapa 30, simulador manual do dashboard; contrato em `docs/api/contrato-simulacao.md`):
+
+```
+GET   /api/v1/simulacao/lixeiras                    admin: lixeiras elegíveis agora
+GET   /api/v1/simulacao/lixeiras/{id}               admin: uma elegível + progresso do debounce
+POST  /api/v1/simulacao/lixeiras/{id}/leituras      admin: UMA leitura, corpo só { ocupacao_pct }; 20 por minuto por usuário
+```
+
+Regras que não podem ser "simplificadas" (Etapa 30):
+- **Entra pelo `TelemetriaService`, nunca por `DB::table('leituras'|'alertas')`** (`SimulacaoManualTest` varre o código-fonte). Sessão de admin no lugar do token do dispositivo; `SimulacaoManual` só refaz o que o middleware fazia e o serviço não faz (dispositivo e instalação ativos, `Dispositivo::registrarContato()`, elegibilidade) e resolve o que o navegador NÃO escolhe: `boot_count`, `sequencia`, horário, dispositivo, origem. O horário é o do servidor (modo B, `medido_em = recebido_em`), tomado DEPOIS do `FOR UPDATE` do dispositivo, e recusado (409 `leitura_anterior_a_mais_recente`) se não passar da leitura mais recente da lixeira, para nunca virar "retroativa" (o `AlertaService` não avalia retroativas).
+- **Elegibilidade por DADO, regra ÚNICA (decisão da equipe, simplificada em 16/11/2026):** organização do admin + instalação ativa + `dispositivos.tipo = 'simulado'` + dispositivo ativo. Nunca por prefixo de código; dispositivo `real` nunca (nem a REN-001). Lixeira nova com dispositivo simulado instalado aparece sozinha. Idade da lixeira, número de leituras, alertas ou coletas NÃO entram: REN-002 a REN-020 são simuláveis como qualquer outra.
+- **Sem habilitação por ambiente e sem lista de proteção (decisão definitiva).** O simulador é funcionalidade normal do dashboard para o admin: não há variável de `.env`, `config/renvia.php`, tela de "desabilitado", lista de lixeiras protegidas, bloqueio nem confirmação por quantidade de histórico. A leitura é SEMPRE acrescentada, nunca apaga, sobrescreve nem recalcula o histórico. Proteger um histórico que importa é backup (`pg_dump -Fc`) e a convenção de `boot_count` (§11.2), não configuração. O limite é a constante `SimulacaoManual::LIMITE_POR_MINUTO` (20 por usuário).
+- Conversão: `Lixeira::distanciaPara()` (inversa de `ocupacaoPara`), exata com curso útil >= 100 mm; abaixo disso a resposta traz `exata: false` ("aproximada"). Progresso: `AlertaService::progresso()`, só leitura, mesmos limiares e predicados da abertura/fechamento. A ocupação pedida NUNCA é apresentada como estado.
+
 Decisões da Etapa 20 que não podem ser "simplificadas":
 - **Sem DELETE** em nenhuma rota de `/api/v1` (desativação lógica). `ArquiteturaRotasTest` tem o **inventário exato** das rotas e falha com qualquer rota nova sem decisão.
 - **Ordem das checagens:** papel (`CadastroRequest::authorize()`, 403 antes de validar) → validação (422) → scope `visivelPara` (404) → Policy (403) → regra (409). Ids do CORPO (`dispositivo_id`, `lixeira_id`) também passam pelo scope: outra organização = a mesma mensagem 422 de inexistente.
@@ -575,6 +590,8 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 - NÃO usar "nenhum admin ATIVO" como autorização para o superadmin criar admin: a regra é "a organização nunca recebeu admin" (§8, Etapa 24)
 - NÃO permitir que quem cadastra ou redefine escolha a senha de outra pessoa; NÃO devolver, gravar (inclusive em `storage/app/private`), logar ou cachear a senha temporária fora da resposta que a gerou (§8, Etapa 24)
 - NÃO aplicar `senha.definida` nem `papel.organizacional` às rotas de dispositivo (§9)
+- NÃO gravar leitura ou alerta do simulador manual fora do `TelemetriaService`; NÃO aceitar `boot_count`, `sequencia`, horário, dispositivo ou origem vindos do navegador; NÃO identificar dispositivo simulado por prefixo de código; NÃO aceitar dispositivo `real` no simulador; NÃO reintroduzir habilitação por `.env`/ambiente, lista de lixeiras protegidas nem bloqueio por quantidade de leituras no simulador (§13, Etapa 30)
+- NÃO executar o Python pelo Laravel, nem criar processo em background, agendador, fila ou modo contínuo para o simulador manual (a Fase 1 é só manual)
 
 ## 15. Sequência de etapas
 
@@ -618,6 +635,8 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 28. Cadastro de lixeiras simplificado (§16) — implementada, aguardando aprovação. **Só frontend:** o formulário "Nova lixeira" mostra Código, Descrição e Modelo do recipiente; o resto vem de valores explícitos do modelo ou de "Configurações avançadas". Backend, schema, contratos, `geometria2d.ts` e o banco `renvia` não foram tocados; o corpo enviado à API é o mesmo de antes.
 
 29. Localização opcional no cadastro de lixeiras (§16) — implementada, aguardando aprovação. **Só frontend:** "Nova lixeira" ganha duas opções, "Definir depois" (padrão, envia 0,0) e "Definir agora" (painel do mapa no mesmo Dialog, que devolve a coordenada ao formulário). O `SeletorLocalizacao` da Etapa 25 foi REUTILIZADO (uma só implementação de clique, arraste, digitação e validação), com dois modos. Backend, schema, contratos e o banco `renvia` não foram tocados; o POST é o mesmo, com `latitude`/`longitude`.
+
+30. Simulador manual integrado ao dashboard (§13, §16; `docs/api/contrato-simulacao.md`) — implementada, aguardando aprovação. Só a Fase 1 (manual). Sem migration nem schema. Backup verificado do `renvia` antes de começar: `RenVia-backups/renvia_2026-11-16_1510_antes-simulador-web.dump` (SHA256 em `.dump.sha256`; é a carga de DEMONSTRAÇÃO, não a série original limpa da análise H3). **Simplificação (16/11/2026):** o simulador é nativo do dashboard, sem habilitação por `.env`, sem lista de proteção e sem confirmação por histórico (regra única de elegibilidade, §13); o backup acima continua sendo a proteção da base de demonstração. `backend/scripts/validacao/simulacao_concorrencia.php` prova a trava com processos reais em `renvia_test`.
 
 **Pendências da Etapa 25 (decisões não tomadas):**
 - **RESOLVIDO (ajuste final, 12/11/2026): a listagem `GET /lixeiras` agora traz `latitude` e `longitude`** (`LixeiraJson::resumo`, mesmos números do detalhe, contrato `contrato-consultas.md` §3, tipo `LixeiraResumo`). O mapa lê o ponto da própria listagem (`localizacoesDe`/`useLocalizacoes` em `features/mapa/consulta.ts`, sem consulta nenhuma): ao abrir, 2 requisições (listagem + alertas) em vez de 22 (listagem + 20 detalhes + alertas). Medido contra clone isolado em `php -S` de uma thread: ~0,3 s (mediana de 6 listagens) contra ~9 s (lista + 20 detalhes em sequência). O número de consultas SQL da listagem continua 6. Item da listagem sem coordenadas numéricas = localização DESCONHECIDA (aviso), nunca (0, 0). Salvar uma localização invalida `['lixeiras']` e o marcador vem da listagem atualizada. Travado por `LixeirasListagemTest` e `Mapa.test.tsx` ("ZERO de detalhe").
@@ -718,4 +737,9 @@ Trabalhamos uma etapa por vez.
 - **Edição:** sem as duas opções; mostra a localização atual (ou "não definida") e nunca envia coordenadas; alterar continua sendo o seletor de edição da Etapa 25 (detalhe, mapa, lista sem localização).
 - **Nome acessível do mapa:** o `MapContainer` não repassa `aria-*`; o `role="group"` e o `aria-label` entram pelo contêiner do Leaflet (corrige o nome que o código antigo declarava e nunca chegava ao DOM).
 - **Avisos de geometria:** modelo predefinido mantém a nota discreta; Personalizado tem UM aviso só (conferir as medidas + bloqueio depois das leituras).
+
+**Etapa 30 (simulador manual):** `features/simulacao/` (`SimulacaoPage`, `ControleDeOcupacao`, `ProgressoDoDebounce`, `consulta.ts`, `progresso.ts`, `ocupacao.ts`), rota `/simulacao` e item "Simulador" no menu, SÓ do admin (`ExigePapel` + `SomenteOrganizacional`; superadmin e operador não montam a tela nem consultam).
+- O corpo do POST é SÓ `{ ocupacao_pct }`. A ocupação é a PEDIDA (rotulada assim), nunca o estado: o estado e o progresso vêm do Laravel (`alertas.estado`, "Faltam 2 leituras seguidas a partir de 90 % para abrir", com pontos e texto, sem depender de cor). Resultado com Pedida, Gravada e Distância, e aviso "Ocupação aproximada" quando `exata = false`. Dados SIMULADOS identificados (selo de origem, banner, "simulada" no resultado).
+- Sem lixeira elegível, a tela diz exatamente: "Não há lixeiras com dispositivos simulados ativos. Cadastre um dispositivo simulado e instale-o em uma lixeira para começar." (sem instrução de `.env` nem de servidor). Nada vem escolhido com várias lixeiras (nenhum envio acidental). Botão desabilitado enquanto envia (uma requisição por clique). O envio invalida `['simulacao']`, `['lixeiras']` e `['alertas']`.
+- Histórico longo NÃO pede confirmação nem bloqueia: o envio é direto, e a tela só informa a contagem e que nenhuma leitura existente é alterada.
 

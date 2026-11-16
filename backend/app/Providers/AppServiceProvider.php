@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\SimulacaoManual;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -45,6 +46,11 @@ class AppServiceProvider extends ServiceProvider
 
         // Login: 5 tentativas por minuto por e-mail + IP (decisão 12). Contra tentativa de senha
         // em série. Excedido: 429 limite_excedido + Retry-After.
+        // Etapa 30: simulação manual, por USUÁRIO autenticado (nunca por IP: vários admins atrás do mesmo
+        // NAT). O limite é SimulacaoManual::LIMITE_POR_MINUTO (20). Estourado: 429 limite_excedido.
+        RateLimiter::for('simulacao', fn (Request $request) => Limit::perMinute(SimulacaoManual::LIMITE_POR_MINUTO)
+            ->by('simulacao|'.$request->user()?->getAuthIdentifier()));
+
         RateLimiter::for('login', function (Request $request) {
             $email = $request->input('email');
 

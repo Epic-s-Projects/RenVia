@@ -47,6 +47,7 @@ src/
 │   ├── usuarios/     lista, cadastro (senha temporária gerada), papéis, redefinição (nova senha temporária)
 │   ├── organizacoes/ só superadmin: cadastro institucional (CNPJ com máscara) e administrador inicial
 │   ├── coletas/    coletas manuais (formulário e histórico)
+│   ├── simulacao/  simulador manual (só admin): envia UMA leitura de um dispositivo SIMULADO pelo TelemetriaService e mostra o progresso do debounce
 │   ├── mapa/       mapa operacional (Leaflet, lazy), seletor de localização, fila de prioridades de coleta
 │   └── lixeiras/   listagem, detalhe (detalhe/, com o esquema 2D do sensor) e gráfico de ocupação (historico/)
 └── lib/            tempo (formatação e relógio compartilhado), animação, título

@@ -365,3 +365,64 @@ export interface InstalacaoAdm {
   peso_escala: number | null
   observacao: string | null
 }
+
+// ── Simulador manual (Etapa 30, docs/api/contrato-simulacao.md) ──────────────────────────────
+
+/** Progresso do debounce de UM tipo de alerta (o servidor calcula; a tela só mostra). */
+export interface ProgressoNivel {
+  aberto: boolean
+  limiar_abre: number
+  limiar_fecha: number
+  /** Leituras seguidas (da mais recente para trás) >= limiar_abre, no máximo N. */
+  seguidas_acima: number
+  /** Leituras seguidas < limiar_fecha, no máximo N. */
+  seguidas_abaixo: number
+  /** `null` quando o alerta já está aberto. */
+  faltam_para_abrir: number | null
+  /** `null` quando o alerta não está aberto. */
+  faltam_para_fechar: number | null
+}
+
+export interface ProgressoAlertas {
+  debounce_n: number
+  /** Estado derivado dos alertas ABERTOS (o do Laravel; nunca a ocupação pedida). */
+  estado: EstadoLixeira
+  nivel_atencao: ProgressoNivel
+  nivel_critico: ProgressoNivel
+}
+
+export interface LixeiraSimulavel {
+  id: number
+  codigo: string
+  descricao: string
+  ativo: boolean
+  geometria: { altura_util_mm: number; zona_morta_mm: number; volume_util_l: number }
+  /** Pontos percentuais por milímetro: acima de 1,00 nem todo percentual existe (resultado aproximado). */
+  resolucao_pct: number
+  limiares: { atencao: number; critico: number; histerese_pct: number }
+  intervalo_envio_s: number
+  dispositivo: { id: number; codigo: string; tipo: 'simulado' } | null
+  ultima_leitura: { ocupacao_pct: number; distancia_mm: number; medido_em: string } | null
+  historico: { total_leituras: number; primeira_leitura_em: string | null }
+}
+
+export interface LixeiraSimulavelDetalhe extends LixeiraSimulavel {
+  alertas: ProgressoAlertas
+}
+
+export interface LeituraSimulada {
+  id: number
+  boot_count: number
+  sequencia: number
+  medido_em: string
+  distancia_mm: number
+  ocupacao_pedida: number
+  ocupacao_gravada: number
+  /** false = a geometria não permite o percentual pedido: o servidor gravou o mais próximo. */
+  exata: boolean
+}
+
+export interface ResultadoDoEnvio {
+  leitura: LeituraSimulada
+  alertas: ProgressoAlertas
+}

@@ -46,6 +46,12 @@ const CONFLITOS: Record<string, string> = {
   administracao_ativada: 'O administrador já ativou a conta: a gestão das contas passou à organização e não pode mais ser feita por aqui.',
   sem_administrador_inicial: 'Esta organização ainda não tem administrador inicial designado.',
   organizacao_inativa: 'A organização está desativada. Reative-a antes de designar ou alterar o administrador inicial.',
+  // Etapa 30: simulador manual.
+  lixeira_nao_simulada: 'O dispositivo instalado nesta lixeira não é simulado: o simulador nunca envia leituras por dispositivos reais.',
+  sem_instalacao_ativa: 'A lixeira não tem dispositivo instalado. Instale um dispositivo simulado nela para usar o simulador.',
+  dispositivo_inativo: 'O dispositivo simulado desta lixeira está desativado. Reative-o para usar o simulador.',
+  leitura_anterior_a_mais_recente: 'O relógio do servidor está atrás da leitura mais recente desta lixeira: a leitura não seria avaliada pelos alertas. Tente de novo em instantes.',
+  colisao_de_idempotencia: 'A leitura colidiu com outra já gravada e foi descartada. Tente de novo.',
 }
 
 export function descreverErro(erro: unknown): ErroDescrito {

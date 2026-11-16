@@ -1,4 +1,4 @@
-import { BellRing, Building2, Cpu, MapIcon, Trash2, Users, type LucideIcon } from 'lucide-react'
+import { BellRing, Building2, Cpu, FlaskConical, MapIcon, Trash2, Users, type LucideIcon } from 'lucide-react'
 import type { Papel } from '@/api/tipos'
 
 /**
@@ -48,6 +48,8 @@ export const NAVEGACAO_ORGANIZACIONAL: SecaoNavegacao[] = [
       // Leitura de dispositivos: admin e operador; criar/editar só o admin.
       { rotulo: 'Dispositivos', caminho: '/dispositivos', icone: Cpu, papeis: ORGANIZACIONAIS, disponivel: true },
       { rotulo: 'Usuários', caminho: '/usuarios', icone: Users, papeis: ['admin'], disponivel: true },
+      // Etapa 30: simulador manual (só o admin; desabilitado por padrão no servidor, e a tela explica).
+      { rotulo: 'Simulador', caminho: '/simulacao', icone: FlaskConical, papeis: ['admin'], disponivel: true },
     ],
   },
 ]

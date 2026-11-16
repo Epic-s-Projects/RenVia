@@ -6,7 +6,6 @@ use App\Http\Respostas\ErroApi;
 use App\Models\Dispositivo;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -65,15 +64,9 @@ class AutenticarDispositivo
         }
 
         // Passo 5: registra o contato em toda requisição autenticada de dispositivo ativo,
-        // inclusive quando a resposta for 409 (contrato §5.7).
-        //
-        // Por que não $dispositivo->save(): save() também atualizaria updated_at, e
-        // ultimo_contato_em é estado de comunicação, não alteração de cadastro. toBase()
-        // pula o Eloquent e grava só esta coluna. now() é o do PostgreSQL (relógio do
-        // servidor), gravado como TIMESTAMPTZ sem depender do fuso da sessão.
-        Dispositivo::whereKey($dispositivo->id)->toBase()->update([
-            'ultimo_contato_em' => DB::raw('now()'),
-        ]);
+        // inclusive quando a resposta for 409 (contrato §5.7). A regra (relógio do PostgreSQL, sem
+        // tocar updated_at) vive em Dispositivo::registrarContato(), compartilhada com a simulação manual.
+        $dispositivo->registrarContato();
 
         // Passo 6: instalação ativa (encerrada_em IS NULL). O índice parcial
         // uq_instalacoes_dispositivo_ativo garante no máximo uma.

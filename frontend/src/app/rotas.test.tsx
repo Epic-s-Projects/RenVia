@@ -88,7 +88,8 @@ describe('admin e operador: o shell organizacional continua igual', () => {
     expect(roteador.state.location.pathname).toBe('/lixeiras')
     const links = within(menu()).getAllByRole('link').map((l) => l.textContent?.replace(/\d+/g, '').trim())
     // Etapa 25: o Mapa deixou de ser "em breve" e é um link do menu organizacional.
-    expect(links).toEqual(['Lixeiras', 'Alertas', 'Mapa', 'Dispositivos', 'Usuários'])
+    // Etapa 30: o Simulador manual entra no menu do admin (só do admin).
+    expect(links).toEqual(['Lixeiras', 'Alertas', 'Mapa', 'Dispositivos', 'Usuários', 'Simulador'])
     expect(within(menu()).queryByText('Organizações')).toBeNull()
   })
 

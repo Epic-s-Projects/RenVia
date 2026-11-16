@@ -74,6 +74,35 @@ class Lixeira extends Model
     }
 
     /**
+     * INVERSA de ocupacaoPara(), para a simulação manual (Etapa 30): a distância (mm) cuja ocupação
+     * calculada é a pedida. distancia = altura_util − (ocupacao / 100) × (altura_util − zona_morta),
+     * arredondada ao milímetro (meio-ponto sobe, como na ida).
+     *
+     * Quem decide a ocupação gravada continua sendo ocupacaoPara(): esta só ESCOLHE a distância. Com
+     * (altura_util − zona_morta) >= 100 mm, todo percentual inteiro de 0 a 100 volta exato (verificado
+     * por força bruta para 1 a 1000 mm); abaixo disso alguns percentuais não existem (resolução de
+     * 100 / (altura_util − zona_morta) pontos por milímetro) e `ocupacaoExataPara()` diz se é o caso.
+     */
+    public function distanciaPara(int $ocupacaoPct): int
+    {
+        $curso = $this->altura_util_mm - $this->zona_morta_mm;
+
+        return (int) round($this->altura_util_mm - ($ocupacaoPct / 100) * $curso);
+    }
+
+    /** A distância escolhida por distanciaPara() reproduz EXATAMENTE a ocupação pedida? */
+    public function ocupacaoExataPara(int $ocupacaoPct): bool
+    {
+        return $this->ocupacaoPara($this->distanciaPara($ocupacaoPct)) === $ocupacaoPct;
+    }
+
+    /** Pontos percentuais por milímetro: o menor passo possível entre duas ocupações (100 / curso útil). */
+    public function resolucaoPct(): float
+    {
+        return round(100 / ($this->altura_util_mm - $this->zona_morta_mm), 2);
+    }
+
+    /**
      * Limiares dos dois alertas de nível (CLAUDE.md §12), sempre da configuração desta lixeira.
      * Cada tipo abre com ocupação >= "abre" e fecha com ocupação < "fecha"; a diferença entre os
      * dois é a histerese. Na lixeira padrão (70/90/5): atenção abre em 70 e fecha abaixo de 65;

@@ -86,6 +86,89 @@ class AlertaService
     }
 
     /**
+     * PROGRESSO do debounce de uma lixeira, SÓ LEITURA (Etapa 30): para a interface dizer "faltam 2
+     * leituras >= 90 % para abrir o alerta crítico". Não decide nem grava nada: a abertura e o
+     * fechamento continuam sendo de avaliar()/transicoes().
+     *
+     * Usa os MESMOS limiares (Lixeira::limiaresDeNivel) e os MESMOS predicados de transicoes()
+     * (>= "abre" e < "fecha"), contados a partir da leitura mais recente (por medido_em, depois id) de
+     * TODAS as instalações da lixeira, como o debounce.
+     *
+     * @return array{debounce_n: int, estado: string, nivel_atencao: array<string, mixed>, nivel_critico: array<string, mixed>}
+     */
+    public function progresso(Lixeira $lixeira): array
+    {
+        $limiares = $lixeira->limiaresDeNivel();
+
+        $recentesPrimeiro = DB::table('leituras')
+            ->whereIn('instalacao_id', Instalacao::select('id')->where('lixeira_id', $lixeira->id))
+            ->orderByDesc('medido_em')
+            ->orderByDesc('id')
+            ->limit(self::N)
+            ->pluck('ocupacao_pct')
+            ->map(fn ($ocupacao) => (int) $ocupacao)
+            ->all();
+
+        $abertos = DB::table('alertas')
+            ->where('lixeira_id', $lixeira->id)
+            ->whereNull('resolvido_em')
+            ->whereIn('tipo', array_keys($limiares))
+            ->pluck('tipo')
+            ->all();
+
+        $niveis = [];
+
+        foreach ($limiares as $tipo => $limiar) {
+            $contagem = self::seguidas($recentesPrimeiro, $limiar['abre'], $limiar['fecha']);
+            $aberto = in_array($tipo, $abertos, true);
+
+            $niveis[$tipo] = [
+                'aberto' => $aberto,
+                'limiar_abre' => $limiar['abre'],
+                'limiar_fecha' => $limiar['fecha'],
+                'seguidas_acima' => $contagem['acima'],
+                'seguidas_abaixo' => $contagem['abaixo'],
+                // Só faz sentido o que a lixeira ainda pode fazer: aberto → fechar; fechado → abrir.
+                'faltam_para_abrir' => $aberto ? null : max(0, self::N - $contagem['acima']),
+                'faltam_para_fechar' => $aberto ? max(0, self::N - $contagem['abaixo']) : null,
+            ];
+        }
+
+        $estado = $niveis['nivel_critico']['aberto'] ? 'critico' : ($niveis['nivel_atencao']['aberto'] ? 'atencao' : 'normal');
+
+        return ['debounce_n' => self::N, 'estado' => $estado] + $niveis;
+    }
+
+    /**
+     * Quantas leituras SEGUIDAS, da mais recente para trás, estão >= "abre" e quantas estão < "fecha"
+     * (no máximo N: é o que o debounce usa). Pura, sem banco.
+     *
+     * @param  list<int>  $recentesPrimeiro  ocupações, da mais recente para a mais antiga
+     * @return array{acima: int, abaixo: int}
+     */
+    public static function seguidas(array $recentesPrimeiro, int $abre, int $fecha): array
+    {
+        $acima = 0;
+        $abaixo = 0;
+
+        foreach ($recentesPrimeiro as $ocupacao) {
+            if ($ocupacao < $abre) {
+                break;
+            }
+            $acima++;
+        }
+
+        foreach ($recentesPrimeiro as $ocupacao) {
+            if ($ocupacao >= $fecha) {
+                break;
+            }
+            $abaixo++;
+        }
+
+        return ['acima' => min($acima, self::N), 'abaixo' => min($abaixo, self::N)];
+    }
+
+    /**
      * A lógica de transição, sem banco nem HTTP.
      *
      * Para cada tipo, conta as leituras seguidas >= "abre" e < "fecha" (as anteriores ao lote

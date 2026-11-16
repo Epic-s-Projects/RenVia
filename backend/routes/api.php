@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\ListarLixeirasController;
 use App\Http\Controllers\Api\V1\MostrarLixeiraController;
 use App\Http\Controllers\Api\V1\ReconhecerAlertaController;
 use App\Http\Controllers\Api\V1\RedefinirSenhaController;
+use App\Http\Controllers\Api\V1\SimulacaoController;
 use App\Http\Controllers\Api\V1\TelemetriaController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
@@ -103,6 +104,12 @@ Route::prefix('v1')->group(function () {
                     Route::post('/dispositivos/{id}/ativar', [Admin\DispositivoController::class, 'ativar']);
                     Route::post('/dispositivos/{id}/desativar', [Admin\DispositivoController::class, 'desativar']);
                     Route::post('/dispositivos/{id}/token', [Admin\DispositivoController::class, 'rotacionarToken']);
+
+                    // Etapa 30: simulador manual (só o admin; docs/api/contrato-simulacao.md). Envia UMA leitura de
+                    // dispositivo SIMULADO pelo TelemetriaService. Desabilitado por padrão (config/renvia.php).
+                    Route::get('/simulacao/lixeiras', [SimulacaoController::class, 'listar']);
+                    Route::get('/simulacao/lixeiras/{id}', [SimulacaoController::class, 'mostrar']);
+                    Route::post('/simulacao/lixeiras/{id}/leituras', [SimulacaoController::class, 'enviar'])->middleware('throttle:simulacao');
 
                     // Bloco B: instalações.
                     Route::post('/instalacoes', [Admin\InstalacaoController::class, 'criar']);

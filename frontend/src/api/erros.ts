@@ -33,7 +33,7 @@ export const MENSAGEM_404 = 'Não encontrado: o registro não existe ou não per
 /** Conflitos (409) conhecidos, por código. Códigos novos caem na mensagem do servidor. */
 const CONFLITOS: Record<string, string> = {
   geometria_com_leituras:
-    'A altura útil e a zona morta não podem mudar numa lixeira que já tem leituras: a ocupação gravada foi calculada com a geometria atual.',
+    'A geometria está bloqueada porque esta lixeira já tem leituras. Para recalibrar, as leituras anteriores precisam ser removidas por quem administra o banco — é um procedimento excepcional.',
   lixeira_com_instalacao_ativa: 'Esta lixeira já tem um dispositivo instalado. Encerre a instalação atual antes de instalar outro.',
   dispositivo_com_instalacao_ativa: 'Este dispositivo já está instalado em outra lixeira. Encerre a instalação atual antes de instalá-lo de novo.',
   instalacao_ativa_existente: 'Já existe uma instalação ativa para este par. Encerre a atual antes de criar outra.',
@@ -77,7 +77,7 @@ export function descreverErro(erro: unknown): ErroDescrito {
   if (erro instanceof ErroConexao) {
     return {
       classe: 'conexao',
-      mensagem: 'Não foi possível falar com o servidor. A operação pode não ter sido concluída: confira a lista antes de tentar de novo.',
+      mensagem: 'Não foi possível falar com o servidor. A operação pode ter sido concluída mesmo sem resposta: confira a lista antes de tentar de novo.',
       campos: {},
       codigo: null,
     }

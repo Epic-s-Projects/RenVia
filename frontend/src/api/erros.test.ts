@@ -48,7 +48,7 @@ describe('descreverErro: a ordem papel → validação → scope → Policy → 
   })
 
   it.each([
-    ['geometria_com_leituras', /ocupação gravada.*geometria atual/i],
+    ['geometria_com_leituras', /geometria está bloqueada.*já tem leituras.*removidas por quem administra o banco.*procedimento excepcional/i],
     ['lixeira_com_instalacao_ativa', /já tem um dispositivo instalado/i],
     ['dispositivo_com_instalacao_ativa', /já está instalado em outra lixeira/i],
     ['instalacao_ativa_existente', /instalação ativa/i],

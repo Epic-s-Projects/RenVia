@@ -70,7 +70,7 @@ export function validarLixeira(v: ValoresLixeira): ErrosLixeira {
   if (!inteiro(v.limiar_atencao) || num(v.limiar_atencao) < 0 || num(v.limiar_atencao) > 100) e.limiar_atencao = 'Inteiro de 0 a 100.'
   if (!inteiro(v.limiar_critico) || num(v.limiar_critico) < 0 || num(v.limiar_critico) > 100) e.limiar_critico = 'Inteiro de 0 a 100.'
   if (!inteiro(v.histerese_pct) || num(v.histerese_pct) < 0 || num(v.histerese_pct) > 20) e.histerese_pct = 'Inteiro de 0 a 20.'
-  if (!inteiro(v.intervalo_envio_s) || num(v.intervalo_envio_s) < 1) e.intervalo_envio_s = 'Informe um inteiro de 1 em diante, em segundos.'
+  if (!inteiro(v.intervalo_envio_s) || num(v.intervalo_envio_s) < 1) e.intervalo_envio_s = 'Informe o intervalo em minutos (ex.: 15, ou 0,5 para 30 s), de pelo menos 1 segundo.'
 
   // Relações entre limiares: as dos CHECKs do banco.
   if (!e.limiar_atencao && !e.limiar_critico && !e.histerese_pct) {

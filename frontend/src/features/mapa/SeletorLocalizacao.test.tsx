@@ -248,7 +248,7 @@ describe('erros da API (mesmos padrões das outras telas)', () => {
 
   it('409: orientação por código (nunca o texto cru)', async () => {
     await tentar(erroApi(409, 'geometria_com_leituras', 'mensagem do servidor'))
-    expect((await dialogo().findByRole('alert')).textContent).toMatch(/altura útil e a zona morta não podem mudar/)
+    expect((await dialogo().findByRole('alert')).textContent).toMatch(/geometria está bloqueada porque esta lixeira já tem leituras/)
   })
 
   it('falha de conexão: avisa que a operação pode não ter sido concluída', async () => {

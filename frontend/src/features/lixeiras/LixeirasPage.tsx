@@ -219,7 +219,7 @@ export function LixeirasPage() {
         </>
       )}
 
-      {admin && <FormularioLixeira aberto={criando} aoFechar={() => setCriando(false)} />}
+      {admin && <FormularioLixeira aberto={criando} aoFechar={() => setCriando(false)} codigosExistentes={lixeiras?.map((l) => l.codigo)} />}
     </div>
   )
 }

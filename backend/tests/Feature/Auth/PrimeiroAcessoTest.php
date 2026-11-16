@@ -68,7 +68,7 @@ class PrimeiroAcessoTest extends TestCase
             ->assertJsonPath('usuario.organizacao.id', $this->orgA->id);
     }
 
-    /** O bloqueio é do BACKEND: toda rota protegida de usuário, fora as três do primeiro acesso. */
+    /** O bloqueio é do BACKEND: toda rota protegida de usuário, fora as quatro do primeiro acesso. */
     public function test_rotas_protegidas_ficam_bloqueadas_ate_a_troca(): void
     {
         $login = $this->outroNavegador()->login('novo@teste.invalid', $this->cadastrarOperador())->assertOk();
@@ -92,7 +92,7 @@ class PrimeiroAcessoTest extends TestCase
         $this->cadastrarOperador();
         $pendente = Usuario::where('email', 'novo@teste.invalid')->sole();
 
-        $livres = ['POST api/v1/auth/logout', 'GET api/v1/auth/me', 'PUT api/v1/auth/senha', 'POST api/v1/auth/login', 'GET api/v1/health'];
+        $livres = ['POST api/v1/auth/logout', 'GET api/v1/auth/me', 'PUT api/v1/auth/senha', 'PUT api/v1/auth/primeiro-acesso', 'POST api/v1/auth/login', 'GET api/v1/health'];
         $verificadas = 0;
 
         foreach (Route::getRoutes()->getRoutes() as $rota) {
@@ -107,7 +107,7 @@ class PrimeiroAcessoTest extends TestCase
             $verificadas++;
         }
 
-        // Todas as rotas de usuário do inventário, menos as três do primeiro acesso (38 na Etapa 24).
+        // Todas as rotas de usuário do inventário, menos as quatro do primeiro acesso (38 na Etapa 24; a quarta, Etapa 27).
         $this->assertGreaterThanOrEqual(38, $verificadas);
     }
 

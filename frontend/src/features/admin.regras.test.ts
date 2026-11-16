@@ -9,7 +9,7 @@ import { VALORES_PADRAO, corpoDaEdicao, corpoDaLixeira, validarLixeira, valoresD
 import { cnpjNoFormato, mascararCnpj } from './organizacoes/cnpj'
 import { validarOrganizacao } from './organizacoes/validacao'
 import { PAPEIS_ATRIBUIVEIS, ehUltimoAdminAtivo, permissoesSobre } from './usuarios/regras'
-import { validarSenhaPropria } from './auth/senhaPropria'
+import { validarPrimeiroAcesso, validarSenhaPropria } from './auth/senhaPropria'
 import { validarUsuario } from './usuarios/validacao'
 
 describe('navegação por papel (esconder item não é autorização, mas evita oferecer o que dá 403)', () => {
@@ -107,6 +107,15 @@ describe('usuários: papéis e a regra do último admin', () => {
     expect(validarUsuario({ name: 'A', email: 'a@b.co' })).toEqual({})
     expect(validarUsuario({ name: '', email: 'a@b.co' }).name).toBeDefined()
     expect(validarUsuario({ name: 'A', email: 'sem-arroba' }).email).toBeDefined()
+  })
+
+  it('validação do PRIMEIRO ACESSO: só nova (8+) e confirmação; "diferente da temporária" é do servidor', () => {
+    expect(validarPrimeiroAcesso({ nova: 'minha-senha-1', confirmacao: 'minha-senha-1' })).toEqual({})
+    expect(validarPrimeiroAcesso({ nova: '1234567', confirmacao: '1234567' }).password).toMatch(/8 caracteres/)
+    expect(validarPrimeiroAcesso({ nova: '', confirmacao: '' }).password).toBeDefined()
+    expect(validarPrimeiroAcesso({ nova: 'minha-senha-1', confirmacao: 'outra' }).password_confirmation).toBeDefined()
+    // Nenhum campo de senha atual/temporária entra na validação.
+    expect(Object.keys(validarPrimeiroAcesso({ nova: '', confirmacao: 'x' }))).toEqual(['password', 'password_confirmation'])
   })
 
   it('validação da senha PRÓPRIA: atual obrigatória, nova com 8+, diferente da atual, confirmação igual', () => {

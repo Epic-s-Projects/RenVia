@@ -70,6 +70,7 @@ class ArquiteturaRotasTest extends TestCase
         'POST api/v1/auth/logout',
         'GET api/v1/auth/me',
         'PUT api/v1/auth/senha',
+        'PUT api/v1/auth/primeiro-acesso',
     ];
 
     /**
@@ -90,7 +91,7 @@ class ArquiteturaRotasTest extends TestCase
 
     /**
      * Etapa 24: barreira contra esquecer as duas regras novas numa rota nova de usuário.
-     * - senha.definida em toda rota de usuário, menos as três do primeiro acesso;
+     * - senha.definida em toda rota de usuário, menos as quatro do primeiro acesso;
      * - papel.organizacional em toda rota de usuário, menos as do primeiro acesso e as institucionais.
      * E nenhuma das duas numa rota de dispositivo (outro fluxo de autenticação).
      */
@@ -169,6 +170,7 @@ class ArquiteturaRotasTest extends TestCase
             'POST api/v1/auth/logout',
             'GET api/v1/auth/me',
             'PUT api/v1/auth/senha',
+            'PUT api/v1/auth/primeiro-acesso',
             'PUT api/v1/usuarios/{id}/senha',
             // Etapa 19: consultas do dashboard.
             'GET api/v1/lixeiras',

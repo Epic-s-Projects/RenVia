@@ -81,13 +81,31 @@ Autenticado. **200**, com o mesmo corpo do login. É como o React descobre, ao a
 
 ### 2.4 `PUT /api/v1/auth/senha`
 
-Autenticado. O usuário troca a **própria** senha. Serve à troca voluntária e ao **primeiro acesso** (§2.6), em que a "senha atual" é a temporária recebida. Disponível também com a senha pendente.
+Autenticado. O usuário troca a **própria** senha, informando a **atual**: é a **troca voluntária**. Disponível também com a senha pendente; nesse caso (compatibilidade, Etapa 24) a "senha atual" é a temporária e a operação conclui o primeiro acesso, mas o caminho do primeiro acesso é o §2.4b.
 
 ```json
 {"senha_atual": "...", "password": "nova-senha", "password_confirmation": "nova-senha"}
 ```
 
 **204.** A senha nova tem no mínimo 8 caracteres e deve ser diferente da atual (senha atual errada: 422 em `senha_atual`). Grava `usuarios.senha_definida_em = agora`; uma troca voluntária posterior atualiza o instante e **nunca** volta a exigir troca. A sessão atual continua; as **outras** sessões do usuário são encerradas (AuthenticateSession, provado em teste com cookie real).
+
+### 2.4b `PUT /api/v1/auth/primeiro-acesso` (Etapa 27)
+
+Autenticado (sessão + CSRF). O titular de uma conta **pendente** (§2.6) define a senha pessoal **sem digitar de novo a temporária**: ela já foi conferida no login (§2.1), que é o que criou a sessão. Disponível com a senha pendente.
+
+```json
+{"password": "nova-senha", "password_confirmation": "nova-senha"}
+```
+
+**204.** Grava `usuarios.senha_definida_em = agora` e libera o acesso normal na **mesma** sessão; a senha temporária deixa de valer; as **outras** sessões da conta são encerradas.
+
+Garantias do servidor (nada disso depende do React):
+
+- **a conta é a da sessão**: o corpo não identifica ninguém. `id`, `email` e afins são ignorados; `senha_atual`, `papel`, `organizacao_id` e `senha_definida_em` são **proibidos** (422);
+- sem sessão: **401 `nao_autenticado`**; sem `X-XSRF-TOKEN`: **419**; conta ou organização desativada: 401 (perde a sessão);
+- só atende conta com `senha_definida_em = NULL`, conferido de novo no banco com a linha travada. Conta **já configurada**: **409 `primeiro_acesso_concluido`**, antes de validar o corpo, sem alterar nada. Esta rota **nunca** troca a senha de conta configurada: isso é o §2.4;
+- a nova senha tem no mínimo 8 caracteres, confirmação igual e **diferente da temporária** (422 em `password`);
+- quem sai (logout) sem concluir pode entrar de novo com a **mesma** temporária.
 
 ### 2.5 `PUT /api/v1/usuarios/{id}/senha`
 
@@ -118,9 +136,9 @@ Usuário de outra organização, ou inexistente: **404 `recurso_nao_encontrado`*
 Toda conta criada por **outra pessoa** (admin criando admin ou operador, superadmin designando o administrador inicial) e toda redefinição administrativa deixam `usuarios.senha_definida_em = NULL`. Enquanto estiver assim:
 
 - o login funciona e devolve `precisa_trocar_senha: true`;
-- só respondem `GET /auth/me`, `PUT /auth/senha` e `POST /auth/logout`;
+- só respondem `GET /auth/me`, `PUT /auth/primeiro-acesso`, `PUT /auth/senha` e `POST /auth/logout`;
 - **toda** outra rota de usuário responde **403 `senha_pendente`** (middleware `senha.definida`, no backend; não depende do React);
-- ao concluir o §2.4 (informando a temporária como `senha_atual`), o acesso normal é liberado na **mesma** sessão.
+- ao concluir o §2.4b (só nova senha e confirmação; a temporária foi dada UMA vez, no login), o acesso normal é liberado na **mesma** sessão.
 
 A senha temporária é gerada pelo Laravel (CSPRNG, 16 símbolos sem caracteres ambíguos, em 4 grupos), só o hash é gravado, e o texto claro sai **apenas** na resposta da operação que a gerou. Contas anteriores à Etapa 24 e as dos seeders de demonstração já têm a senha definida.
 
@@ -142,6 +160,7 @@ Além dos erros gerais do contrato de telemetria §4.2 (404 de rota, 405, 413, 4
 | 401 | `credenciais_invalidas` | Login recusado (§2.1) | Mostrar "e-mail ou senha inválidos" |
 | 403 | `acesso_negado` | O papel do usuário não permite a ação (inclui o superadmin em rota operacional ou de usuários, §2.7); ou login vindo de origem não autorizada (§1.1) | Mostrar a mensagem; não repetir |
 | 403 | `senha_pendente` | A senha ainda é a temporária (§2.6) | Levar à tela "Crie sua senha pessoal"; não é falta de permissão |
+| 409 | `primeiro_acesso_concluido` | `PUT /auth/primeiro-acesso` numa conta que já tem senha pessoal (§2.4b) | Reler `/auth/me` e seguir para a tela do papel |
 | 404 | `recurso_nao_encontrado` | O registro não existe **ou** é de outra organização | Tratar como inexistente |
 | 419 | `csrf_invalido` | Falta o `X-XSRF-TOKEN`, ou o token expirou | Chamar `/sanctum/csrf-cookie` e repetir a requisição uma vez |
 | 422 | `validacao_falhou` | Corpo inválido; `detalhes` traz as mensagens por campo | Mostrar os erros nos campos |

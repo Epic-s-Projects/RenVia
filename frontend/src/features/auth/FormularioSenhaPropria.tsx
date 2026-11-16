@@ -4,12 +4,18 @@ import { camposSemLugar, erroDoCampo } from '@/api/erros'
 import { AvisoDeErro, Campo } from '@/components/formulario/Campo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useTrocaDaPropriaSenha, validarSenhaPropria } from './senhaPropria'
+import { useTrocaDaPropriaSenha, validarPrimeiroAcesso, validarSenhaPropria } from './senhaPropria'
 
 const CAMPOS = ['senha_atual', 'password', 'password_confirmation'] as const
+const CAMPOS_PRIMEIRO_ACESSO = ['password', 'password_confirmation'] as const
 
 /**
- * Formulário da PRÓPRIA senha (Etapa 24), usado no primeiro acesso e na troca voluntária.
+ * Formulário da PRÓPRIA senha, usado no primeiro acesso e na troca voluntária.
+ *
+ * - `primeiro_acesso` (Etapa 27): SÓ nova senha e confirmação. A temporária já foi conferida no login;
+ *   o servidor identifica a conta pela sessão.
+ * - `voluntaria`: pede também a senha atual.
+ *
  * As senhas vivem só no estado deste componente: não vão a cache, storage nem URL, e somem quando ele
  * é desmontado (ao concluir, a tela muda).
  */
@@ -22,7 +28,8 @@ export function FormularioSenhaPropria({
   aoConcluir: () => void
   rotuloEnviar: string
 }) {
-  const troca = useTrocaDaPropriaSenha()
+  const troca = useTrocaDaPropriaSenha(modo)
+  const primeiroAcesso = modo === 'primeiro_acesso'
   const [atual, setAtual] = useState('')
   const [nova, setNova] = useState('')
   const [confirmacao, setConfirmacao] = useState('')
@@ -32,10 +39,10 @@ export function FormularioSenhaPropria({
   async function enviar(evento: FormEvent) {
     evento.preventDefault()
     if (troca.pendente) return
-    const problemas = validarSenhaPropria({ atual, nova, confirmacao })
+    const problemas = primeiroAcesso ? validarPrimeiroAcesso({ nova, confirmacao }) : validarSenhaPropria({ atual, nova, confirmacao })
     setLocais(problemas)
     if (Object.keys(problemas).length > 0) return
-    const ok = await troca.trocar({ senha_atual: atual, password: nova, password_confirmation: confirmacao })
+    const ok = await troca.trocar(primeiroAcesso ? { password: nova, password_confirmation: confirmacao } : { senha_atual: atual, password: nova, password_confirmation: confirmacao })
     if (ok) {
       setAtual('')
       setNova('')
@@ -44,32 +51,25 @@ export function FormularioSenhaPropria({
     }
   }
 
-  // A senha atual errada: mensagem própria, sem repetir o texto do servidor (que é técnico).
-  const erroAtual = erroDoCampo(troca.erro, 'senha_atual')
-    ? modo === 'primeiro_acesso'
-      ? 'A senha temporária não confere. Use exatamente a que você recebeu.'
-      : 'A senha atual não confere.'
-    : undefined
+  // A senha atual errada (só na troca voluntária): mensagem própria, sem repetir o texto técnico do servidor.
+  const erroAtual = !primeiroAcesso && erroDoCampo(troca.erro, 'senha_atual') ? 'A senha atual não confere.' : undefined
   const erro = (campo: string) => locais[campo] ?? (campo === 'senha_atual' ? erroAtual : erroDoCampo(troca.erro, campo))
   const tipo = mostrar ? 'text' : 'password'
 
   return (
     <form noValidate onSubmit={(e) => void enviar(e)} className="space-y-5">
-      <AvisoDeErro erro={troca.erro?.classe === 'validacao' ? null : troca.erro} extras={camposSemLugar(troca.erro, CAMPOS)} />
+      <AvisoDeErro erro={troca.erro?.classe === 'validacao' ? null : troca.erro} extras={camposSemLugar(troca.erro, primeiroAcesso ? CAMPOS_PRIMEIRO_ACESSO : CAMPOS)} />
 
-      <Campo
-        rotulo={modo === 'primeiro_acesso' ? 'Senha temporária' : 'Senha atual'}
-        obrigatorio
-        erro={erro('senha_atual')}
-        dica={modo === 'primeiro_acesso' ? 'A que você recebeu de quem criou (ou redefiniu) a sua conta.' : undefined}
-      >
-        {(p) => <Input {...p} type={tipo} autoComplete="current-password" autoFocus value={atual} onChange={(e) => setAtual(e.target.value)} className="h-11 bg-campo" />}
-      </Campo>
+      {!primeiroAcesso && (
+        <Campo rotulo="Senha atual" obrigatorio erro={erro('senha_atual')}>
+          {(p) => <Input {...p} type={tipo} autoComplete="current-password" autoFocus value={atual} onChange={(e) => setAtual(e.target.value)} className="h-11 bg-campo" />}
+        </Campo>
+      )}
 
-      <Campo rotulo="Nova senha" obrigatorio erro={erro('password')} dica="Mínimo de 8 caracteres, diferente da atual. Só você vai conhecê-la.">
+      <Campo rotulo="Nova senha" obrigatorio erro={erro('password')} dica={primeiroAcesso ? 'Mínimo de 8 caracteres e diferente da senha temporária. Só você vai conhecê-la.' : 'Mínimo de 8 caracteres, diferente da atual. Só você vai conhecê-la.'}>
         {(p) => (
           <div className="relative">
-            <Input {...p} type={tipo} autoComplete="new-password" value={nova} onChange={(e) => setNova(e.target.value)} className="h-11 bg-campo pr-11" />
+            <Input {...p} type={tipo} autoComplete="new-password" autoFocus={primeiroAcesso} value={nova} onChange={(e) => setNova(e.target.value)} className="h-11 bg-campo pr-11" />
             <button
               type="button"
               onClick={() => setMostrar((m) => !m)}

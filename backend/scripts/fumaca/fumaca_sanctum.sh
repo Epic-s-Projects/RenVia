@@ -8,7 +8,7 @@
 #   fluxo completo de cookie + CSRF (ver CLAUDE.md §9.1). Esta fumaça sobe um servidor de verdade,
 #   fala com ele por HTTP (curl, com um "navegador" que guarda cookies) e CONFERE os resultados.
 #
-# O QUE VERIFICA (17 passos; cada um compara o código HTTP e o erro.codigo esperados)
+# O QUE VERIFICA (24 passos; cada um compara o código HTTP e o erro.codigo esperados)
 #    1. preflight CORS (OPTIONS) libera a origem do React, com credenciais
 #    2. /sanctum/csrf-cookie grava XSRF-TOKEN e o cookie de sessão
 #    3. login SEM X-XSRF-TOKEN          -> 419 csrf_invalido
@@ -28,6 +28,15 @@
 #   14. PUT /auth/senha SEM X-XSRF-TOKEN -> 419
 #   15. PUT /auth/senha com X-XSRF-TOKEN -> 204 (senha pessoal criada)
 #   16. /lixeiras na MESMA sessão -> 200
+#   Etapa 27 (primeiro acesso SEM redigitar a temporária, PUT /auth/primeiro-acesso):
+#   17. login de OUTRA conta pendente -> 200, precisa_trocar_senha
+#   18. PUT /auth/primeiro-acesso SEM X-XSRF-TOKEN -> 419 (o CSRF continua valendo)
+#   19. PUT /auth/primeiro-acesso com X-XSRF-TOKEN, só nova senha + confirmação -> 204
+#   20. /lixeiras na MESMA sessão -> 200
+#   21. PUT /auth/primeiro-acesso de novo (conta já configurada) -> 409 primeiro_acesso_concluido
+#   22. PUT /auth/primeiro-acesso SEM sessão (só o cookie CSRF) -> 401
+#   23. login com a senha temporária depois de concluir -> 401 (a temporária morreu)
+#   24. login com a senha pessoal -> 200, precisa_trocar_senha false
 #
 # QUANDO RODAR
 #   Depois de mexer em sessão, CORS, CSRF, SANCTUM_STATEFUL_DOMAINS/FRONTEND_URL, no grupo de
@@ -61,6 +70,7 @@ if [[ "$ORIGEM" == *localhost* ]]; then ORIGEM_ERRADA="${ORIGEM/localhost/127.0.
 
 EMAIL="fumaca-$$-$RANDOM@teste.invalid"
 EMAIL_PENDENTE="fumaca-pendente-$$-$RANDOM@teste.invalid"
+EMAIL_PENDENTE2="fumaca-pendente2-$$-$RANDOM@teste.invalid"
 SENHA="senha-da-fumaca-1"
 SENHA_PESSOAL="senha-pessoal-da-fumaca-2"
 
@@ -141,7 +151,7 @@ if [ "$BANCO" != "renvia_test" ]; then
 fi
 
 echo "== 2. Preparando dados (só em renvia_test)"
-(cd "$DIR_BACKEND" && php scripts/fumaca/preparar.php criar "$EMAIL" "$SENHA" "$EMAIL_PENDENTE") || abortar "não foi possível criar os dados da fumaça."
+(cd "$DIR_BACKEND" && php scripts/fumaca/preparar.php criar "$EMAIL" "$SENHA" "$EMAIL_PENDENTE" "$EMAIL_PENDENTE2") || abortar "não foi possível criar os dados da fumaça."
 
 echo "== 3. Verificações (origem do React: $ORIGEM)"
 
@@ -225,9 +235,38 @@ conferir "15. PUT /auth/senha com X-XSRF-TOKEN (cria a senha pessoal)" 204
 chamar "${H[@]}" "$API/api/v1/lixeiras"
 conferir "16. GET /lixeiras na MESMA sessão, depois da troca" 200 '"lixeiras"'
 
+# 17-24 (Etapa 27): primeiro acesso SEM redigitar a temporária, em OUTRO navegador, CSRF de verdade.
+JAR="$TMP/cookies-pendente2.txt"
+chamar "${H[@]}" "$API/sanctum/csrf-cookie"
+chamar "${H[@]}" -H "X-XSRF-TOKEN: $(xsrf)" -d "{\"email\":\"$EMAIL_PENDENTE2\",\"password\":\"$SENHA\"}" "$API/api/v1/auth/login"
+conferir "17. POST login da 2ª conta pendente" 200 '"precisa_trocar_senha":true'
+
+NOVA="{\"password\":\"$SENHA_PESSOAL\",\"password_confirmation\":\"$SENHA_PESSOAL\"}"
+chamar "${H[@]}" -X PUT -d "$NOVA" "$API/api/v1/auth/primeiro-acesso"
+conferir "18. PUT /auth/primeiro-acesso SEM X-XSRF-TOKEN" 419 '"csrf_invalido"'
+
+chamar "${H[@]}" -H "X-XSRF-TOKEN: $(xsrf)" -X PUT -d "$NOVA" "$API/api/v1/auth/primeiro-acesso"
+conferir "19. PUT /auth/primeiro-acesso só com nova senha + confirmação" 204
+
+chamar "${H[@]}" "$API/api/v1/lixeiras"
+conferir "20. GET /lixeiras na MESMA sessão, depois de concluir" 200 '"lixeiras"'
+
+chamar "${H[@]}" -H "X-XSRF-TOKEN: $(xsrf)" -X PUT -d "$NOVA" "$API/api/v1/auth/primeiro-acesso"
+conferir "21. PUT /auth/primeiro-acesso de novo (conta já configurada)" 409 '"primeiro_acesso_concluido"'
+
+JAR="$TMP/cookies-sem-sessao.txt"
+chamar "${H[@]}" "$API/sanctum/csrf-cookie"
+chamar "${H[@]}" -H "X-XSRF-TOKEN: $(xsrf)" -X PUT -d "$NOVA" "$API/api/v1/auth/primeiro-acesso"
+conferir "22. PUT /auth/primeiro-acesso SEM sessão" 401 '"nao_autenticado"'
+
+chamar "${H[@]}" -H "X-XSRF-TOKEN: $(xsrf)" -d "{\"email\":\"$EMAIL_PENDENTE2\",\"password\":\"$SENHA\"}" "$API/api/v1/auth/login"
+conferir "23. login com a senha TEMPORÁRIA depois de concluir" 401 '"credenciais_invalidas"'
+chamar "${H[@]}" -H "X-XSRF-TOKEN: $(xsrf)" -d "{\"email\":\"$EMAIL_PENDENTE2\",\"password\":\"$SENHA_PESSOAL\"}" "$API/api/v1/auth/login"
+conferir "24. login com a senha PESSOAL" 200 '"precisa_trocar_senha":false'
+
 echo
 if [ "$FALHAS" -eq 0 ]; then
-    echo "RESULTADO: PASSOU — 17 verificações."
+    echo "RESULTADO: PASSOU — 24 verificações."
 else
     echo "RESULTADO: FALHOU — $FALHAS verificação(ões) com problema (veja acima)."
     exit 1

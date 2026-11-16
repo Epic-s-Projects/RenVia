@@ -93,6 +93,20 @@ class ErroApi
     }
 
     /**
+     * 409 de quem tenta o PRIMEIRO ACESSO numa conta que já tem senha pessoal (Etapa 27). Código próprio e
+     * estável: a operação só existe enquanto usuarios.senha_definida_em for NULL; depois, trocar a senha
+     * é PUT /auth/senha (que exige a atual).
+     */
+    public static function primeiroAcessoConcluido(): JsonResponse
+    {
+        return self::resposta(
+            409,
+            'primeiro_acesso_concluido',
+            'Esta conta já tem senha pessoal. Para trocá-la, informe a senha atual (PUT /api/v1/auth/senha).'
+        );
+    }
+
+    /**
      * Login recusado. Resposta IDÊNTICA para e-mail inexistente, senha errada, usuário inativo e
      * organização inativa, para não revelar quais e-mails existem (Etapa 18, decisão 4).
      */

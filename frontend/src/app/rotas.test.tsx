@@ -121,12 +121,30 @@ describe('primeiro acesso (senha temporária pendente)', () => {
     expect(operacionais(vistas)).toEqual([])
   })
 
-  it('a troca usa PUT /auth/senha com a temporária e, confirmada pelo /auth/me, libera a navegação do papel', async () => {
+  it('a tela pede SÓ nova senha e confirmação: nenhum campo de senha temporária', async () => {
+    rede({ atual: pendente })
+    abrir('/primeiro-acesso', pendente)
+    await screen.findByRole('heading', { name: 'Crie sua senha pessoal' })
+    expect(screen.queryByLabelText(/Senha temporária/)).toBeNull()
+    expect(screen.queryByLabelText(/Senha atual/)).toBeNull()
+    expect(screen.queryByText(/A que você recebeu de quem criou/)).toBeNull()
+    expect(screen.getByLabelText(/^Nova senha/)).toBeTruthy()
+    expect(screen.getByLabelText(/Confirmar nova senha/)).toBeTruthy()
+    // Só os dois campos de senha: nada de campo oculto.
+    expect(document.querySelectorAll('form input')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Criar senha e entrar' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Sair sem criar a senha/ })).toBeTruthy()
+    expect(screen.getByText(/já foi conferida/)).toBeTruthy()
+    // Conta e papel continuam visíveis.
+    expect(screen.getByText(pendente.email)).toBeTruthy()
+  })
+
+  it('a definição usa PUT /auth/primeiro-acesso SÓ com as duas senhas e, confirmada pelo /auth/me, libera a navegação do papel', async () => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
     const sessao = { atual: pendente }
     const vistas = rede(sessao, [
       (r) => {
-        if (r.metodo !== 'PUT' || r.url !== '/api/v1/auth/senha') return undefined
+        if (r.metodo !== 'PUT' || r.url !== '/api/v1/auth/primeiro-acesso') return undefined
         sessao.atual = { ...pendente, precisa_trocar_senha: false }
         return new Response(null, { status: 204 })
       },
@@ -134,46 +152,124 @@ describe('primeiro acesso (senha temporária pendente)', () => {
     const { roteador, cliente } = abrir('/lixeiras', pendente)
     await screen.findByRole('heading', { name: 'Crie sua senha pessoal' })
 
-    fireEvent.change(screen.getByLabelText(/Senha temporária/), { target: { value: 'Kq7m-Xa4P-ru9T-Bz2W' } })
     fireEvent.change(screen.getByLabelText(/^Nova senha/), { target: { value: 'minha-senha-pessoal-1' } })
     fireEvent.change(screen.getByLabelText(/Confirmar nova senha/), { target: { value: 'minha-senha-pessoal-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Criar senha e entrar' }))
 
     expect(await screen.findByRole('heading', { name: 'Lixeiras' })).toBeTruthy()
     expect(roteador.state.location.pathname).toBe('/lixeiras')
-    expect(vistas.find((v) => v.metodo === 'PUT')?.corpo).toEqual({
-      senha_atual: 'Kq7m-Xa4P-ru9T-Bz2W', password: 'minha-senha-pessoal-1', password_confirmation: 'minha-senha-pessoal-1',
-    })
+    const puts = vistas.filter((v) => v.metodo === 'PUT')
+    expect(puts).toHaveLength(1)
+    expect(puts[0]?.url).toBe('/api/v1/auth/primeiro-acesso')
+    // Nada além das duas senhas: sem senha_atual, sem id, e-mail ou papel (a conta vem da sessão).
+    expect(puts[0]?.corpo).toEqual({ password: 'minha-senha-pessoal-1', password_confirmation: 'minha-senha-pessoal-1' })
+    // A rota da troca voluntária não é usada no primeiro acesso.
+    expect(vistas.some((v) => v.url === '/api/v1/auth/senha')).toBe(false)
     // As senhas não ficam em cache de mutações nem de consultas.
     expect(JSON.stringify(cliente.getMutationCache().getAll().map((m) => m.state))).not.toContain('minha-senha-pessoal-1')
-    expect(JSON.stringify(cliente.getQueryCache().getAll().map((q) => q.state.data))).not.toContain('Kq7m-Xa4P-ru9T-Bz2W')
+    expect(JSON.stringify(cliente.getQueryCache().getAll().map((q) => q.state.data))).not.toContain('minha-senha-pessoal-1')
   })
 
-  it('senha temporária errada: mensagem clara, continua na tela', async () => {
+  it.each([
+    ['operador', USUARIOS.operador, 'Lixeiras', '/lixeiras'],
+    ['admin', USUARIOS.admin, 'Lixeiras', '/lixeiras'],
+    ['superadmin', USUARIOS.superadmin, 'Organizações', '/organizacoes'],
+  ] as const)('%s pendente conclui e cai na tela inicial do papel', async (_, base, titulo, caminho) => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
-    rede({ atual: pendente }, [(r) => (r.metodo === 'PUT' ? erroApi(422, 'validacao_falhou', 'x', { senha_atual: ['The password is incorrect.'] }) : undefined)])
-    const { roteador } = abrir('/primeiro-acesso', pendente)
+    const conta: Usuario = { ...base, precisa_trocar_senha: true }
+    const sessao = { atual: conta }
+    rede(sessao, [
+      (r) => {
+        if (r.metodo !== 'PUT' || r.url !== '/api/v1/auth/primeiro-acesso') return undefined
+        sessao.atual = { ...conta, precisa_trocar_senha: false }
+        return new Response(null, { status: 204 })
+      },
+    ])
+    const { roteador } = abrir('/primeiro-acesso', conta)
     await screen.findByRole('heading', { name: 'Crie sua senha pessoal' })
-    fireEvent.change(screen.getByLabelText(/Senha temporária/), { target: { value: 'errada' } })
     fireEvent.change(screen.getByLabelText(/^Nova senha/), { target: { value: 'minha-senha-pessoal-1' } })
     fireEvent.change(screen.getByLabelText(/Confirmar nova senha/), { target: { value: 'minha-senha-pessoal-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Criar senha e entrar' }))
-    expect(await screen.findByText(/A senha temporária não confere/)).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/password is incorrect/)
+    expect(await screen.findByRole('heading', { name: titulo })).toBeTruthy()
+    expect(roteador.state.location.pathname).toBe(caminho)
+  })
+
+  it('o servidor recusa a nova senha igual à temporária: mensagem no campo, continua na tela', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    rede({ atual: pendente }, [
+      (r) => (r.metodo === 'PUT' ? erroApi(422, 'validacao_falhou', 'x', { password: ['A nova senha precisa ser diferente da senha temporária.'] }) : undefined),
+    ])
+    const { roteador } = abrir('/primeiro-acesso', pendente)
+    await screen.findByRole('heading', { name: 'Crie sua senha pessoal' })
+    fireEvent.change(screen.getByLabelText(/^Nova senha/), { target: { value: 'Kq7m-Xa4P-ru9T-Bz2W' } })
+    fireEvent.change(screen.getByLabelText(/Confirmar nova senha/), { target: { value: 'Kq7m-Xa4P-ru9T-Bz2W' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Criar senha e entrar' }))
+    expect(await screen.findByText('A nova senha precisa ser diferente da senha temporária.')).toBeTruthy()
     expect(roteador.state.location.pathname).toBe('/primeiro-acesso')
   })
 
-  it('validação local: nova igual à temporária e confirmação diferente não saem para o servidor', async () => {
+  it('validação local: senha curta e confirmação diferente não saem para o servidor', async () => {
     const vistas = rede({ atual: pendente })
     abrir('/primeiro-acesso', pendente)
     await screen.findByRole('heading', { name: 'Crie sua senha pessoal' })
-    fireEvent.change(screen.getByLabelText(/Senha temporária/), { target: { value: 'mesma-senha-1' } })
-    fireEvent.change(screen.getByLabelText(/^Nova senha/), { target: { value: 'mesma-senha-1' } })
+    fireEvent.change(screen.getByLabelText(/^Nova senha/), { target: { value: 'curta' } })
     fireEvent.change(screen.getByLabelText(/Confirmar nova senha/), { target: { value: 'outra' } })
     fireEvent.click(screen.getByRole('button', { name: 'Criar senha e entrar' }))
-    expect(await screen.findByText('A nova senha precisa ser diferente da atual.')).toBeTruthy()
+    expect(await screen.findByText(/pelo menos 8 caracteres/)).toBeTruthy()
     expect(screen.getByText(/A confirmação não confere/)).toBeTruthy()
     expect(vistas.filter((v) => v.metodo === 'PUT')).toHaveLength(0)
+  })
+
+  it('409 (a conta já tem senha pessoal, por exemplo concluída em outra aba): relê a sessão e sai da tela', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const sessao = { atual: pendente }
+    rede(sessao, [
+      (r) => {
+        if (r.metodo !== 'PUT') return undefined
+        sessao.atual = { ...pendente, precisa_trocar_senha: false }
+        return erroApi(409, 'primeiro_acesso_concluido', 'Esta conta já tem senha pessoal.')
+      },
+    ])
+    const { roteador } = abrir('/primeiro-acesso', pendente)
+    await screen.findByRole('heading', { name: 'Crie sua senha pessoal' })
+    fireEvent.change(screen.getByLabelText(/^Nova senha/), { target: { value: 'minha-senha-pessoal-1' } })
+    fireEvent.change(screen.getByLabelText(/Confirmar nova senha/), { target: { value: 'minha-senha-pessoal-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Criar senha e entrar' }))
+    await waitFor(() => expect(roteador.state.location.pathname).toBe('/lixeiras'))
+  })
+
+  it('sessão expirada (401) ao enviar: volta ao login, sem manter a tela', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    rede({ atual: pendente }, [(r) => (r.metodo === 'PUT' ? erroApi(401, 'nao_autenticado', 'Sessão ausente ou expirada.') : undefined)])
+    const { roteador } = abrir('/primeiro-acesso', pendente)
+    await screen.findByRole('heading', { name: 'Crie sua senha pessoal' })
+    fireEvent.change(screen.getByLabelText(/^Nova senha/), { target: { value: 'minha-senha-pessoal-1' } })
+    fireEvent.change(screen.getByLabelText(/Confirmar nova senha/), { target: { value: 'minha-senha-pessoal-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Criar senha e entrar' }))
+    await waitFor(() => expect(roteador.state.location.pathname).toBe('/login'))
+  })
+
+  it('a TROCA VOLUNTÁRIA de quem já tem senha continua pedindo a senha atual e usando PUT /auth/senha', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const vistas = rede({ atual: USUARIOS.operador }, [(r) => (r.metodo === 'PUT' && r.url === '/api/v1/auth/senha' ? new Response(null, { status: 204 }) : undefined)])
+    abrir('/minha-senha', USUARIOS.operador)
+    const atual = await screen.findByLabelText(/Senha atual/)
+    expect(screen.queryByLabelText(/Senha temporária/)).toBeNull()
+
+    // Sem a senha atual: barrado antes de sair.
+    fireEvent.change(screen.getByLabelText(/^Nova senha/), { target: { value: 'outra-senha-pessoal-2' } })
+    fireEvent.change(screen.getByLabelText(/Confirmar nova senha/), { target: { value: 'outra-senha-pessoal-2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Alterar senha' }))
+    expect(await screen.findByText('Informe a senha atual.')).toBeTruthy()
+    expect(vistas.filter((v) => v.metodo === 'PUT')).toHaveLength(0)
+
+    fireEvent.change(atual, { target: { value: 'senha-de-hoje-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Alterar senha' }))
+    await waitFor(() => expect(vistas.some((v) => v.metodo === 'PUT')).toBe(true))
+    const put = vistas.find((v) => v.metodo === 'PUT')
+    expect(put?.url).toBe('/api/v1/auth/senha')
+    expect(put?.corpo).toEqual({ senha_atual: 'senha-de-hoje-1', password: 'outra-senha-pessoal-2', password_confirmation: 'outra-senha-pessoal-2' })
+    expect(vistas.some((v) => v.url === '/api/v1/auth/primeiro-acesso')).toBe(false)
   })
 
   it('dá para sair sem criar a senha (logout)', async () => {

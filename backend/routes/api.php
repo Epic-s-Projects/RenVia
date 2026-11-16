@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Api\V1\Auth\AlterarPropriaSenhaController;
 use App\Http\Controllers\Api\V1\Auth\LoginController;
 use App\Http\Controllers\Api\V1\Auth\LogoutController;
+use App\Http\Controllers\Api\V1\Auth\PrimeiroAcessoController;
 use App\Http\Controllers\Api\V1\Auth\UsuarioAtualController;
 use App\Http\Controllers\Api\V1\ColetaController;
 use App\Http\Controllers\Api\V1\DispositivoController;
@@ -46,10 +47,13 @@ Route::prefix('v1')->group(function () {
         // tests/Feature/ArquiteturaRotasTest.php falha se alguma rota de /api/v1 ficar sem eles.
         Route::middleware(['auth:sanctum', 'usuario.ativo'])->group(function () {
             // Etapa 24: o MÍNIMO para concluir o primeiro acesso. Únicas rotas de usuário sem
-            // senha.definida: quem ainda não definiu a senha consulta a sessão, troca a senha ou sai.
+            // senha.definida: quem ainda não definiu a senha consulta a sessão, define a senha (Etapa 27:
+            // /auth/primeiro-acesso, ou /auth/senha com a temporária) ou sai.
             Route::post('/auth/logout', LogoutController::class);
             Route::get('/auth/me', UsuarioAtualController::class);
             Route::put('/auth/senha', AlterarPropriaSenhaController::class);
+            // Etapa 27: primeiro acesso SEM redigitar a temporária (ela já foi conferida no login).
+            Route::put('/auth/primeiro-acesso', PrimeiroAcessoController::class);
 
             // Etapa 24: todo o resto exige a senha pessoal já definida (403 senha_pendente).
             // O "id" de todas segue o mesmo padrão: [1-9][0-9]{0,17}.

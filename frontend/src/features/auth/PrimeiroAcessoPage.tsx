@@ -7,23 +7,30 @@ import { Button } from '@/components/ui/button'
 import { useTituloPagina } from '@/lib/titulo'
 import { FormularioSenhaPropria } from './FormularioSenhaPropria'
 import { inicioDoPapel } from './permissoes'
-import { ROTULO_PAPEL, useSair, useUsuario } from './sessao'
+import { ROTULO_PAPEL, useSair, useSessao } from './sessao'
 
 /**
- * Primeiro acesso (Etapa 24): a conta foi criada, ou a senha redefinida, por outra pessoa, e a senha
- * atual é a temporária. Até o titular criar a própria senha, o backend só responde a /auth/me,
- * /auth/senha e /auth/logout (403 `senha_pendente` no resto); esta tela é a única montada
- * (ExigeSenhaDefinida), sem o shell e sem nenhuma consulta de dados.
+ * Primeiro acesso (Etapa 24; sem redigitar a temporária desde a Etapa 27): a conta foi criada, ou a senha
+ * redefinida, por outra pessoa, e a senha atual é a temporária, JÁ conferida no login (é ela que criou a
+ * sessão). Aqui só se pede a senha nova e a confirmação (PUT /auth/primeiro-acesso). Até o titular criar a
+ * própria senha, o backend só responde a /auth/me, /auth/senha, /auth/primeiro-acesso e /auth/logout (403
+ * `senha_pendente` no resto); esta tela é a única montada (ExigeSenhaDefinida), sem o shell e sem nenhuma
+ * consulta de dados.
  */
 export function PrimeiroAcessoPage() {
   useTituloPagina('Crie sua senha pessoal')
-  const usuario = useUsuario()
+  // Não useUsuario(): se a sessão expirar durante o envio (401), ela vira `null` por um instante antes de
+  // a guarda levar ao login, e lançar erro aqui seria um erro de renderização à toa.
+  const usuario = useSessao().data
   const sair = useSair()
   const navigate = useNavigate()
 
+  if (!usuario) return null
+  const papel = usuario.papel
+
   function concluir() {
     toast.success('Senha pessoal criada.', { description: 'A partir de agora, entre com ela. Ninguém mais a conhece.' })
-    navigate(inicioDoPapel(usuario.papel), { replace: true })
+    navigate(inicioDoPapel(papel), { replace: true })
   }
 
   function encerrar() {
@@ -64,7 +71,7 @@ export function PrimeiroAcessoPage() {
           </span>
           <h1 className="mt-5 text-[30px] leading-tight font-semibold text-forte">Crie sua senha pessoal</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Sua conta foi criada, ou sua senha foi redefinida, por um responsável. Antes de acessar a plataforma, substitua a senha temporária por uma senha que só você conheça.
+            Você entrou com a senha temporária, que já foi conferida. Agora crie uma senha pessoal, que só você conheça, para acessar a plataforma.
           </p>
 
           <dl className="mt-5 rounded-lg border border-border bg-card px-4 py-3 text-[13px]">
@@ -88,7 +95,7 @@ export function PrimeiroAcessoPage() {
           <div className="mt-7 flex gap-3 rounded-lg bg-tinta/70 p-3.5 text-[13px] leading-relaxed text-marca-suave">
             <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
             <p>
-              <span className="font-medium text-forte">Perdeu a senha temporária?</span> Peça uma nova a quem criou a sua conta. Não há recuperação por e-mail.
+              <span className="font-medium text-forte">Saiu antes de terminar?</span> Entre de novo com a mesma senha temporária. Se a perdeu, peça uma nova a quem criou a sua conta; não há recuperação por e-mail.
             </p>
           </div>
 

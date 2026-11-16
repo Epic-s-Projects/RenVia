@@ -4,7 +4,7 @@
  * Cria ou apaga os dados da fumaça (uma organização e um admin), SÓ em renvia_test.
  *
  * Uso (a partir de backend/):
- *   php scripts/fumaca/preparar.php criar  <email> <senha>
+ *   php scripts/fumaca/preparar.php criar  <email> <senha> <pendente> <pendente2>
  *   php scripts/fumaca/preparar.php limpar
  *
  * Trava: confirma current_database() = renvia_test e aborta se não for (a fumaça cria e apaga dados).
@@ -90,10 +90,11 @@ if ($modo === 'criar') {
     $email = $argv[2] ?? '';
     $senha = $argv[3] ?? '';
     $emailPendente = $argv[4] ?? '';
+    $emailPendente2 = $argv[5] ?? ''; // Etapa 27: segunda conta pendente, para o primeiro acesso sem a temporária
 
     // Só e-mails do padrão que o "limpar" apaga: sem isso, a fumaça deixaria lixo.
-    if ($senha === '' || ! preg_match('/^fumaca-.+@teste\.invalid$/', $email) || ! preg_match('/^fumaca-.+@teste\.invalid$/', $emailPendente)) {
-        abortar('uso: criar <email fumaca-*@teste.invalid> <senha> <email do pendente fumaca-*@teste.invalid>.');
+    if ($senha === '' || ! preg_match('/^fumaca-.+@teste\.invalid$/', $email) || ! preg_match('/^fumaca-.+@teste\.invalid$/', $emailPendente) || ! preg_match('/^fumaca-.+@teste\.invalid$/', $emailPendente2)) {
+        abortar('uso: criar <email fumaca-*@teste.invalid> <senha> <email do pendente fumaca-*@teste.invalid> <email do 2º pendente fumaca-*@teste.invalid>.');
     }
 
     $org = Organizacao::create([
@@ -111,6 +112,10 @@ if ($modo === 'criar') {
     // outra pessoa: a fumaça prova o bloqueio senha_pendente e a troca com CSRF de verdade.
     Usuario::create([
         'organizacao_id' => $org->id, 'name' => 'Fumaça pendente', 'email' => $emailPendente,
+        'password' => $senha, 'papel' => 'operador',
+    ]);
+    Usuario::create([
+        'organizacao_id' => $org->id, 'name' => 'Fumaça pendente 2', 'email' => $emailPendente2,
         'password' => $senha, 'papel' => 'operador',
     ]);
 

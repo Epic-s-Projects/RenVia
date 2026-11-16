@@ -141,6 +141,31 @@ class GestaoDeUsuarios
         $usuario->forceFill(['password' => $senha, 'senha_definida_em' => CarbonImmutable::now('UTC')])->save();
     }
 
+    /**
+     * PRIMEIRO ACESSO (Etapa 27): o titular, já autenticado pela senha temporária no login, define a
+     * senha pessoal SEM digitar a temporária de novo. Devolve false se a conta NÃO está mais pendente.
+     *
+     * A condição "ainda pendente" é conferida de novo NO BANCO, com a linha travada (FOR UPDATE), e não
+     * no objeto em memória: duas requisições simultâneas da mesma conta (duas abas) não podem as duas
+     * "concluir" o primeiro acesso, e a segunda recebe false. Quem grava é o MESMO objeto do guard (como
+     * em definirPropriaSenha), para o AuthenticateSession reconhecer o hash novo e a sessão atual
+     * continuar válida.
+     */
+    public function concluirPrimeiroAcesso(Usuario $usuario, string $senha): bool
+    {
+        return DB::transaction(function () use ($usuario, $senha): bool {
+            $linha = DB::table('usuarios')->where('id', $usuario->getKey())->lockForUpdate()->first(['senha_definida_em']);
+
+            if ($linha === null || $linha->senha_definida_em !== null) {
+                return false;
+            }
+
+            $this->definirPropriaSenha($usuario, $senha);
+
+            return true;
+        });
+    }
+
     /** uq_usuarios_email, num savepoint (o 23505 não aborta a transação externa). */
     public function salvar(Usuario $usuario): void
     {

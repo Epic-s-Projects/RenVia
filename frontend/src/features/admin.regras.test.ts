@@ -6,7 +6,7 @@ import { inicioDoPapel, podeAdministrar, podeAdministrarOrganizacoes, podeAdmini
 import { daMesmaOrganizacao, motivoDispositivoIndisponivel, motivoLixeiraIndisponivel } from './instalacoes/elegibilidade'
 import { validarInstalacao } from './instalacoes/validacao'
 import { VALORES_PADRAO, corpoDaEdicao, corpoDaLixeira, validarLixeira, valoresDe } from './lixeiras/admin/validacao'
-import { cnpjNoFormato, cnpjValido, mascararCnpj } from './organizacoes/cnpj'
+import { cnpjNoFormato, mascararCnpj } from './organizacoes/cnpj'
 import { validarOrganizacao } from './organizacoes/validacao'
 import { PAPEIS_ATRIBUIVEIS, ehUltimoAdminAtivo, permissoesSobre } from './usuarios/regras'
 import { validarSenhaPropria } from './auth/senhaPropria'
@@ -126,19 +126,62 @@ describe('organizações: CNPJ', () => {
     expect(mascararCnpj('')).toBe('')
   })
 
-  it('formato e dígitos verificadores', () => {
-    expect(cnpjNoFormato('11.222.333/0001-81')).toBe(true)
-    expect(cnpjNoFormato('11222333000181')).toBe(false)
-    expect(cnpjValido('11.222.333/0001-81')).toBe(true)
-    expect(cnpjValido('11.222.333/0001-82')).toBe(false)
-    expect(cnpjValido('00.000.000/0000-00')).toBe(false)
+  it('valida SÓ o formato: 14 dígitos na máscara (os dígitos verificadores não são conferidos)', () => {
+    expect(cnpjNoFormato('11.222.333/0001-81')).toBe(true) // verificadores válidos
+    expect(cnpjNoFormato('11.222.333/0001-82')).toBe(true) // verificadores inválidos
+    expect(cnpjNoFormato('11.111.111/1111-11')).toBe(true) // fictício de dígitos iguais
+    expect(cnpjNoFormato('00.000.000/0000-00')).toBe(true)
+    expect(cnpjNoFormato('11222333000181')).toBe(false) // sem máscara
+    expect(cnpjNoFormato('11.222.333/0001-8')).toBe(false) // 13 dígitos
+    expect(cnpjNoFormato('11.222.333/0001-811')).toBe(false) // 15 dígitos
+    expect(cnpjNoFormato('11.222.333/0001-8A')).toBe(false)
+    expect(cnpjNoFormato('')).toBe(false)
   })
 
-  it('o formulário exige os campos e o CNPJ válido', () => {
-    const ok = { nome: 'X', cnpj: '11.222.333/0001-81', tipo: 'empresa' as const, email: 'a@b.co', telefone: '1', cidade: 'C', estado: 'SP' }
+  it('a máscara nunca produz mais de 14 dígitos e completa o CNPJ fictício', () => {
+    expect(mascararCnpj('11111111111111')).toBe('11.111.111/1111-11')
+    expect(mascararCnpj('111111111111119999')).toBe('11.111.111/1111-11')
+    expect(mascararCnpj('1111111111111')).toBe('11.111.111/1111-1')
+  })
+
+  const ok = { nome: 'X', cnpj: '11.222.333/0001-81', tipo: 'empresa' as const, email: 'a@b.co', telefone: '(19) 98250-1287', cidade: 'C', estado: 'SP' }
+
+  it('o formulário exige os campos', () => {
     expect(validarOrganizacao(ok)).toEqual({})
     expect(Object.keys(validarOrganizacao({ nome: '', cnpj: '', tipo: '', email: '', telefone: '', cidade: '', estado: '' })).length).toBe(7)
-    expect(validarOrganizacao({ ...ok, cnpj: '11.222.333/0001-82' }).cnpj).toMatch(/inválido/)
+  })
+
+  it('o formulário aceita CNPJ com verificadores inválidos, de dígitos iguais e o 11.111.111/1111-11', () => {
+    for (const cnpj of ['11.222.333/0001-82', '11.111.111/1111-11', '00.000.000/0000-00', '11.222.333/0001-81']) {
+      expect(validarOrganizacao({ ...ok, cnpj }).cnpj).toBeUndefined()
+    }
+  })
+
+  it('o formulário recusa CNPJ vazio ou incompleto, com mensagem própria', () => {
+    expect(validarOrganizacao({ ...ok, cnpj: '' }).cnpj).toBe('Informe o CNPJ.')
+    expect(validarOrganizacao({ ...ok, cnpj: '11.222.333/0001-8' }).cnpj).toMatch(/incompleto.*14 dígitos/)
+    expect(validarOrganizacao({ ...ok, cnpj: '11222333000181' }).cnpj).toMatch(/14 dígitos/)
+  })
+})
+
+describe('organizações: telefone', () => {
+  const ok = { nome: 'X', cnpj: '11.222.333/0001-81', tipo: 'empresa' as const, email: 'a@b.co', telefone: '(19) 98250-1287', cidade: 'C', estado: 'SP' }
+
+  it('exige o celular completo, (XX) XXXXX-XXXX', () => {
+    expect(validarOrganizacao(ok).telefone).toBeUndefined()
+    expect(validarOrganizacao({ ...ok, telefone: '' }).telefone).toBe('Informe o telefone.')
+    expect(validarOrganizacao({ ...ok, telefone: '(19) 98250-128' }).telefone).toMatch(/incompleto.*9 dígitos/)
+    expect(validarOrganizacao({ ...ok, telefone: '(19) 3000-0000' }).telefone).toMatch(/incompleto/)
+    expect(validarOrganizacao({ ...ok, telefone: '19982501287' }).telefone).toMatch(/incompleto/)
+  })
+
+  it('na edição, um telefone antigo que não foi mexido (fixo de 10 dígitos) não bloqueia o salvamento', () => {
+    const antigo = { ...ok, telefone: '(19) 3000-0000' }
+    expect(validarOrganizacao(antigo, antigo).telefone).toBeUndefined()
+    // mexeu no telefone: passa a valer a regra do celular completo
+    expect(validarOrganizacao({ ...antigo, telefone: '(19) 3000-000' }, antigo).telefone).toMatch(/incompleto/)
+    // telefone vazio nunca passa, nem na edição
+    expect(validarOrganizacao({ ...antigo, telefone: '' }, antigo).telefone).toBe('Informe o telefone.')
   })
 })
 

@@ -122,7 +122,10 @@ Não há triggers para `updated_at`.
 
 `organizacoes.cnpj CHAR(18) NOT NULL UNIQUE`, armazenado **formatado** (`00.000.000/0000-00`).
 - CHECK no PostgreSQL valida apenas o formato (regex).
-- O Laravel valida formato E dígitos verificadores.
+- O Laravel valida SÓ o formato (14 dígitos na máscara) e a unicidade; **não confere dígitos verificadores** (regra `App\Rules\Cnpj`, a mesma no POST e no PATCH de organizações).
+- **Decisão de escopo (acadêmica, deliberada):** para fins acadêmicos e de demonstração, o RenVia valida o formato e a unicidade do CNPJ, mas não exige dígitos verificadores matematicamente válidos. Aceita CNPJ fictício, como `11.111.111/1111-11`. Não é um erro do validador, e um CNPJ aceito não foi validado perante a Receita Federal. Antes de uso real, reintroduzir a conferência dos dígitos (`git log -- backend/app/Rules/Cnpj.php` traz a versão anterior).
+- O frontend (`features/organizacoes/cnpj.ts`) aplica a máscara ao digitar e valida só o formato, como o backend. API: o CNPJ continua chegando e sendo gravado FORMATADO; sem máscara = 422.
+- **Telefone** (`organizacoes.telefone`, `VARCHAR(30)`): o contrato o trata como texto livre. A máscara de celular `(XX) XXXXX-XXXX` e a exigência dos 11 dígitos vivem só no frontend (`lib/telefone.ts`, `components/formulario/InputTelefone.tsx`), que envia o valor já formatado. O Laravel NÃO impõe formato de telefone (seed e cadastros antigos usam outros, inclusive fixo de 10 dígitos). Na edição, um telefone que a pessoa não alterou não é revalidado.
 - NÃO converter para VARCHAR(14) nem armazenar sem máscara.
 
 ### 6.5 Migrations implementadas
@@ -180,6 +183,8 @@ As 9 tabelas já existem como migrations em `backend/database/migrations/`, de `
 - `superadmin`: **institucional** (Etapa 24), `organizacao_id IS NULL`. Cadastra, edita, ativa e desativa organizações e designa o administrador INICIAL de cada uma (só nome, e-mail e situação da conta dele ficam visíveis). NÃO vê nem opera lixeiras, dispositivos, instalações, leituras, alertas, eventos ou coletas; NÃO cria, edita, desativa nem redefine a senha de usuários (nem de admins); NÃO emite tokens; NÃO assume a identidade de ninguém.
 - `admin`: pertence a uma organização, gerencia usuários dela.
 - `operador`: pertence a uma organização, não cria usuários.
+
+**Vários superadmins (verificado e travado por teste):** as organizações pertencem à PLATAFORMA, não à conta que as cadastrou. O schema aceita N superadmins (`chk_usuarios_papel_organizacao` só exige `organizacao_id IS NULL`; não há UNIQUE por papel) e `organizacoes` NÃO tem coluna de criador. Por isso todo superadmin ativo vê a MESMA lista (`Organizacao::query()` sem filtro, ordenada por nome, no `OrganizacaoController`) e tem as mesmas permissões institucionais (editar, ativar/desativar, designar e acompanhar o administrador inicial): a `OrganizacaoPolicy` decide só pelo PAPEL, nunca por quem cadastrou. Desativar ou trocar a conta que cadastrou não oculta nada. NÃO adicionar filtro por ator nem coluna de criador/proprietário nas organizações sem decisão explícita. Isto NÃO dá ao superadmin nenhum dado operacional ou de usuários (continua 403, §7). **Como nasce um superadmin:** só pelo `UsuarioSeeder` (um, com e-mail fixo e senha do `.env`) ou direto no banco/`tinker`; não existe rota nem comando para isso, e nem admin nem superadmin criam ou promovem superadmin pela API (Form Request: `papel ∈ {admin, operador}`). Prova: `tests/Feature/Admin/MultiplosSuperadminsTest.php` (dois superadmins, três organizações).
 
 Regras:
 - não há cadastro público;

@@ -5,6 +5,7 @@ import type { Organizacao, TipoOrganizacao } from '@/api/tipos'
 import { AvisoDeErro, Campo, SelectNativo } from '@/components/formulario/Campo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { InputTelefone } from '@/components/formulario/InputTelefone'
 import { Input } from '@/components/ui/input'
 import { ROTULO_TIPO_ORGANIZACAO, TIPOS_ORGANIZACAO, UFS } from './apresentacao'
 import { mascararCnpj } from './cnpj'
@@ -55,7 +56,7 @@ function Corpo({ organizacao, aoFechar }: { organizacao?: Organizacao; aoFechar:
   function enviar(evento: FormEvent) {
     evento.preventDefault()
     if (acao.isPending) return
-    const problemas = validarOrganizacao(v)
+    const problemas = validarOrganizacao(v, organizacao ? valoresIniciais(organizacao) : undefined)
     setLocais(problemas)
     if (Object.keys(problemas).length > 0) return
     const enviado = corpo()
@@ -87,7 +88,7 @@ function Corpo({ organizacao, aoFechar }: { organizacao?: Organizacao; aoFechar:
           {(p) => <Input {...p} value={v.nome} onChange={(e) => definir('nome', e.target.value)} maxLength={150} autoFocus className="h-10 bg-campo" />}
         </Campo>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Campo rotulo="CNPJ" obrigatorio erro={erro('cnpj')} dica="Com os dígitos verificadores corretos; o formato é preenchido por você.">
+          <Campo rotulo="CNPJ" obrigatorio erro={erro('cnpj')} dica="14 dígitos; a máscara é preenchida por você. Os dígitos verificadores não são conferidos (uso acadêmico).">
             {(p) => (
               <Input
                 {...p}
@@ -116,8 +117,8 @@ function Corpo({ organizacao, aoFechar }: { organizacao?: Organizacao; aoFechar:
           <Campo rotulo="E-mail" obrigatorio erro={erro('email')}>
             {(p) => <Input {...p} type="email" value={v.email} onChange={(e) => definir('email', e.target.value)} maxLength={160} className="h-10 bg-campo" />}
           </Campo>
-          <Campo rotulo="Telefone" obrigatorio erro={erro('telefone')}>
-            {(p) => <Input {...p} type="tel" value={v.telefone} onChange={(e) => definir('telefone', e.target.value)} maxLength={30} className="h-10 bg-campo" />}
+          <Campo rotulo="Telefone" obrigatorio erro={erro('telefone')} dica="Celular com DDD: (XX) XXXXX-XXXX.">
+            {(p) => <InputTelefone {...p} value={v.telefone} onValueChange={(t) => definir('telefone', t)} className="h-10 bg-campo tabular-nums" />}
           </Campo>
         </div>
         <div className="grid gap-4 sm:grid-cols-[1fr_120px]">

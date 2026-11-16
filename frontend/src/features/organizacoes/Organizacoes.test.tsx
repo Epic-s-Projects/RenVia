@@ -42,31 +42,82 @@ describe('criar organização', () => {
     return { vistas, d: within(await screen.findByRole('dialog')) }
   }
 
-  function preencher(d: ReturnType<typeof within>, cnpj = '11222333000181') {
+  function preencher(d: ReturnType<typeof within>, cnpj = '11222333000181', telefone = '19982501287') {
     fireEvent.change(d.getByLabelText(/^Nome/), { target: { value: 'Escola Nova' } })
     fireEvent.change(d.getByLabelText(/^CNPJ/), { target: { value: cnpj } })
     fireEvent.change(d.getByLabelText(/^Tipo/), { target: { value: 'escola' } })
     fireEvent.change(d.getByLabelText(/^E-mail/), { target: { value: 'contato@escola.co' } })
-    fireEvent.change(d.getByLabelText(/^Telefone/), { target: { value: '(19) 3000-1111' } })
+    fireEvent.change(d.getByLabelText(/^Telefone/), { target: { value: telefone } })
     fireEvent.change(d.getByLabelText(/^Cidade/), { target: { value: 'Araras' } })
     fireEvent.change(d.getByLabelText(/^UF/), { target: { value: 'SP' } })
   }
 
-  it('a máscara do CNPJ é aplicada ao digitar, e o corpo vai FORMATADO', async () => {
+  it('as máscaras são aplicadas ao digitar, e o corpo vai FORMATADO', async () => {
     const { vistas, d } = await abrirFormulario([(r) => (r.metodo === 'POST' ? resposta(201, { organizacao: organizacao({ id: 2 }) }) : undefined)])
     preencher(d)
     expect((d.getByLabelText(/^CNPJ/) as HTMLInputElement).value).toBe('11.222.333/0001-81')
+    expect((d.getByLabelText(/^Telefone/) as HTMLInputElement).value).toBe('(19) 98250-1287')
     fireEvent.click(d.getByRole('button', { name: /Criar organização/ }))
     await waitFor(() => expect(vistas.some((v) => v.metodo === 'POST')).toBe(true))
-    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toMatchObject({ cnpj: '11.222.333/0001-81', estado: 'SP', tipo: 'escola', nome: 'Escola Nova' })
+    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toMatchObject({
+      cnpj: '11.222.333/0001-81',
+      telefone: '(19) 98250-1287',
+      estado: 'SP',
+      tipo: 'escola',
+      nome: 'Escola Nova',
+    })
   })
 
-  it('CNPJ com dígito errado é barrado antes de enviar', async () => {
-    const { vistas, d } = await abrirFormulario()
-    preencher(d, '11222333000182')
+  it.each([
+    ['verificadores inválidos', '11222333000182'],
+    ['fictício de dígitos iguais', '11111111111111'],
+    ['zeros', '00000000000000'],
+  ])('CNPJ %s é ACEITO: só o formato é conferido (decisão acadêmica)', async (_, digitos) => {
+    const { vistas, d } = await abrirFormulario([(r) => (r.metodo === 'POST' ? resposta(201, { organizacao: organizacao({ id: 2 }) }) : undefined)])
+    preencher(d, digitos)
     fireEvent.click(d.getByRole('button', { name: /Criar organização/ }))
-    expect(await d.findByText(/CNPJ inválido/)).toBeTruthy()
+    await waitFor(() => expect(vistas.some((v) => v.metodo === 'POST')).toBe(true))
+    expect(d.queryByText(/CNPJ inválido|incompleto/)).toBeNull()
+    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toMatchObject({ cnpj: `${digitos.slice(0, 2)}.${digitos.slice(2, 5)}.${digitos.slice(5, 8)}/${digitos.slice(8, 12)}-${digitos.slice(12)}` })
+  })
+
+  it('o 11.111.111/1111-11 digitado é aceito e enviado', async () => {
+    const { vistas, d } = await abrirFormulario([(r) => (r.metodo === 'POST' ? resposta(201, { organizacao: organizacao({ id: 2 }) }) : undefined)])
+    preencher(d, '11.111.111/1111-11')
+    fireEvent.click(d.getByRole('button', { name: /Criar organização/ }))
+    await waitFor(() => expect(vistas.some((v) => v.metodo === 'POST')).toBe(true))
+    expect(vistas.find((v) => v.metodo === 'POST')?.corpo).toMatchObject({ cnpj: '11.111.111/1111-11' })
+  })
+
+  it('CNPJ incompleto ou vazio é barrado antes de enviar', async () => {
+    const { vistas, d } = await abrirFormulario()
+    preencher(d, '1122233300018')
+    fireEvent.click(d.getByRole('button', { name: /Criar organização/ }))
+    expect(await d.findByText(/CNPJ incompleto: informe os 14 dígitos/)).toBeTruthy()
+    fireEvent.change(d.getByLabelText(/^CNPJ/), { target: { value: '' } })
+    fireEvent.click(d.getByRole('button', { name: /Criar organização/ }))
+    expect(await d.findByText('Informe o CNPJ.')).toBeTruthy()
     expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(0)
+  })
+
+  it('CNPJ com mais de 14 dígitos não passa da máscara', async () => {
+    const { d } = await abrirFormulario()
+    fireEvent.change(d.getByLabelText(/^CNPJ/), { target: { value: '112223330001819999' } })
+    expect((d.getByLabelText(/^CNPJ/) as HTMLInputElement).value).toBe('11.222.333/0001-81')
+  })
+
+  it('telefone incompleto é barrado antes de enviar, com mensagem clara', async () => {
+    const { vistas, d } = await abrirFormulario()
+    preencher(d, '11222333000181', '1998250128')
+    fireEvent.click(d.getByRole('button', { name: /Criar organização/ }))
+    expect(await d.findByText(/Telefone incompleto: informe o DDD e os 9 dígitos/)).toBeTruthy()
+    expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(0)
+  })
+
+  it('telefone colado com formatação e com excesso vira o celular de 11 dígitos', async () => {
+    const { d } = await abrirFormulario()
+    fireEvent.change(d.getByLabelText(/^Telefone/), { target: { value: '+(19) 98250-1287 99' } })
+    expect((d.getByLabelText(/^Telefone/) as HTMLInputElement).value).toBe('(19) 98250-1287')
   })
 
   it('422 do servidor (CNPJ repetido) aparece no campo', async () => {
@@ -82,6 +133,60 @@ describe('criar organização', () => {
     fireEvent.click(d.getByRole('button', { name: /Criar organização/ }))
     expect((await d.findByRole('alert')).textContent).toMatch(/Seu papel não permite esta ação/)
     expect(screen.getByRole('dialog').textContent).not.toMatch(/não deveria aparecer/)
+  })
+})
+
+describe('editar organização', () => {
+  async function abrirEdicao(extras: Parameters<typeof simularRede>[0] = []) {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    // E-mail válido: o do `organizacao()` padrão ("fho@x") nem passaria na validação do formulário.
+    const vistas = simularRede([...extras, lista(organizacao({ email: 'contato@fho.edu.br' }))])
+    renderizar(<OrganizacoesPage />, '/organizacoes', { usuario: USUARIOS.superadmin })
+    await screen.findByText('FHO')
+    abrirMenu(/Ações de FHO/)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Editar dados/ }))
+    return { vistas, d: within(await screen.findByRole('dialog')) }
+  }
+  const aceitar = (r: { metodo: string }) => (r.metodo === 'PATCH' ? resposta(200, { organizacao: organizacao() }) : undefined)
+  const patch = (vistas: Awaited<ReturnType<typeof abrirEdicao>>['vistas']) => vistas.find((v) => v.metodo === 'PATCH')
+
+  it('o telefone antigo (fixo de 10 dígitos) não bloqueia a edição de outro campo, e não é reenviado', async () => {
+    const { vistas, d } = await abrirEdicao([aceitar])
+    expect((d.getByLabelText(/^Telefone/) as HTMLInputElement).value).toBe('(19) 3000-0000')
+    fireEvent.change(d.getByLabelText(/^Nome/), { target: { value: 'FHO Araras' } })
+    fireEvent.click(d.getByRole('button', { name: /Salvar alterações/ }))
+    await waitFor(() => expect(patch(vistas)).toBeTruthy())
+    expect(patch(vistas)?.corpo).toEqual({ nome: 'FHO Araras' })
+  })
+
+  it('mexer no telefone passa a exigir o celular completo; completo, vai formatado', async () => {
+    const { vistas, d } = await abrirEdicao([aceitar])
+    fireEvent.change(d.getByLabelText(/^Telefone/), { target: { value: '1998250128' } })
+    fireEvent.click(d.getByRole('button', { name: /Salvar alterações/ }))
+    expect(await d.findByText(/Telefone incompleto/)).toBeTruthy()
+    expect(patch(vistas)).toBeUndefined()
+
+    fireEvent.change(d.getByLabelText(/^Telefone/), { target: { value: '19982501287' } })
+    fireEvent.click(d.getByRole('button', { name: /Salvar alterações/ }))
+    await waitFor(() => expect(patch(vistas)).toBeTruthy())
+    expect(patch(vistas)?.corpo).toEqual({ telefone: '(19) 98250-1287' })
+  })
+
+  it('a edição aceita CNPJ fictício e o envia formatado', async () => {
+    const { vistas, d } = await abrirEdicao([aceitar])
+    fireEvent.change(d.getByLabelText(/^CNPJ/), { target: { value: '11111111111111' } })
+    expect((d.getByLabelText(/^CNPJ/) as HTMLInputElement).value).toBe('11.111.111/1111-11')
+    fireEvent.click(d.getByRole('button', { name: /Salvar alterações/ }))
+    await waitFor(() => expect(patch(vistas)).toBeTruthy())
+    expect(patch(vistas)?.corpo).toEqual({ cnpj: '11.111.111/1111-11' })
+  })
+
+  it('a edição também barra CNPJ incompleto', async () => {
+    const { vistas, d } = await abrirEdicao([aceitar])
+    fireEvent.change(d.getByLabelText(/^CNPJ/), { target: { value: '1111111111' } })
+    fireEvent.click(d.getByRole('button', { name: /Salvar alterações/ }))
+    expect(await d.findByText(/CNPJ incompleto/)).toBeTruthy()
+    expect(patch(vistas)).toBeUndefined()
   })
 })
 

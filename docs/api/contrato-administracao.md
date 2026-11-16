@@ -199,7 +199,8 @@ Regras (`CLAUDE.md` §8):
 | `PATCH /api/v1/organizacoes/{id}` | Atualização parcial. |
 | `POST /api/v1/organizacoes/{id}/ativar` / `desativar` | Desativada: os usuários dela não fazem login e perdem a sessão. Lixeiras, dispositivos e o histórico continuam. |
 
-- `cnpj` **formatado** (`00.000.000/0000-00`), com **dígitos verificadores válidos** e único (`CLAUDE.md` §6.4).
+- `cnpj` **formatado** (`00.000.000/0000-00`, 14 dígitos) e único (`CLAUDE.md` §6.4). **Dígitos verificadores NÃO são conferidos** (nem os de dígitos iguais são recusados): para fins acadêmicos e de demonstração, o RenVia valida o formato e a unicidade do CNPJ, mas não exige dígitos verificadores matematicamente válidos. É decisão de escopo, não falha do validador; um CNPJ aceito não foi validado perante a Receita Federal. Sem máscara, com menos ou mais de 14 dígitos, ou fora do formato: 422 `validacao_falhou` no campo `cnpj`. A mesma regra vale no `POST` e no `PATCH`.
+- `telefone`: texto, obrigatório na criação, até 30 caracteres. O servidor não impõe formato; o frontend envia o celular formatado, `(XX) XXXXX-XXXX`.
 - `tipo` ∈ `universidade`, `empresa`, `escola`, `orgao_publico`, `outro`. `estado` é a sigla em maiúsculas.
 - Admin e operador: **403 em todas**, antes de qualquer validação ou busca.
 - **Resposta institucional (Etapa 24):** os campos do cadastro + `administracao`. Nenhuma lixeira, localização, dispositivo, leitura, alerta, coleta, contagem ou agregado operacional, nenhum operador nem outro admin (testado em `SuperadminInstitucionalTest`):

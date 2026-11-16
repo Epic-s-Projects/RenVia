@@ -8,8 +8,10 @@ use Illuminate\Validation\Rule;
 /**
  * Corpo de POST /api/v1/organizacoes e PATCH /api/v1/organizacoes/{id} (Etapa 20, só superadmin).
  *
- * - cnpj FORMATADO (00.000.000/0000-00), com dígitos verificadores conferidos (CLAUDE.md §6.4).
- *   Nunca sem máscara, nunca VARCHAR(14);
+ * - cnpj FORMATADO (00.000.000/0000-00) e único, SEM conferir dígitos verificadores (decisão acadêmica,
+ *   ver App\Rules\Cnpj e CLAUDE.md §6.4). Nunca sem máscara, nunca VARCHAR(14). A mesma regra vale no
+ *   POST e no PATCH;
+ * - telefone: texto livre de até 30 caracteres (o contrato não fixa formato; a máscara é do frontend);
  * - tipo e estado: os CHECKs de database/01_organizacoes.sql (estado é só o formato ^[A-Z]{2}$, como
  *   no banco);
  * - ativo tem rotas próprias.

@@ -63,9 +63,16 @@ Para adicionar um componente shadcn: `npx shadcn@4.23.0 add <nome>`.
 - As coordenadas vêm no item da listagem (`GET /lixeiras`, `latitude` e `longitude`): o mapa não pede o detalhe de cada lixeira. O par exato (0, 0) significa "localização não cadastrada" e não vira marcador.
 - Só admin define a localização (clique, arraste ou digitação), e só ao confirmar; operador vê, não edita.
 - No cadastro ("Nova lixeira") a localização é opcional: "Definir depois" (padrão, envia 0,0) ou "Definir agora", que abre o MESMO seletor como painel no mesmo diálogo (`modo: 'selecao'`: devolve a coordenada, não grava nada) e só baixa o Leaflet nesse momento. A edição de uma lixeira existente continua pelo seletor de edição (`modo: 'edicao'`, PATCH).
-- A fila de prioridades vem dos alertas abertos (crítico antes de atenção, mais antigo primeiro) e **não é uma rota**. Conectividade e atualidade da medição são mostradas à parte da prioridade.
+- A fila de prioridades vem dos alertas abertos e **não é uma rota**. Desde a Etapa 31 tem dois grupos, "Precisam de coleta" (dispositivo com comunicação recente; isso não garante que a última medição seja recente: a tela mostra a idade dela, e a classificação por frescor de `medido_em` depende de definição futura no backend) e "Precisam de verificação" (sem comunicação: a ocupação é a última registrada, não uma medição atual), cada um da maior ocupação para a menor (desempate: alerta mais antigo, código, id). Conectividade e atualidade da medição são mostradas à parte da prioridade.
 - O esquema 2D no detalhe da lixeira representa o `ocupacao_pct` calculado pelo servidor; não recalcula nada e mostra a distância bruta como veio.
 - Testes dos componentes do mapa rodam no jsdom com o Leaflet real (`src/features/mapa/ambienteMapa.tsx` dá tamanho ao contêiner); nenhum teste usa rede ou banco.
+
+## Ligação indicativa no mapa (Etapa 31)
+
+- O painel "Ligação até a lixeira" (abaixo do mapa) permite **Selecionar ponto de partida** (um clique no mapa, ou "Usar o centro do mapa" pelo teclado; Esc cancela) e **Traçar ligação até a mais prioritária** (o primeiro de "Precisam de coleta" ou, sem coleta, de "Precisam de verificação"). Cada entrada da fila também tem "Traçar ligação" para escolher outro destino; "Limpar ligação" remove a linha e mantém a origem.
+- A linha é **reta, tracejada e indicativa**: mostra a direção até a lixeira, **não um percurso** pelas ruas ou caminhos. A distância é em linha reta (Haversine); não há tempo de caminhada, rota nem otimização. O aviso aparece sempre junto às informações da ligação.
+- Por que não há rota real: a cobertura dos caminhos internos do campus da FHO no OpenStreetMap é insuficiente (um serviço de roteamento seguiria vias de serviço e estacionamentos e deslocaria 25 a 38 m os pontos, que ficam entre edifícios). Detalhes e alternativas em `CLAUDE.md` §16, Etapa 31. Se houver caminhos verificados no futuro, a geometria (hoje dois pontos) poderá ser uma lista maior de coordenadas.
+- Origem e destino ficam só no estado do React: nada é enviado à API, gravado ou guardado no navegador, e não há geolocalização. Admin e operador usam; só o admin edita coordenadas. As consultas do mapa continuam sendo lixeiras e alertas; os mapas base (tiles do OpenStreetMap) continuam dependendo de internet.
 
 ## Temas claro e escuro (Etapa 26)
 

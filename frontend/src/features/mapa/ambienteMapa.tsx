@@ -11,6 +11,12 @@ import { simularRede } from '@/test/ambiente'
  * tiles e cliques. `comMapaComTamanho()` dá 800 × 600 só aos contêineres `.leaflet-container`.
  */
 
+// jsdom não implementa createSVGRect: sem ele o Leaflet conclui que o navegador não tem SVG e não desenha
+// polylines (a ligação indicativa, Etapa 31). Tem de rodar ANTES de o Leaflet ser carregado; os testes
+// importam este arquivo antes do mapa. Só afeta camadas vetoriais, que nenhum teste anterior usava.
+const svg = window.SVGSVGElement.prototype as unknown as { createSVGRect?: () => unknown }
+svg.createSVGRect ??= () => ({})
+
 export function comMapaComTamanho() {
   const largura = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
   const altura = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')

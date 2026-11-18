@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ListOrdered, LocateFixed, MapPinOff, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
+import { ListOrdered, LocateFixed, MapPin, MapPinOff, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Conectividade, EstadoLixeira, Origem } from '@/api/tipos'
 import { Moldura } from '@/components/dominio/Moldura'
@@ -21,13 +21,20 @@ import { useTituloPagina } from '@/lib/titulo'
 import { Legenda } from './Legenda'
 import { ListaSemLocalizacao } from './ListaSemLocalizacao'
 import { MapaLeaflet, type PedidoFoco } from './MapaLeaflet'
+import { PainelLigacao } from './PainelLigacao'
 import { PrioridadesColeta } from './PrioridadesColeta'
 import { ResumoSelecionada } from './ResumoSelecionada'
 import { SeletorLocalizacao, type AlvoLocalizacao } from './SeletorLocalizacao'
 import { useLocalizacoes, useTodosAlertasAbertos } from './consulta'
-import { referenciaInicial } from './localizacao'
+import {
+  MENSAGEM_DESTINO_LOCALIZACAO_DESCONHECIDA,
+  MENSAGEM_DESTINO_SEM_LOCALIZACAO,
+  type DestinoEscolhido,
+  montarLigacao,
+} from './ligacao'
+import { type Coordenadas, referenciaInicial, temLocalizacao } from './localizacao'
 import { type FiltroLocal, filtrarMapa, pinosDe, resumirLocalizacao, situacoesPorId } from './pontos'
-import { montarFila } from './prioridades'
+import { destinoPrioritario, montarFila } from './prioridades'
 import { AvisoMapaBase } from './saudeTiles'
 import { useSaudeDosTiles } from './useSaudeDosTiles'
 
@@ -138,6 +145,60 @@ export function MapaPage() {
   const [pedidoFoco, setPedidoFoco] = useState<PedidoFoco | null>(null)
   const [alvoLocalizacao, setAlvoLocalizacao] = useState<AlvoLocalizacao | null>(null)
 
+  // ── Ligação indicativa (Etapa 31): só estado do React, nada é gravado nem enviado ─────────────────────
+  const [origem, setOrigem] = useState<Coordenadas | null>(null)
+  const [escolhendoOrigem, setEscolhendoOrigem] = useState(false)
+  const [destino, setDestino] = useState<DestinoEscolhido | null>(null)
+  const [avisoLigacao, setAvisoLigacao] = useState<string | null>(null)
+  const [sinalOrigemNoCentro, setSinalOrigemNoCentro] = useState(0)
+
+  // "Mais prioritária" é da fila INTEIRA: um filtro da tela não muda qual lixeira é a mais prioritária.
+  const prioritaria = useMemo(() => destinoPrioritario(fila), [fila])
+  const resumoDoDestino = destino ? (lixeiras?.find((l) => l.id === destino.id) ?? null) : null
+  const itemDoDestino = destino ? (fila.find((i) => i.lixeira.id === destino.id) ?? null) : null
+  const coordenadasDoDestino = destino ? (localizacoes.porId.get(destino.id) ?? null) : null
+  const ligacao = useMemo(
+    () => montarLigacao(origem, temLocalizacao(coordenadasDoDestino) ? coordenadasDoDestino : null),
+    [origem, coordenadasDoDestino],
+  )
+
+  const escolherOrigem = useCallback((c: Coordenadas) => {
+    setOrigem(c)
+    setEscolhendoOrigem(false)
+    setAvisoLigacao(null)
+  }, [])
+  /** Sem origem, a intenção de destino fica guardada e a escolha da origem começa: a linha aparece quando ela existir. */
+  function definirDestino(id: number, manual: boolean) {
+    setDestino({ id, manual })
+    setAvisoLigacao(null)
+    if (origem === null) setEscolhendoOrigem(true)
+  }
+  function tracarPrioritaria() {
+    if (!prioritaria) return
+    const situacao = situacoes.get(prioritaria.lixeira.id) ?? 'desconhecida'
+    // Sem localização: AVISA. Nunca troca em silêncio por outra lixeira nem a chama de "a mais prioritária".
+    if (situacao === 'sem_localizacao') return setAvisoLigacao(`${prioritaria.lixeira.codigo}: ${MENSAGEM_DESTINO_SEM_LOCALIZACAO}`)
+    if (situacao === 'desconhecida') return setAvisoLigacao(`${prioritaria.lixeira.codigo}: ${MENSAGEM_DESTINO_LOCALIZACAO_DESCONHECIDA}`)
+    definirDestino(prioritaria.lixeira.id, false)
+  }
+  function tracarPara(id: number) {
+    if (situacoes.get(id) !== 'localizada') return
+    definirDestino(id, true)
+  }
+  function limparLigacao() {
+    setDestino(null)
+    setAvisoLigacao(null)
+  }
+  // Esc cancela a escolha do ponto de partida.
+  useEffect(() => {
+    if (!escolhendoOrigem) return
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEscolhendoOrigem(false)
+    }
+    document.addEventListener('keydown', aoTeclar)
+    return () => document.removeEventListener('keydown', aoTeclar)
+  }, [escolhendoOrigem])
+
   function centralizar(id: number) {
     setPedidoFoco((p) => ({ id, n: (p?.n ?? 0) + 1 }))
   }
@@ -150,6 +211,7 @@ export function MapaPage() {
     const l = lixeiras?.find((x) => x.id === id)
     const c = localizacoes.porId.get(id)
     if (!l || !c) return
+    setEscolhendoOrigem(false)
     setAlvoLocalizacao({ id, codigo: l.codigo, latitude: c.latitude, longitude: c.longitude })
   }
 
@@ -336,7 +398,27 @@ export function MapaPage() {
               sinalEnquadrar={sinalEnquadrar}
               pedidoFoco={pedidoFoco}
               saude={saude}
+              origem={origem}
+              ligacao={ligacao}
+              escolhendoOrigem={escolhendoOrigem}
+              aoEscolherOrigem={escolherOrigem}
+              sinalOrigemNoCentro={sinalOrigemNoCentro}
             />
+
+            {escolhendoOrigem && (
+              <div
+                role="status"
+                className="absolute inset-x-3 top-14 z-[1000] flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-card/95 p-2.5 text-[13px] shadow-lg ring-1 ring-anel sm:inset-x-auto sm:top-3 sm:left-16 sm:max-w-sm"
+              >
+                <span className="min-w-0 basis-full font-medium text-forte sm:flex-1 sm:basis-40">Clique no mapa para escolher o ponto de partida.</span>
+                <Button type="button" size="sm" variant="outline" onClick={() => setSinalOrigemNoCentro((n) => n + 1)}>
+                  <MapPin /> Usar o centro do mapa
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setEscolhendoOrigem(false)} aria-label="Cancelar escolha do ponto de partida" className="max-sm:px-2">
+                  <X /> <span className="max-sm:sr-only">Cancelar</span>
+                </Button>
+              </div>
+            )}
 
             {!semPinos && (
               <Button type="button" size="sm" variant="outline" onClick={() => setSinalEnquadrar((n) => n + 1)} className="absolute top-3 right-3 z-[1000] bg-card shadow-sm">
@@ -385,6 +467,20 @@ export function MapaPage() {
               />
             )}
           </div>
+          <PainelLigacao
+            origem={origem}
+            escolhendoOrigem={escolhendoOrigem}
+            aoAlternarEscolha={() => setEscolhendoOrigem((v) => !v)}
+            prioritaria={prioritaria}
+            aoTracarPrioritaria={tracarPrioritaria}
+            destino={destino}
+            resumoDoDestino={resumoDoDestino}
+            itemDoDestino={itemDoDestino}
+            ehPrioritario={destino !== null && prioritaria?.lixeira.id === destino.id}
+            ligacao={ligacao}
+            aviso={avisoLigacao}
+            aoLimpar={limparLigacao}
+          />
           <div className="max-lg:order-last">
             <Legenda />
           </div>
@@ -397,7 +493,7 @@ export function MapaPage() {
             valor={painel}
             onChange={(p) => setPainelEscolhido(p)}
             opcoes={[
-              { valor: 'prioridades', rotulo: 'Prioridades de coleta', contagem: filaVisivel.length },
+              { valor: 'prioridades', rotulo: 'Prioridades', contagem: filaVisivel.length },
               { valor: 'sem-localizacao', rotulo: 'Sem localização', contagem: semLocalizacao.length },
             ]}
             className="w-full"
@@ -407,7 +503,7 @@ export function MapaPage() {
             <section aria-label="Prioridades de coleta">
               <p className="mb-3 flex items-start gap-1.5 text-[13px] leading-relaxed text-muted-foreground">
                 <ListOrdered className="mt-0.5 size-4 shrink-0" aria-hidden />
-                Pontos com alerta aberto, do mais grave e mais antigo ao menos grave. É uma ordem de leitura, não uma rota de coleta.
+                Pontos com alerta aberto, da maior ocupação para a menor, separados entre os que têm telemetria recente (coleta) e os que precisam de verificação no local. É uma ordem de leitura, não uma rota de coleta.
               </p>
               {alertas.isPending ? (
                 <Skeleton className="h-40 rounded-xl" />
@@ -432,6 +528,8 @@ export function MapaPage() {
                   podeEditar={admin}
                   aoEditarLocalizacao={editarLocalizacao}
                   aoCentralizar={centralizar}
+                  aoTracarLigacao={tracarPara}
+                  destinoId={destino?.id ?? null}
                   filtrado={algumFiltro && fila.length > 0}
                 />
               )}

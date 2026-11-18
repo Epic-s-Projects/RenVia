@@ -380,7 +380,7 @@ describe('falha do mapa base (tiles)', () => {
     // Os pontos, a lista e a fila continuam funcionando.
     expect(marcadores()).toHaveLength(2)
     expect(screen.getByRole('heading', { name: 'Mapa' })).toBeTruthy()
-    expect(await screen.findByRole('list', { name: 'Fila de prioridades de coleta' })).toBeTruthy()
+    expect(await screen.findByRole('group', { name: 'Fila de prioridades' })).toBeTruthy()
     fireEvent.click(marcadores()[0]!)
     const resumoCard = await screen.findByRole('region', { name: 'Resumo de REN-001' })
     expect(within(resumoCard).getByRole('link', { name: /Abrir detalhe/ })).toBeTruthy()

@@ -2,25 +2,40 @@ import type { Alerta, LixeiraResumo, Origem, SeveridadeAlerta } from '@/api/tipo
 import { type ConectividadeOuSem, conectividadeDe } from '@/features/lixeiras/apresentacao'
 
 /**
- * Fila de PRIORIDADES DE COLETA (Etapa 25). Funções puras sobre dados que a API já entrega:
- * a listagem de lixeiras e os alertas ABERTOS.
+ * Fila de PRIORIDADES DE COLETA (Etapa 25; ordenação por ocupação e dois grupos na Etapa 31). Funções puras
+ * sobre dados que a API já entrega: a listagem de lixeiras e os alertas ABERTOS.
  *
  * O que ela É: uma ordem de leitura dos pontos que têm alerta aberto. O que NÃO é: rota, trajeto,
  * sequência de paradas, ETA ou distância (nada disso existe no RenVia). Não inventa urgência: sem
  * alerta aberto, a fila é vazia.
  *
- * REGRAS (determinísticas, nesta ordem):
- *  1. UMA entrada por lixeira. Atenção e crítico são episódios independentes (CLAUDE.md §12.1): a
- *     lixeira com os dois abertos aparece UMA vez, com prioridade CRÍTICO, e os dois alertas ficam
- *     como contexto da entrada.
- *  2. Severidade: crítico antes de atenção.
- *  3. Antiguidade: dentro da mesma severidade, quem está aberto há mais tempo primeiro. O instante é o
- *     `aberto_em` do alerta de MAIOR severidade da lixeira (desde quando ela está naquele nível). É o
- *     `medido_em` da leitura que confirmou a abertura (a 3ª, debounce de 3), não o `recebido_em`.
- *  4. Ocupação da última medição: maior primeiro; sem leitura por último.
- *  5. Código da lixeira (ordem natural: REN-2 antes de REN-10) e, por último, o id.
- * Alertas já RESOLVIDOS nunca entram: o histórico não vira demanda.
+ * ELEGIBILIDADE (inalterada): só entra quem tem alerta ABERTO de nível atenção ou crítico. Alertas
+ * já RESOLVIDOS nunca entram: o histórico não vira demanda. Uma lixeira cheia sem alerta aberto fica de fora.
+ * UMA entrada por lixeira: atenção e crítico são episódios independentes (CLAUDE.md §12.1); a lixeira com
+ * os dois abertos aparece UMA vez, com prioridade CRÍTICO, e os dois alertas ficam como contexto.
+ *
+ * DOIS GRUPOS (Etapa 31), pela MESMA regra de antes (`precisaVerificar`: conectividade diferente de online):
+ *  - coleta: dispositivo com COMUNICAÇÃO recente (`ultimo_contato_em`). Isto NÃO garante que a última
+ *    medição (`medido_em`) seja recente: a listagem não traz o intervalo de envio nem um critério de frescor
+ *    da medição, e nenhum foi inventado (Etapa 31). A idade da medição é mostrada em cada item;
+ *  - verificacao: dispositivo offline, que nunca comunicou ou ausente; a ocupação mostrada é a ÚLTIMA
+ *    CONHECIDA, de antes do silêncio, e nunca se apresenta como medição atual.
+ *
+ * ORDEM (determinística; um comparador só, usado pelos dois grupos):
+ *  1. grupo: coleta antes de verificação;
+ *  2. maior ocupação da última medição primeiro; SEM leitura por último (nunca vira 0 %);
+ *  3. alerta aberto mais antigo: o `aberto_em` do alerta de MAIOR severidade da lixeira (desde quando ela
+ *     está naquele nível), que é o `medido_em` da leitura confirmadora (a 3ª, debounce de 3);
+ *  4. código da lixeira (ordem natural: REN-2 antes de REN-10);
+ *  5. id (estável; o código só é único dentro da organização, e a fila nunca mistura organizações).
+ * A severidade NÃO é critério de ordem desde a Etapa 31 (a ocupação a acompanha de perto); ela continua
+ * visível em cada entrada.
  */
+
+/** Em que grupo operacional a entrada está (Etapa 31). */
+export type GrupoFila = 'coleta' | 'verificacao'
+
+const GRUPOS: readonly GrupoFila[] = ['coleta', 'verificacao']
 
 const PESO: Record<SeveridadeAlerta, number> = { critico: 2, atencao: 1 }
 
@@ -45,10 +60,21 @@ export interface ItemFila {
    * verificação no local, não de confiança no número.
    */
   precisaVerificar: boolean
+  /** `verificacao` se `precisaVerificar`, senão `coleta`. Derivado: nunca é uma segunda regra. */
+  grupo: GrupoFila
   resumo: LixeiraResumo | null
 }
 
 const porCodigo = (a: string, b: string) => a.localeCompare(b, 'pt-BR', { numeric: true })
+
+/**
+ * A regra única de coleta × verificação: sem comunicação recente (offline, nunca comunicou, sem dispositivo) =
+ * verificação. `null` (a lixeira ainda não está na listagem) não é afirmado como verificação. Usada pela fila E
+ * pelo painel da ligação, para nunca existirem duas versões da regra.
+ */
+export function grupoDe(conectividade: ConectividadeOuSem | null): GrupoFila {
+  return conectividade !== null && conectividade !== 'online' ? 'verificacao' : 'coleta'
+}
 
 function abertos(alertas: readonly Alerta[]): Alerta[] {
   // "Aberto" = não resolvido. Só os dois tipos de nível geram demanda de coleta.
@@ -77,6 +103,7 @@ export function montarFila(lixeiras: readonly LixeiraResumo[], alertasAbertos: r
     const resumo = resumos.get(id) ?? null
     const conectividade = resumo ? conectividadeDe(resumo) : null
 
+    const grupo = grupoDe(conectividade)
     itens.push({
       lixeira: { id, codigo: resumo?.codigo ?? principal.lixeira.codigo, descricao: resumo?.descricao ?? principal.lixeira.descricao },
       prioridade: principal.severidade,
@@ -86,17 +113,33 @@ export function montarFila(lixeiras: readonly LixeiraResumo[], alertasAbertos: r
       ocupacao: resumo?.ultima_leitura?.ocupacao_pct ?? null,
       medidoEm: resumo?.ultima_leitura?.medido_em ?? null,
       conectividade,
-      precisaVerificar: conectividade !== null && conectividade !== 'online',
+      precisaVerificar: grupo === 'verificacao',
+      grupo,
       resumo,
     })
   }
 
   return itens.sort(
     (a, b) =>
-      PESO[b.prioridade] - PESO[a.prioridade] ||
-      Date.parse(a.abertoDesde) - Date.parse(b.abertoDesde) ||
+      GRUPOS.indexOf(a.grupo) - GRUPOS.indexOf(b.grupo) ||
       (b.ocupacao ?? -1) - (a.ocupacao ?? -1) ||
+      Date.parse(a.abertoDesde) - Date.parse(b.abertoDesde) ||
       porCodigo(a.lixeira.codigo, b.lixeira.codigo) ||
       a.lixeira.id - b.lixeira.id,
   )
+}
+
+/** Separa a fila já ordenada nos dois grupos, preservando a ordem. */
+export function dividirFila(fila: readonly ItemFila[]): Record<GrupoFila, ItemFila[]> {
+  return { coleta: fila.filter((i) => i.grupo === 'coleta'), verificacao: fila.filter((i) => i.grupo === 'verificacao') }
+}
+
+/**
+ * O destino PRIORITÁRIO: o primeiro de "Precisam de coleta" ou, se esse grupo está vazio, o primeiro de
+ * "Precisam de verificação". Recebe a fila inteira (sem os filtros da tela): "o mais prioritário" não
+ * muda porque alguém filtrou a visualização. `null` = fila vazia.
+ */
+export function destinoPrioritario(fila: readonly ItemFila[]): ItemFila | null {
+  const { coleta, verificacao } = dividirFila(fila)
+  return coleta[0] ?? verificacao[0] ?? null
 }

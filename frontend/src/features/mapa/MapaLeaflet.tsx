@@ -1,8 +1,8 @@
-import { memo, useEffect, useMemo, useRef } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef } from 'react'
 import 'leaflet/dist/leaflet.css'
 import './mapa.css'
 import L from 'leaflet'
-import { MapContainer, Marker, TileLayer, useMap } from 'react-leaflet'
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import { usaMovimentoReduzido } from '@/lib/animacao'
 import {
   type Coordenadas,
@@ -10,9 +10,13 @@ import {
   ZOOM_MAXIMO_ENQUADRAMENTO,
   ZOOM_UM_PONTO,
   assinaturaDosPontos,
+  coordenadasValidas,
   enquadramentoDe,
+  limitarCasas,
   temLocalizacao,
 } from './localizacao'
+import { formatarDistancia } from './distancia'
+import { type Ligacao, assinaturaDaLigacao } from './ligacao'
 import { iconeDoPino, rotuloDoPino } from './marcador'
 import type { PinoMapa } from './pontos'
 import type { useSaudeDosTiles } from './useSaudeDosTiles'
@@ -116,6 +120,113 @@ function FocoNoPonto({ pedido, pinos }: { pedido: PedidoFoco | null; pinos: read
   return null
 }
 
+/** Ícone do ponto de partida: azul (nenhum estado de lixeira é azul), com o rótulo em texto. Não interativo. */
+const ICONE_ORIGEM = L.divIcon({
+  className: 'pino-origem',
+  html: '<span class="pino-origem__ponto"></span><span class="pino-origem__rotulo">Origem</span>',
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+})
+
+function PontoDeOrigem({ origem }: { origem: Coordenadas }) {
+  return <Marker position={[origem.latitude, origem.longitude]} icon={ICONE_ORIGEM} interactive={false} keyboard={false} zIndexOffset={900} title="Ponto de partida" />
+}
+
+/**
+ * Escolha do ponto de partida. Enquanto `ativa`, UM clique no mapa define a origem. O clique num marcador
+ * não chega aqui (o Marcador do Leaflet não propaga o clique ao mapa) e os botões ficam FORA do contêiner
+ * do mapa. Sem GPS, sem geolocalização: só o ponto que a pessoa escolheu.
+ */
+function CapturaDeOrigem({ ativa, aoEscolher }: { ativa: boolean; aoEscolher: (c: Coordenadas) => void }) {
+  const map = useMap()
+  useMapEvents({
+    click(e) {
+      if (!ativa) return
+      const p = e.latlng.wrap()
+      const c = { latitude: limitarCasas(p.lat), longitude: limitarCasas(p.lng) }
+      if (coordenadasValidas(c)) aoEscolher(c)
+    },
+  })
+  useEffect(() => {
+    const elemento = map.getContainer()
+    elemento.classList.toggle('mapa--escolhendo-origem', ativa)
+    return () => elemento.classList.remove('mapa--escolhendo-origem')
+  }, [map, ativa])
+  return null
+}
+
+/** Alternativa de TECLADO ao clique: "Usar o centro do mapa" escolhe o ponto no meio da vista atual. */
+function OrigemNoCentro({ sinal, aoEscolher }: { sinal: number; aoEscolher: (c: Coordenadas) => void }) {
+  const map = useMap()
+  const ultimo = useRef(sinal)
+  useEffect(() => {
+    if (sinal === ultimo.current) return
+    ultimo.current = sinal
+    const p = map.getCenter().wrap()
+    aoEscolher({ latitude: limitarCasas(p.lat), longitude: limitarCasas(p.lng) })
+  }, [map, sinal, aoEscolher])
+  return null
+}
+
+/**
+ * Enquadra origem e destino QUANDO A GEOMETRIA MUDA (ligação criada, origem ou destino trocados), nunca a
+ * cada render nem a cada atualização de 30 s: quem está explorando o mapa não é arrancado do lugar.
+ * Zoom máximo como no enquadramento dos pontos (dois pontos muito próximos não encostam o mapa no chão).
+ */
+function AjusteDaLigacao({ ligacao }: { ligacao: Ligacao | null }) {
+  const map = useMap()
+  const assinatura = assinaturaDaLigacao(ligacao)
+  const ultima = useRef('')
+  const pontos = useRef(ligacao)
+  useEffect(() => {
+    pontos.current = ligacao
+  })
+
+  useEffect(() => {
+    if (assinatura === ultima.current) return
+    ultima.current = assinatura
+    const l = pontos.current
+    if (!l) return
+    const limites = L.latLngBounds([l.origem.latitude, l.origem.longitude], [l.destino.latitude, l.destino.longitude])
+    if (!temTamanho(map)) return
+    if (limites.getSouthWest().equals(limites.getNorthEast())) map.setView(limites.getCenter(), ZOOM_UM_PONTO, { animate: false })
+    else map.fitBounds(limites, { padding: PADDING_ENQUADRAMENTO, maxZoom: ZOOM_MAXIMO_ENQUADRAMENTO, animate: !usaMovimentoReduzido() })
+  }, [map, assinatura])
+
+  return null
+}
+
+/**
+ * A linha indicativa: um halo claro por baixo (contraste sobre qualquer tile) e o tracejado roxo por cima.
+ * `interactive={false}`: a linha nunca captura o ponteiro, então não bloqueia cliques em marcadores nem na
+ * escolha da origem. As cores vivem em mapa.css (classes), não aqui.
+ */
+function LinhaIndicativa({ ligacao }: { ligacao: Ligacao }) {
+  const posicoes: L.LatLngTuple[] = [
+    [ligacao.origem.latitude, ligacao.origem.longitude],
+    [ligacao.destino.latitude, ligacao.destino.longitude],
+  ]
+  return (
+    // `key` = a geometria: ao mudar origem ou destino as camadas são REMONTADAS. Sem isso o Leaflet move a
+    // linha, mas deixa o rótulo permanente no ponto médio da ligação anterior (visto no navegador).
+    <Fragment key={assinaturaDaLigacao(ligacao)}>
+      <Polyline positions={posicoes} interactive={false} className="ligacao-halo" weight={9} lineCap="round" />
+      <Polyline positions={posicoes} interactive={false} className="ligacao-linha" weight={4} dashArray="10 9" lineCap="butt">
+        {ligacao.distanciaM !== null && (
+          <Tooltip permanent direction="top" className="ligacao-rotulo" interactive={false}>
+            {formatarDistancia(ligacao.distanciaM)} em linha reta
+          </Tooltip>
+        )}
+      </Polyline>
+    </Fragment>
+  )
+}
+
+/** Realce do DESTINO: um anel extra atrás do marcador (que continua com o estilo operacional). */
+function RealceDoDestino({ destino }: { destino: Coordenadas }) {
+  return <CircleMarker center={[destino.latitude, destino.longitude]} radius={34} interactive={false} className="ligacao-destino" />
+}
+
 const MarcadorDoPino = memo(function MarcadorDoPino({ pino, selecionado, aoSelecionar }: { pino: PinoMapa; selecionado: boolean; aoSelecionar: (id: number) => void }) {
   const icone = useMemo(
     () => iconeDoPino({ codigo: pino.codigo, estado: pino.estado, conectividade: pino.conectividade, origem: pino.origem, ocupacao: pino.ocupacao, selecionado }),
@@ -143,6 +254,11 @@ export function MapaLeaflet({
   sinalEnquadrar,
   pedidoFoco,
   saude,
+  origem,
+  ligacao,
+  escolhendoOrigem,
+  aoEscolherOrigem,
+  sinalOrigemNoCentro,
   className,
 }: {
   pinos: readonly PinoMapa[]
@@ -152,6 +268,14 @@ export function MapaLeaflet({
   sinalEnquadrar: number
   pedidoFoco: PedidoFoco | null
   saude: SaudeTiles
+  /** Ponto de partida escolhido (só estado do frontend). */
+  origem: Coordenadas | null
+  /** Linha origem → destino; `null` sem origem ou sem destino localizado. */
+  ligacao: Ligacao | null
+  escolhendoOrigem: boolean
+  aoEscolherOrigem: (c: Coordenadas) => void
+  /** Muda a cada pedido de "usar o centro do mapa" (alternativa de teclado ao clique). */
+  sinalOrigemNoCentro: number
   className?: string
 }) {
   const tileEventos = useMemo(() => ({ tileerror: saude.aoFalhar, tileload: saude.aoCarregar }), [saude.aoFalhar, saude.aoCarregar])
@@ -168,9 +292,15 @@ export function MapaLeaflet({
       <TileLayer key={saude.tentativa} url={URL_TILES} attribution={ATRIBUICAO} maxZoom={19} eventHandlers={tileEventos} />
       <AjusteDeVista pinos={pinos} referencia={referencia} sinalEnquadrar={sinalEnquadrar} />
       <FocoNoPonto pedido={pedidoFoco} pinos={pinos} />
+      <CapturaDeOrigem ativa={escolhendoOrigem} aoEscolher={aoEscolherOrigem} />
+      <OrigemNoCentro sinal={sinalOrigemNoCentro} aoEscolher={aoEscolherOrigem} />
+      <AjusteDaLigacao ligacao={ligacao} />
+      {ligacao && <RealceDoDestino destino={ligacao.destino} />}
+      {ligacao && <LinhaIndicativa ligacao={ligacao} />}
       {pinos.map((p) => (
         <MarcadorDoPino key={p.id} pino={p} selecionado={p.id === selecionadaId} aoSelecionar={aoSelecionar} />
       ))}
+      {origem && <PontoDeOrigem origem={origem} />}
     </MapContainer>
   )
 }

@@ -48,7 +48,7 @@ export const NAVEGACAO_ORGANIZACIONAL: SecaoNavegacao[] = [
       // Leitura de dispositivos: admin e operador; criar/editar só o admin.
       { rotulo: 'Dispositivos', caminho: '/dispositivos', icone: Cpu, papeis: ORGANIZACIONAIS, disponivel: true },
       { rotulo: 'Usuários', caminho: '/usuarios', icone: Users, papeis: ['admin'], disponivel: true },
-      // Etapa 30: simulador manual (só o admin; desabilitado por padrão no servidor, e a tela explica).
+      // Etapa 30: simulador manual (só o admin). Sempre disponível: não há habilitação por ambiente.
       { rotulo: 'Simulador', caminho: '/simulacao', icone: FlaskConical, papeis: ['admin'], disponivel: true },
     ],
   },

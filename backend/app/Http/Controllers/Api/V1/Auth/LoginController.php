@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Auth;
 /**
  * POST /api/v1/auth/login (Sanctum em modo SPA, CLAUDE.md §9).
  *
- * Antes, o React chama GET /sanctum/csrf-cookie e manda o cookie XSRF-TOKEN de volta no cabeçalho
- * X-XSRF-TOKEN (o axios faz isso sozinho). Em caso de sucesso, a sessão vai num cookie HttpOnly.
+ * Antes, o React chama GET /sanctum/csrf-cookie e devolve o valor do cookie XSRF-TOKEN no cabeçalho
+ * X-XSRF-TOKEN (o cliente de api/cliente.ts faz isso). Em caso de sucesso, a sessão vai num cookie HttpOnly.
  */
 class LoginController extends Controller
 {

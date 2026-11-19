@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Hash;
  * Token (contrato §2): "<dispositivo_id>.<segredo>"; o banco guarda só o bcrypt do segredo.
  * O token em claro só existe no momento da criação: é impresso na saída e gravado em
  * storage/app/private/seed-tokens.txt (ignorado pelo Git, uso exclusivo de desenvolvimento).
- * Se o dispositivo já existe, o token NÃO é recriado nem rotacionado (rotação é de outra etapa).
+ * Se o dispositivo já existe, o token NÃO é recriado nem rotacionado (a rotação é pela API de
+ * dispositivos, POST /dispositivos/{id}/token).
  */
 class DispositivoSeeder extends Seeder
 {

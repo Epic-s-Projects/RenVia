@@ -57,6 +57,7 @@ export function AlertasPage() {
   }
 
   // O período relativo é calculado quando o filtro muda (não a cada render): a chave da consulta fica estável.
+  // `periodo` não é lido dentro do callback; está na lista só para recalcular o instante quando o filtro muda.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const instanteDoFiltro = useMemo(() => Date.now(), [periodo])
   const intervalo = intervaloDoFiltro(periodo, dataDe, dataAte, instanteDoFiltro)

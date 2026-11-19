@@ -9,8 +9,9 @@ use Tests\Feature\PreparaDuasOrganizacoes;
 use Tests\TestCase;
 
 /**
- * GET /api/v1/alertas (Etapa 19, docs/api/contrato-consultas.md §6). Só leitura: reconhecer e
- * resolver manualmente não existem nesta etapa. Relógio congelado em 2026-11-03T14:00:00Z.
+ * GET /api/v1/alertas (Etapa 19, docs/api/contrato-consultas.md §6). Só a listagem: o reconhecimento
+ * tem teste próprio (ReconhecerAlertaTest) e não existe resolução manual. Relógio congelado em
+ * 2026-11-03T14:00:00Z.
  */
 class AlertasListagemTest extends TestCase
 {

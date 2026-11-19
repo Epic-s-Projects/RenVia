@@ -63,7 +63,7 @@ class Usuario extends Authenticatable
 
     /**
      * O usuário ainda não definiu a própria senha (Etapa 24). Enquanto true, o middleware
-     * senha.definida só libera /auth/me, /auth/senha e /auth/logout.
+     * senha.definida só libera /auth/me, /auth/primeiro-acesso (Etapa 27), /auth/senha e /auth/logout.
      */
     public function precisaTrocarSenha(): bool
     {

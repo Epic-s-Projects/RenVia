@@ -1,6 +1,7 @@
 /*
  * Estilos do mapa (Etapa 25). Carregado só junto com o chunk do mapa (importado por MapaLeaflet.tsx).
- * Cores com fallback hexadecimal: o Tailwind só emite as variáveis de tema que algum utilitário usa.
+ * Cores como hexadecimais literais, sem variáveis de tema do Tailwind: ele só emite as variáveis que algum
+ * utilitário usa.
  *
  * Tema escuro (Etapa 26): o mapa base (tiles do OpenStreetMap) continua CLARO nos dois temas, de propósito
  * (sem filtro que prejudique a leitura de nomes e ruas). Por isso os marcadores DENTRO do mapa não mudam:

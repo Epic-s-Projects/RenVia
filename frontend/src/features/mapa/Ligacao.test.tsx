@@ -346,7 +346,7 @@ describe('destino escolhido na fila (manual)', () => {
     await waitFor(() => expect(linha()).not.toBeNull())
     expect(painel().getByText('Verificação no local')).toBeTruthy()
     expect(painel().getByText('Última ocupação registrada')).toBeTruthy()
-    expect(painel().getByText(/Histórico \(sem telemetria recente\)/)).toBeTruthy()
+    expect(painel().getByText(/Histórico \(sem comunicação recente\)/)).toBeTruthy()
     expect(painel().getByText('97%')).toBeTruthy()
     expect(painel().queryByText('Coleta')).toBeNull()
   })

@@ -17,9 +17,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * GET /api/v1/lixeiras: a primeira tela do dashboard (Etapa 19, docs/api/contrato-consultas.md §3).
  *
- * Isolamento: Lixeira::visivelPara() decide pelo PAPEL (superadmin vê todas; admin e operador, só
- * as da própria organização). Os ids da página que saem dele são os únicos usados nas consultas em
- * lote do ConsultaLixeiras, que não herdam scope (CLAUDE.md §7).
+ * Isolamento: Lixeira::visivelPara() decide pelo PAPEL (admin e operador veem só as da própria
+ * organização; o superadmin nem chega aqui, papel.organizacional dá 403). Os ids da página que saem
+ * dele são os únicos usados nas consultas em lote do ConsultaLixeiras, que não herdam scope
+ * (CLAUDE.md §7).
  *
  * Consultas por requisição, independente de quantas lixeiras há na página: count, página,
  * organizações, instalações+dispositivos, últimas leituras e alertas abertos (6), fora a autenticação.

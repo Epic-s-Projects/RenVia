@@ -106,7 +106,7 @@ Route::prefix('v1')->group(function () {
                     Route::post('/dispositivos/{id}/token', [Admin\DispositivoController::class, 'rotacionarToken']);
 
                     // Etapa 30: simulador manual (só o admin; docs/api/contrato-simulacao.md). Envia UMA leitura de
-                    // dispositivo SIMULADO pelo TelemetriaService. Desabilitado por padrão (config/renvia.php).
+                    // dispositivo SIMULADO pelo TelemetriaService. Sem habilitação por ambiente: a elegibilidade é por dado.
                     Route::get('/simulacao/lixeiras', [SimulacaoController::class, 'listar']);
                     Route::get('/simulacao/lixeiras/{id}', [SimulacaoController::class, 'mostrar']);
                     Route::post('/simulacao/lixeiras/{id}/leituras', [SimulacaoController::class, 'enviar'])->middleware('throttle:simulacao');

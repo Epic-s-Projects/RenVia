@@ -10,6 +10,7 @@ import { htmlDoPino } from './marcador'
  */
 
 function Amostra({ estado = 'normal', origem = 'real', conectividade = 'online', texto }: { estado?: EstadoLixeira; origem?: Origem; conectividade?: ConectividadeOuSem; texto?: string }) {
+  // O HTML vem só de htmlDoPino com valores fixos (código "Exemplo", enums e sem ocupação): nenhum dado do servidor entra.
   const html = htmlDoPino({ codigo: 'Exemplo', estado, conectividade, origem, ocupacao: null, selecionado: false })
   return (
     <span aria-hidden className="inline-block size-8 shrink-0" title={texto}>

@@ -19,14 +19,12 @@ use Tests\TestCase;
  *
  * ETAPA 24 (regra nova, testes invertidos de propósito): o superadmin é ADMINISTRADOR INSTITUCIONAL.
  * Ele não lista nem acessa por ID lixeiras, dispositivos ou usuários de nenhuma organização: as rotas
- * respondem 403 acesso_negado (middleware usuario.organizacional), os scopes não devolvem nada a ele
+ * respondem 403 acesso_negado (middleware papel.organizacional), os scopes não devolvem nada a ele
  * e as Policies negam. Antes da Etapa 24 estes testes afirmavam o contrário (superadmin global).
  *
- * ETAPA 19: as asserções abaixo rodam contra as rotas REAIS de lixeiras (GET /api/v1/lixeiras e
- * GET /api/v1/lixeiras/{id}). Na Etapa 18 elas foram provadas sobre uma rota registrada só dentro
- * do teste (/api/v1/lixeiras), porque os endpoints ainda não existiam; essa rota foi
- * removida e ArquiteturaRotasTest falha se alguma rota "_teste" voltar a existir. Os testes que
- * exercitam o scope e a Policy diretamente (sem HTTP) continuam como estavam.
+ * As asserções rodam contra as rotas reais de lixeiras (GET /api/v1/lixeiras e /lixeiras/{id}); a
+ * rota artificial que as provava na Etapa 18 foi removida, e ArquiteturaRotasTest falha se uma rota
+ * "_teste" voltar. Os testes do scope e da Policy sem HTTP continuam como estavam.
  */
 class IsolamentoOrganizacaoTest extends TestCase
 {

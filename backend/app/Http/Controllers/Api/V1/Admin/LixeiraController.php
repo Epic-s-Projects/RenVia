@@ -49,8 +49,8 @@ class LixeiraController extends Controller
         $this->exigirConfiguracaoValida($campos);
 
         $lixeira = new Lixeira;
-        // forceFill da lista validada (nunca o corpo inteiro); organizacao_id vem do request só para
-        // o superadmin (CadastroRequest).
+        // forceFill da lista validada (nunca o corpo inteiro); organizacao_id é a do admin logado
+        // (CadastroRequest::organizacaoId), nunca do corpo.
         $lixeira->forceFill($campos + ['organizacao_id' => $request->organizacaoId()]);
         $this->salvar($lixeira);
 

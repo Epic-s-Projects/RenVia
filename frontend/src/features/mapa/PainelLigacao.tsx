@@ -161,7 +161,7 @@ export function PainelLigacao({
             <dd className="mt-0.5 font-medium">
               {leitura ? (
                 <>
-                  {grupo === 'verificacao' ? 'Histórico (sem telemetria recente): ' : 'Última medição: '}
+                  {grupo === 'verificacao' ? 'Histórico (sem comunicação recente): ' : 'Última medição: '}
                   <TempoRelativo iso={leitura.medido_em} className="font-normal text-muted-foreground" detalhe="quando o dispositivo mediu (medido_em)" />
                 </>
               ) : (

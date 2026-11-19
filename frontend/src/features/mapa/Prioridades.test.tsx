@@ -412,11 +412,11 @@ describe('dois grupos na tela: coleta e verificação (Etapa 31)', () => {
     })
   })
 
-  it('grupo vazio diz isso em vez de sumir: só verificação → "Nenhum ponto com telemetria recente precisa de coleta agora."', async () => {
+  it('grupo vazio diz isso em vez de sumir: só verificação → "Nenhum ponto com comunicação recente precisa de coleta agora."', async () => {
     redeDoMapa({ lixeiras: [lixeiras[0]!], coordenadas: { 1: CAMPUS }, alertas: [alertas[0]!] })
     abrir()
     await fila()
-    expect(within(secao('Precisam de coleta')).getByText('Nenhum ponto com telemetria recente precisa de coleta agora.')).toBeTruthy()
+    expect(within(secao('Precisam de coleta')).getByText('Nenhum ponto com comunicação recente precisa de coleta agora.')).toBeTruthy()
     expect(codigosDe('Precisam de verificação')).toEqual(['REN-001'])
   })
 
@@ -424,7 +424,7 @@ describe('dois grupos na tela: coleta e verificação (Etapa 31)', () => {
     redeDoMapa({ lixeiras, coordenadas, alertas })
     abrir()
     await fila()
-    expect(screen.getByText(/da maior ocupação para a menor, separados entre os que têm telemetria recente \(coleta\) e os que precisam de verificação no local/)).toBeTruthy()
+    expect(screen.getByText(/da maior ocupação para a menor, separados entre os que têm comunicação recente \(coleta\) e os que precisam de verificação no local/)).toBeTruthy()
     expect(screen.getByText(/É uma ordem de leitura, não uma rota de coleta/)).toBeTruthy()
   })
 })

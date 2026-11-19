@@ -23,9 +23,9 @@ export function rotuloFirmware(firmware: string): string {
 }
 
 /**
- * Coordenadas (0, 0) são o valor provisório do cadastro (contrato-consultas §4 não tem campo de
- * "sem localização"): não é um ponto real no Golfo da Guiné. A regra é única e vive em
- * features/mapa/localizacao.ts (o mapa da Etapa 25 depende dela); aqui só se delega.
+ * O par (0, 0) é a sentinela de "localização não cadastrada" (as colunas são NOT NULL e o contrato não
+ * tem campo próprio para isso), não um ponto no Golfo da Guiné. A regra é única e vive em
+ * features/mapa/localizacao.ts (o mapa depende dela); aqui só se delega.
  */
 export function temCoordenadasReais(l: Pick<LixeiraDetalhe, 'latitude' | 'longitude'>): boolean {
   return !ehSentinelaSemLocalizacao(l)

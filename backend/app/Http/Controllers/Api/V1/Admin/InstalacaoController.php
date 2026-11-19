@@ -21,10 +21,10 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Instalações (Etapa 20):
- * - POST /api/v1/instalacoes                criar (admin/superadmin), regras no InstalacaoService
- * - GET  /api/v1/instalacoes/{id}           detalhe (qualquer papel da organização)
+ * - POST /api/v1/instalacoes                criar (só admin), regras no InstalacaoService
+ * - GET  /api/v1/instalacoes/{id}           detalhe (admin e operador da organização)
  * - GET  /api/v1/lixeiras/{id}/instalacoes  histórico da lixeira: a ativa primeiro, depois as encerradas
- * - POST /api/v1/instalacoes/{id}/encerrar  encerrar agora (admin/superadmin)
+ * - POST /api/v1/instalacoes/{id}/encerrar  encerrar agora (só admin)
  *
  * Os ids do CORPO (dispositivo_id, lixeira_id) passam pelo scope visivelPara: um id de outra
  * organização recebe a MESMA mensagem de um id inexistente (422, "não encontrado"), sem revelar

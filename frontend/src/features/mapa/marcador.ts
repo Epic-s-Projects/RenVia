@@ -31,6 +31,7 @@ export interface DadosPino {
 /** Tamanho do ícone (px): o corpo mede 38; o resto é folga para a aura da seleção e o selinho. */
 export const TAMANHO_PINO = 52
 
+// O `html` do divIcon entra no DOM como HTML, e o código da lixeira é texto cadastrado: precisa ser escapado.
 function escaparHtml(texto: string): string {
   return texto.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
 }

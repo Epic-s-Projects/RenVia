@@ -45,7 +45,7 @@ const tiles = () => Array.from(document.querySelectorAll<HTMLImageElement>('img.
 const zoomsDosTiles = () => new Set(tiles().map((t) => Number(/\/(\d+)\/\d+\/\d+\.png/.exec(t.getAttribute('src') ?? '')?.[1])))
 const temTile = (sufixo: string) => tiles().some((t) => t.getAttribute('src')?.endsWith(sufixo))
 
-/** 20 lixeiras, todas em (0, 0): o estado atual do banco de desenvolvimento. */
+/** 20 lixeiras, todas em (0, 0): o banco de desenvolvimento antes de as coordenadas serem cadastradas. */
 const vinte = () => Array.from({ length: 20 }, (_, i) => resumo(i + 1))
 const todasEmZero = () => Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i + 1, SEM]))
 

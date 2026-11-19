@@ -161,8 +161,9 @@
 }
 
 /*
- * TEMA CLARO (padrão). É o RenVia de antes da Etapa 26, valor por valor: o que mudou foi só o NOME
- * (as cores literais viraram variáveis). As variáveis do shadcn/ui vêm primeiro.
+ * TEMA CLARO (padrão). É o RenVia de antes da Etapa 26: as cores literais viraram variáveis, sem mudar valor,
+ * exceto os ajustes de contraste da Etapa 26.1 (borda de campo, contorno dos selos, textos âmbar).
+ * As variáveis do shadcn/ui vêm primeiro.
  */
 :root {
   color-scheme: light;

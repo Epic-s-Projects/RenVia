@@ -81,7 +81,9 @@ class ErroApi
 
     /**
      * 403 de quem ainda não definiu a própria senha (Etapa 24, middleware senha.definida). Código
-     * próprio e estável: o React decide por ele, nunca pela mensagem.
+     * próprio e estável: o React decide por ele, nunca pela mensagem. O caminho normal para sair deste
+     * estado é PUT /auth/primeiro-acesso (Etapa 27); PUT /auth/senha, com a temporária como senha atual,
+     * continua aceito por compatibilidade.
      */
     public static function senhaPendente(): JsonResponse
     {

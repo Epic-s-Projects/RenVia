@@ -11,8 +11,9 @@ use Illuminate\Support\Facades\Hash;
  * caracteres, sem ponto), igual ao DispositivoSeeder. O banco guarda SÓ o bcrypt do segredo
  * (token_hash); o id entra só na montagem do token. A autenticação (AutenticarDispositivo) não muda.
  *
- * O token em claro existe apenas na resposta da emissão (POST /dispositivos) e da rotação
- * (POST /dispositivos/{id}/token). Nunca é gravado, logado nem devolvido de novo.
+ * O token em claro existe apenas na resposta da emissão (POST /dispositivos, só para dispositivo
+ * real: o simulado nasce sem token na resposta) e da rotação (POST /dispositivos/{id}/token).
+ * Nunca é gravado, logado nem devolvido de novo.
  */
 final class CredencialDeDispositivo
 {

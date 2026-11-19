@@ -22,8 +22,9 @@ import type { PinoMapa } from './pontos'
 import type { useSaudeDosTiles } from './useSaudeDosTiles'
 
 /**
- * O mapa (Leaflet + OpenStreetMap). Só este arquivo e o SeletorLocalizacao importam o Leaflet, e ambos
- * são carregados sob demanda: o mapa não entra no pacote inicial.
+ * O mapa (Leaflet + OpenStreetMap). Quem importa o Leaflet (este arquivo, marcador.ts e o
+ * SeletorLocalizacao) só é carregado sob demanda, pela rota /mapa e pelos formulários de lixeira: o
+ * Leaflet não entra no pacote inicial.
  *
  * TILES: OpenStreetMap online (https://tile.openstreetmap.org), com a atribuição visível no próprio
  * mapa, como a política de uso dos tiles exige. Sem pré-carregamento em massa, sem cache offline dos

@@ -24,7 +24,7 @@ class UsuarioSeeder extends Seeder
         $this->criar('superadmin@renvia.invalid', 'SEED_SUPERADMIN_PASSWORD', [
             'name' => 'Superadmin RenVia',
             'papel' => 'superadmin',
-            'organizacao_id' => null, // superadmin é global (chk_usuarios_papel_organizacao)
+            'organizacao_id' => null, // superadmin não tem organização (chk_usuarios_papel_organizacao)
         ]);
 
         $this->criar('admin@renvia.invalid', 'SEED_ADMIN_PASSWORD', [

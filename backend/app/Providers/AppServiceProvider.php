@@ -37,20 +37,20 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('dispositivo', fn (Request $request) => Limit::perMinute(10)
             ->by((string) $request->attributes->get('dispositivo')->id));
 
-        // Etapa 18: Sanctum SÓ por sessão (modo SPA). Desliga a busca de token Bearer do Sanctum.
+        // Sanctum SÓ por sessão (modo SPA, Etapa 18): desliga a busca de token Bearer.
         // Sem isto, qualquer "Authorization: Bearer ..." numa rota auth:sanctum (por exemplo o token
         // do ESP32, "Bearer 1.xxx") faria o Sanctum consultar personal_access_tokens, tabela que
         // não existe, e a resposta seria 500 em vez de 401. O Sanctum converte o null em "" e
         // pula a busca.
         Sanctum::getAccessTokenFromRequestUsing(fn () => null);
 
-        // Login: 5 tentativas por minuto por e-mail + IP (decisão 12). Contra tentativa de senha
-        // em série. Excedido: 429 limite_excedido + Retry-After.
         // Etapa 30: simulação manual, por USUÁRIO autenticado (nunca por IP: vários admins atrás do mesmo
         // NAT). O limite é SimulacaoManual::LIMITE_POR_MINUTO (20). Estourado: 429 limite_excedido.
         RateLimiter::for('simulacao', fn (Request $request) => Limit::perMinute(SimulacaoManual::LIMITE_POR_MINUTO)
             ->by('simulacao|'.$request->user()?->getAuthIdentifier()));
 
+        // Login: 5 tentativas por minuto por e-mail + IP (decisão 12). Contra tentativa de senha
+        // em série. Excedido: 429 limite_excedido + Retry-After.
         RateLimiter::for('login', function (Request $request) {
             $email = $request->input('email');
 

@@ -3,8 +3,8 @@
 namespace App\Http\Respostas;
 
 /**
- * Como um alerta aparece nas respostas (Etapa 19). Lista explícita de campos. Só leitura: não há
- * reconhecimento nem resolução manual nesta etapa, então reconhecido_em vem como está (null).
+ * Como um alerta aparece nas respostas (Etapa 19). Lista explícita de campos. reconhecido_em vem
+ * preenchido depois de POST /alertas/{id}/reconhecer (Etapa 20); não existe resolução manual.
  *
  * $alerta é um array de colunas como vieram do banco (valores em texto).
  */

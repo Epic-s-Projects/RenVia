@@ -110,6 +110,7 @@ async function requisitarCompleto<T>(
   repetida = false,
 ): Promise<RespostaHttp<T>> {
   const alteraEstado = metodo !== 'GET'
+  // Sem o cookie ainda (primeiro POST da sessão, ou antes do login), busca-o: sem o cabeçalho o Laravel responderia 419.
   if (alteraEstado && lerCookie('XSRF-TOKEN') === null) await renovarCsrf()
 
   const cabecalhos: Record<string, string> = { Accept: 'application/json' }
@@ -129,6 +130,7 @@ async function requisitarCompleto<T>(
       signal: opcoes.signal,
     })
   } catch (erro) {
+    // Consulta cancelada pelo TanStack (troca de período, desmontagem): não é falha de conexão.
     if (erro instanceof DOMException && erro.name === 'AbortError') throw erro
     throw new ErroConexao(null)
   }

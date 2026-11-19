@@ -9,8 +9,8 @@ import { type ErroDescrito, descreverErro } from './erros'
  *
  * Por padrão a mutação só termina DEPOIS de as consultas invalidadas serem buscadas de novo (a tela já
  * mostra o resultado quando o diálogo fecha). `aguardarAtualizacao: false` termina assim que o servidor
- * responde e deixa as consultas se atualizarem em segundo plano: para quem invalida MUITAS consultas
- * (o mapa tem uma de detalhe por lixeira) e não deve manter o diálogo preso em "Salvando…".
+ * responde e deixa as consultas se atualizarem em segundo plano: para quem invalida consultas pesadas
+ * (como o PATCH de localização, que invalida a listagem de lixeiras) e não deve manter o diálogo preso em "Salvando…".
  */
 export function useAcaoAdm<V, R>(executar: (variaveis: V) => Promise<R>, invalidar: readonly QueryKey[], opcoes: { aguardarAtualizacao?: boolean } = {}) {
   const { aguardarAtualizacao = true } = opcoes

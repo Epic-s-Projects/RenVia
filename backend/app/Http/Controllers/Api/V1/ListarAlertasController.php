@@ -15,9 +15,9 @@ use Illuminate\Http\JsonResponse;
 /**
  * GET /api/v1/alertas: episódios de alerta, abertos e resolvidos (docs/api/contrato-consultas.md §6).
  *
- * Só leitura: reconhecer e resolver manualmente são de etapa futura. O histórico inclui os
- * episódios encerrados; com nenhum alerta aberto, `situacao=aberto` devolve 200 e lista vazia (é o
- * estado em que o dashboard abre).
+ * Só leitura (reconhecer é ReconhecerAlertaController; não existe resolução manual). O histórico
+ * inclui os episódios encerrados; com nenhum alerta aberto, `situacao=aberto` devolve 200 e lista
+ * vazia (é o estado em que o dashboard abre).
  *
  * Isolamento: Alerta::visivelPara() (via lixeira). O filtro `lixeira_id` é uma INTERSEÇÃO com o
  * scope: o id de uma lixeira de outra organização devolve lista vazia, idêntica à de um id

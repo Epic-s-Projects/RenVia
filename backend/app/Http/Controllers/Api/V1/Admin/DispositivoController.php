@@ -22,9 +22,9 @@ use Illuminate\Validation\ValidationException;
  * Administração de dispositivos pelo usuário (Etapa 20). NÃO confundir com
  * App\Http\Controllers\Api\V1\DispositivoController, que é o GET /dispositivo do PRÓPRIO dispositivo.
  *
- * - GET   /api/v1/dispositivos               lista (qualquer papel, isolada por organização)
+ * - GET   /api/v1/dispositivos               lista (admin e operador, isolada por organização)
  * - GET   /api/v1/dispositivos/{id}          detalhe
- * - POST  /api/v1/dispositivos               criar + emitir a credencial inicial (admin/superadmin)
+ * - POST  /api/v1/dispositivos               criar + emitir a credencial inicial (só admin)
  * - PATCH /api/v1/dispositivos/{id}          código
  * - POST  /api/v1/dispositivos/{id}/ativar   / desativar (desativado: a API do dispositivo responde 403)
  * - POST  /api/v1/dispositivos/{id}/token    rotacionar: o token anterior para de valer na hora

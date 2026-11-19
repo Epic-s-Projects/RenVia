@@ -31,7 +31,7 @@ export default defineConfig(({ mode }) => {
       alias: { '@': path.resolve(import.meta.dirname, './src') },
     },
     // Vitest (Etapa 22): suíte pequena sobre as regras que falhariam em silêncio. Sem rede, sem banco:
-  // `fetch` é simulado nos testes.
+    // `fetch` é simulado nos testes.
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

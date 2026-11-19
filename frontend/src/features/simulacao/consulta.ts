@@ -32,7 +32,7 @@ export function useLixeiraSimulavel(id: number | null) {
  * Envia UMA leitura. O corpo é SÓ `{ ocupacao_pct }`: boot_count, sequência, horário, dispositivo e origem
  * são decididos pelo servidor (o navegador não os escolhe nem os conhece).
  *
- * Invalida o dashboard inteiro (lixeiras, alertas) para a leitura aparecer lá sem recarregar a página.
+ * Invalida o simulador, as lixeiras e os alertas para a leitura aparecer no dashboard sem recarregar a página.
  */
 export function useEnviarLeituraSimulada(id: number) {
   return useAcaoAdm(

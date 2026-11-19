@@ -103,17 +103,6 @@ class Lixeira extends Model
     }
 
     /**
-     * Limiares dos dois alertas de nível (CLAUDE.md §12), sempre da configuração desta lixeira.
-     * Cada tipo abre com ocupação >= "abre" e fecha com ocupação < "fecha"; a diferença entre os
-     * dois é a histerese. Na lixeira padrão (70/90/5): atenção abre em 70 e fecha abaixo de 65;
-     * crítico abre em 90 e fecha abaixo de 85.
-     *
-     * O chk_lixeiras_histerese_critico garante "fecha" do crítico > "abre" da atenção, então
-     * crítico aberto implica atenção aberta (os comparadores ficam aninhados).
-     *
-     * @return array<string, array{severidade: string, abre: int, fecha: int}>
-     */
-    /**
      * Defaults das colunas (database/03_lixeiras.sql), usados na criação pela API quando o campo não
      * é enviado (Etapa 20). Precisam ser IGUAIS aos do script: a checagem entre campos é feita com eles.
      */
@@ -160,6 +149,17 @@ class Lixeira extends Model
         return $erros;
     }
 
+    /**
+     * Limiares dos dois alertas de nível (CLAUDE.md §12), sempre da configuração desta lixeira.
+     * Cada tipo abre com ocupação >= "abre" e fecha com ocupação < "fecha"; a diferença entre os
+     * dois é a histerese. Na lixeira padrão (70/90/5): atenção abre em 70 e fecha abaixo de 65;
+     * crítico abre em 90 e fecha abaixo de 85.
+     *
+     * O chk_lixeiras_histerese_critico garante "fecha" do crítico > "abre" da atenção, então
+     * crítico aberto implica atenção aberta (os comparadores ficam aninhados).
+     *
+     * @return array<string, array{severidade: string, abre: int, fecha: int}>
+     */
     public function limiaresDeNivel(): array
     {
         $atencao = (int) $this->limiar_atencao;

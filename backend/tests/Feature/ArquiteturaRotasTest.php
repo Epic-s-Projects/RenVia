@@ -193,7 +193,7 @@ class ArquiteturaRotasTest extends TestCase
             'POST api/v1/dispositivos/{id}/ativar',
             'POST api/v1/dispositivos/{id}/desativar',
             'POST api/v1/dispositivos/{id}/token',
-            // Etapa 30: simulador manual (só o admin; desabilitado por padrão).
+            // Etapa 30: simulador manual do dashboard (só o admin; sem habilitação por ambiente).
             'GET api/v1/simulacao/lixeiras',
             'GET api/v1/simulacao/lixeiras/{id}',
             'POST api/v1/simulacao/lixeiras/{id}/leituras',

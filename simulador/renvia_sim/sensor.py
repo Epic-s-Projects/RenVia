@@ -1,8 +1,9 @@
 """O que o sensor e o Wi-Fi do ESP32 simulado entregam: distância bruta e rssi.
 
-Tudo aqui é HIPÓTESE sobre um firmware que ainda não existe (firmware/src está vazio): o contrato
-só diz "ex.: mediana" (§12.2). Quando o firmware existir, este módulo se ajusta a ele, e não o
-contrário. As leituras são funções puras de (semente, instante): reproduzíveis.
+Tudo aqui é HIPÓTESE sobre o firmware final: o atual (firmware/src/main.cpp) ainda só lê o
+HC-SR04 uma vez por segundo e mostra no OLED, sem filtro nem envio à API, e o contrato só diz
+"ex.: mediana" (§12.2). Quando o firmware completo existir, este módulo se ajusta a ele, e não
+o contrário. As leituras são funções puras de (semente, instante): reproduzíveis.
 """
 
 import functools

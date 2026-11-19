@@ -115,7 +115,8 @@ if ($linha === null) {
     $checar('4d. token_hash não contém o segredo', $disp !== null && ! str_contains($disp->token_hash, $segredo));
 }
 
-// 5. CNPJ: formato (CHECK do banco) e dígitos verificadores (regra do Laravel)
+// 5. CNPJ: formato (CHECK do banco) e dígitos verificadores. O Laravel só exige o formato (CLAUDE.md §6.4);
+// aqui se confere que o CNPJ sintético do seeder tem dígitos válidos mesmo assim.
 $cnpj = Organizacao::value('cnpj');
 $checar('5. CNPJ casa com o regex do CHECK', preg_match('/^[0-9]{2}\.[0-9]{3}\.[0-9]{3}\/[0-9]{4}-[0-9]{2}$/', $cnpj) === 1, $cnpj);
 

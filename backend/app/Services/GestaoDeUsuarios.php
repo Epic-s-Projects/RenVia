@@ -133,7 +133,8 @@ class GestaoDeUsuarios
     }
 
     /**
-     * O PRÓPRIO usuário definiu a senha (PUT /auth/senha, Etapa 24): primeiro acesso concluído, ou troca
+     * O PRÓPRIO usuário definiu a senha (PUT /auth/senha, Etapa 24; o primeiro acesso de
+     * PUT /auth/primeiro-acesso passa por concluirPrimeiroAcesso): primeiro acesso concluído, ou troca
      * voluntária. senha_definida_em = agora; nunca reativa a exigência de troca.
      */
     public function definirPropriaSenha(Usuario $usuario, string $senha): void

@@ -77,8 +77,8 @@ return [
      * Broker de redefinição de senha: DESLIGADO (Etapa 18, CLAUDE.md §9).
      *
      * O RenVia não tem recuperação por e-mail: um admin redefine a senha de outro usuário da
-     * organização (PUT /api/v1/usuarios/{id}/senha), gravando o hash direto. O broker do Laravel serve
-     * ao fluxo de token por e-mail e precisaria da tabela password_reset_tokens, que não existe.
+     * organização (PUT /api/v1/usuarios/{id}/senha), que gera uma senha temporária. O broker do Laravel
+     * serve ao fluxo de token por e-mail e precisaria da tabela password_reset_tokens, que não existe.
      *
      * Por que NULL e não apagar o bloco: o Laravel 11+ mescla este arquivo com o config/auth.php do
      * próprio framework (LoadConfiguration). Sem a chave, ou com [], o broker padrão do framework,

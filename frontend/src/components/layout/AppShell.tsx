@@ -22,7 +22,8 @@ import { navegacaoPara } from './navegacao'
 
 /**
  * Shell autenticado. O cromo (sidebar, cabeçalho, rodapé) é verde profundo e carrega a marca;
- * o conteúdo fica num painel claro, encaixado no cromo (canto superior esquerdo arredondado).
+ * o conteúdo fica num painel de fundo próprio (claro ou escuro, conforme o tema), encaixado no cromo
+ * (canto superior esquerdo arredondado).
  *
  * Etapa 24: o MESMO cromo serve aos dois shells, com menu e contexto escolhidos pelo papel
  * (navegacaoPara): o institucional do superadmin (só Organizações, sem contador de alertas) e o

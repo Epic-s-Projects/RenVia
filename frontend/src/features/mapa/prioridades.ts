@@ -55,7 +55,7 @@ export interface ItemFila {
   /** `null` só se a lixeira ainda não está na listagem (corrida entre as duas consultas). */
   conectividade: ConectividadeOuSem | null
   /**
-   * Sem telemetria recente: dispositivo offline, que nunca comunicou, ou ausente. O alerta continua na
+   * Sem comunicação recente: dispositivo offline, que nunca comunicou, ou ausente. O alerta continua na
    * fila (a prioridade não se perde), mas a ocupação mostrada é a de antes do silêncio: precisa de
    * verificação no local, não de confiança no número.
    */

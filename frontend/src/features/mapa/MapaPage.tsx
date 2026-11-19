@@ -44,8 +44,8 @@ import { useSaudeDosTiles } from './useSaudeDosTiles'
  * O superadmin nem monta esta página (SomenteOrganizacional).
  *
  * Duas consultas, nenhum dado inventado: a listagem de lixeiras (estado, ocupação, conectividade,
- * origem E as coordenadas, ver consulta.ts) e TODOS os alertas abertos (para a fila de prioridades). Filtros e seleção ficam na URL: recarregar ou compartilhar o link
- * mantém o recorte.
+ * origem E as coordenadas, ver consulta.ts) e TODOS os alertas abertos (para a fila de prioridades).
+ * Filtros e seleção ficam na URL: recarregar ou compartilhar o link mantém o recorte.
  */
 
 const ESTADOS: readonly EstadoLixeira[] = ['normal', 'atencao', 'critico']
@@ -503,7 +503,7 @@ export function MapaPage() {
             <section aria-label="Prioridades de coleta">
               <p className="mb-3 flex items-start gap-1.5 text-[13px] leading-relaxed text-muted-foreground">
                 <ListOrdered className="mt-0.5 size-4 shrink-0" aria-hidden />
-                Pontos com alerta aberto, da maior ocupação para a menor, separados entre os que têm telemetria recente (coleta) e os que precisam de verificação no local. É uma ordem de leitura, não uma rota de coleta.
+                Pontos com alerta aberto, da maior ocupação para a menor, separados entre os que têm comunicação recente (coleta) e os que precisam de verificação no local. É uma ordem de leitura, não uma rota de coleta.
               </p>
               {alertas.isPending ? (
                 <Skeleton className="h-40 rounded-xl" />

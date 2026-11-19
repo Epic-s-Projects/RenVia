@@ -11,9 +11,10 @@ import { type GrupoFila, type ItemFila, dividirFila } from './prioridades'
 
 /**
  * Prioridades de coleta (Etapa 25; dois grupos na Etapa 31): a ordem em que os pontos com alerta ABERTO
- * merecem atenção, separados em "Precisam de coleta" (telemetria recente) e "Precisam de verificação"
- * (sem telemetria recente). Não é rota, trajeto, sequência de paradas nem ETA: o RenVia não calcula nada
- * disso. As regras de agrupamento e ordenação estão em prioridades.ts.
+ * merecem atenção, separados em "Precisam de coleta" (dispositivo online, com comunicação recente) e
+ * "Precisam de verificação" (offline, nunca comunicou ou sem dispositivo). O grupo vem da conectividade e
+ * não prova que a última medição seja recente. Não é rota, trajeto, sequência de paradas nem ETA: o RenVia
+ * não calcula nada disso. As regras de agrupamento e ordenação estão em prioridades.ts.
  */
 
 interface Comuns {
@@ -64,15 +65,15 @@ export function PrioridadesColeta({
         grupo="coleta"
         titulo="Precisam de coleta"
         descricao="Dispositivo com comunicação recente. Estar online indica comunicação recente do dispositivo, mas não garante que a última medição seja recente. Da mais cheia para a menos cheia."
-        vazio="Nenhum ponto com telemetria recente precisa de coleta agora."
+        vazio="Nenhum ponto com comunicação recente precisa de coleta agora."
         itens={grupos.coleta}
         {...comum}
       />
       <Grupo
         grupo="verificacao"
         titulo="Precisam de verificação"
-        descricao="Sem telemetria recente: a ocupação é a última registrada e pode ter mudado. Verifique no local. Da mais cheia para a menos cheia."
-        vazio="Nenhum ponto está sem telemetria recente."
+        descricao="Sem comunicação recente: a ocupação é a última registrada e pode ter mudado. Verifique no local. Da mais cheia para a menos cheia."
+        vazio="Nenhum ponto está sem comunicação recente."
         itens={grupos.verificacao}
         {...comum}
       />

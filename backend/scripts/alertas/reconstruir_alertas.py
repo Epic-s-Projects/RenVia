@@ -32,7 +32,10 @@ QUANDO A COMPARAÇÃO VALE
     Só para histórico enviado em UMA passada cronológica (README do simulador, "Regenerar o histórico com
     alertas"). O AlertaService não avalia leitura com medido_em anterior ao maior já gravado da lixeira
     (contrato §5.4, regra c), então um histórico enviado fora de ordem diverge POR DESIGN, e isso não é
-    bug. A constante N abaixo espelha AlertaService::N (CLAUDE.md §12.1); se uma mudar, mude a outra.
+    bug. Também não há modelo de reconhecimento nem de coleta: um alerta reconhecido antes de a fila
+    retroativa fechá-lo (resolvido_em = GREATEST(medido_em, reconhecido_em)) ou resolvido por coleta
+    aparece como campo divergente em resolvido_em. A constante N abaixo espelha AlertaService::N
+    (CLAUDE.md §12.1); se uma mudar, mude a outra.
 
 --log (opcional): o log do simulador (python -m renvia_sim historico ... > historico.log 2>&1). Lista os
 lotes que voltaram `duplicada` e se algum tinha transição esperada dentro do intervalo de medido_em deles.

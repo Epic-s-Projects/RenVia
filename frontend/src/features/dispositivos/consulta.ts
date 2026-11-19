@@ -35,13 +35,13 @@ export function useAlternarDispositivo() {
   )
 }
 
+const AFETADAS_PELO_TOKEN = [CHAVE_DISPOSITIVOS, ['lixeiras']] as const
+
 /**
  * CRIAR e ROTACIONAR devolvem o token EM CLARO, uma única vez. Por isso NÃO usam `useMutation`
  * (o cache de mutações reteria o segredo): a regra está em useEmissaoDeSegredo, compartilhada com a
  * senha temporária de usuário (Etapa 24).
  */
-const AFETADAS_PELO_TOKEN = [CHAVE_DISPOSITIVOS, ['lixeiras']] as const
-
 export function useEmissaoDeToken<V, R extends { token?: string }>(executar: (variaveis: V) => Promise<R>) {
   return useEmissaoDeSegredo(executar, AFETADAS_PELO_TOKEN)
 }

@@ -10,7 +10,6 @@ class DatabaseSeeder extends Seeder
     use WithoutModelEvents;
 
     /**
-     * Seed the application's database.
      * A ordem segue as dependências de FK.
      */
     public function run(): void

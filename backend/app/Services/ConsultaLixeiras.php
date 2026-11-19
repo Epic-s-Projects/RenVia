@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Consultas e regras de LEITURA do dashboard (Etapa 19): o que a listagem e o detalhe das lixeiras
- * mostram além do cadastro. Não grava nada e NÃO é usado pela ingestão de telemetria (o
- * TelemetriaService e o AlertaService não foram tocados).
+ * mostram além do cadastro. Só lê: não grava nada e a ingestão de telemetria (TelemetriaService e
+ * AlertaService) não depende dele.
  *
  * Por que em lote: a listagem de 20 lixeiras faz 3 consultas aqui (instalações, últimas leituras,
  * alertas abertos), e não 20 x 3. O número é travado por teste (LixeirasListagemTest).

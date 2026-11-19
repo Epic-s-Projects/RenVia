@@ -13,8 +13,10 @@ use Tests\TestCase;
 
 /**
  * Primeiro acesso (Etapa 24): conta criada (ou senha redefinida) por OUTRA pessoa nasce com
- * senha_definida_em NULL. Até o titular definir a própria senha (PUT /auth/senha, informando a
- * temporária), o backend só libera /auth/me, /auth/senha e /auth/logout; o resto é 403 senha_pendente.
+ * senha_definida_em NULL. Até o titular definir a própria senha, o backend só libera /auth/me,
+ * /auth/senha, /auth/primeiro-acesso e /auth/logout; o resto é 403 senha_pendente. Aqui a troca é
+ * feita por PUT /auth/senha, com a temporária como senha atual; o PUT /auth/primeiro-acesso (Etapa 27,
+ * sem redigitá-la) está em PrimeiroAcessoSemTemporariaTest.
  *
  * Tudo com login de verdade e cookie de sessão enviado ao servidor (usarCookieDeSessaoDe), como o
  * navegador faz, e contas criadas PELA API (como nascem de verdade).
@@ -86,7 +88,7 @@ class PrimeiroAcessoTest extends TestCase
         }
     }
 
-    /** Todas as rotas de usuário, sem lista mantida à mão: qualquer uma fora das três recusa. */
+    /** Todas as rotas de usuário, sem lista mantida à mão: qualquer uma fora de $livres (rotas da própria sessão, login e health) recusa. */
     public function test_nenhuma_rota_de_usuario_alem_das_tres_atende_a_conta_pendente(): void
     {
         $this->cadastrarOperador();
@@ -107,7 +109,7 @@ class PrimeiroAcessoTest extends TestCase
             $verificadas++;
         }
 
-        // Todas as rotas de usuário do inventário, menos as quatro do primeiro acesso (38 na Etapa 24; a quarta, Etapa 27).
+        // Piso do inventário atual: só garante que o laço acima não ficou vazio.
         $this->assertGreaterThanOrEqual(38, $verificadas);
     }
 

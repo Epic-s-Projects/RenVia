@@ -22,7 +22,8 @@ use Illuminate\Support\Facades\Gate;
  * não existe "resolver manualmente": com a lixeira ainda cheia, as próximas leituras o reabririam.
  *
  * Regras (decisões da Etapa 20):
- * - operador, admin e superadmin podem reconhecer (scope visivelPara: outra organização = 404);
+ * - operador e admin podem reconhecer (scope visivelPara: outra organização = 404); o superadmin
+ *   recebe 403 (Etapa 24);
  * - alerta já resolvido: 409 alerta_resolvido;
  * - reconhecimento repetido: 200, mantém o PRIMEIRO reconhecido_em (idempotente);
  * - reconhecido_em = GREATEST(agora, aberto_em): aberto_em é o medido_em da leitura que confirmou a

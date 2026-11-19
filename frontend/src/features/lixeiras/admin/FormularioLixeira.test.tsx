@@ -75,8 +75,7 @@ describe('criar: só o essencial na frente', () => {
     ])
   })
 
-  // Etapa 29: o texto da localização na criação mudou (agora há duas opções); o comportamento completo
-  // está em FormularioLixeira.localizacao.test.tsx.
+  // Só o texto-padrão; o comportamento completo das duas opções está em FormularioLixeira.localizacao.test.tsx.
   it('sem localização por padrão: avisa e explica que será definida no mapa (sem coordenadas inventadas)', () => {
     abrirCriacao()
     expect(dialogo().getByText('Localização não definida.')).toBeTruthy()

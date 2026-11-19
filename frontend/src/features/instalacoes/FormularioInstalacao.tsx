@@ -49,7 +49,7 @@ function Corpo({ lixeiraFixa, dispositivoFixo, aoFechar }: { lixeiraFixa?: numbe
   const lixeiraEscolhida = lixeiras.data?.find((l) => String(l.id) === lixeiraId) ?? null
   const dispositivoEscolhido = dispositivos.data?.find((d) => String(d.id) === dispositivoId) ?? null
 
-  // Só entra o que é da MESMA organização da outra ponta (regra de aplicação, §7).
+  // Só entra o que é da MESMA organização da outra ponta (regra de aplicação, CLAUDE.md §7).
   const opcoesLixeira = daMesmaOrganizacao(lixeiras.data ?? [], dispositivoEscolhido?.organizacao.id ?? null)
   const opcoesDispositivo = daMesmaOrganizacao(dispositivos.data ?? [], lixeiraEscolhida?.organizacao.id ?? null)
   const carregando = lixeiras.isPending || dispositivos.isPending

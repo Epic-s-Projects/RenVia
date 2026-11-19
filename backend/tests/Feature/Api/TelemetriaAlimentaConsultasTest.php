@@ -14,8 +14,8 @@ use Tests\TestCase;
  * (CLAUDE.md §2): mudar o conteúdo da lixeira e ver a mudança no dashboard.
  *
  * Também prova que as duas autenticações continuam independentes: o token do ESP32 funciona só em
- * /telemetria e a sessão do usuário só nas consultas. O TelemetriaService e o AlertaService não
- * foram alterados; os testes deles (TelemetriaServiceTest, AlertaServiceTest) seguem como estavam.
+ * /telemetria e a sessão do usuário só nas consultas. As regras de ingestão e de alerta em si são
+ * testadas em TelemetriaServiceTest e AlertaServiceTest.
  *
  * Relógio congelado em PreparaTelemetria::AGORA (2026-10-10T14:31:00Z).
  */

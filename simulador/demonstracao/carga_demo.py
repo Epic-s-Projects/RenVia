@@ -143,7 +143,7 @@ class MundoDeCenario:
         else:
             base = next(p0 + (p1 - p0) * (t_s - t0) / (t1 - t0) for (t0, p0), (t1, p1) in zip(pontos, pontos[1:]) if t0 <= t_s <= t1)
 
-        # Variação lenta (a lixeira não enche em linha reta): ±1 p.p., deterministica.
+        # Variação lenta (a lixeira não enche em linha reta): ±1 p.p., determinística.
         onda = 0.7 * math.sin(2 * math.pi * t_s / (5.3 * 3600) + self._fase[0]) + 0.4 * math.sin(2 * math.pi * t_s / (2.1 * 3600) + self._fase[1])
 
         return min(99.5, max(1.0, base + onda))

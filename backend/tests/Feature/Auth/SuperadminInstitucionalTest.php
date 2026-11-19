@@ -232,7 +232,7 @@ class SuperadminInstitucionalTest extends TestCase
         $this->assertErroApiSemDetalhes($como()->getJson("/api/v1/lixeiras/{$this->lixeiraB->id}"), 403, 'acesso_negado');
     }
 
-    /** O superadmin continua com a própria sessão (as três rotas do primeiro acesso). */
+    /** O superadmin continua com a própria sessão (as rotas /auth/*, que valem para todos os papéis). */
     public function test_superadmin_usa_a_propria_sessao(): void
     {
         $login = $this->login('super@teste.invalid')->assertOk()->assertJsonPath('usuario.papel', 'superadmin');

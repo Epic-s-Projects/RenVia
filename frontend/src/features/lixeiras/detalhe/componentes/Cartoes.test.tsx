@@ -84,7 +84,7 @@ describe('geometria e limiares', () => {
     expect(screen.getByText(/Histerese de 10 pontos/)).toBeTruthy()
   })
 
-  // Etapa 25: a localização saiu do cartão de Geometria e vive no CartaoLocalizacao (mesma regra).
+  // A localização não é do cartão de Geometria: vive no CartaoLocalizacao, com a regra única da sentinela (0, 0).
   it('coordenadas (0, 0) aparecem como "Sem coordenadas cadastradas"', () => {
     renderizar(<CartaoLocalizacao lixeira={lixeiraDetalhe()} />)
     expect(screen.getByText('Sem coordenadas cadastradas')).toBeTruthy()

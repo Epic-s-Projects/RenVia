@@ -241,5 +241,3 @@ function BotaoVisao({ ativo, onClick, rotulo, children }: { ativo: boolean; onCl
     </button>
   )
 }
-
-/** "Atualizado há 12 s", que conta. Só este componente re-renderiza a cada segundo. */

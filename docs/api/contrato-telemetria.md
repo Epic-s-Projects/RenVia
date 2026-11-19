@@ -999,7 +999,7 @@ Idêntica à do ESP32: `Authorization: Bearer <id>.<segredo>`. O backend **não 
 
 ### 13.3 O simulador deve imitar o firmware
 
-- Manter `boot_count` (persistir em arquivo, +1 a cada execução) e `sequencia` (0 a cada execução) por lixeira simulada.
+- Manter, por lixeira simulada, um `boot_count` por **campanha** de envio, persistido em arquivo, e uma `sequencia` que começa em 0 no início de cada campanha. O simulador **não** soma 1 a cada execução como o ESP32 faz a cada boot: o `boot_count` simulado é um *namespace* de idempotência, `max(último + 1, segundos desde 2026-01-01)`, e uma campanha interrompida é retomada com o mesmo valor (`CLAUDE.md` §11.2; `simulador/README.md`, seção sobre idempotência).
 - Enviar **bruto**: gerar `distancia_mm` plausível (não `ocupacao_pct`) e `rssi` plausível.
 - Tem relógio confiável, então pode usar `medido_em` absoluto, inclusive **retroativo** para popular histórico e gerar séries longas (análise de políticas de coleta). O limite retroativo de um dispositivo `simulado` é **2025-01-01T00:00:00Z**, e não os 30 dias dos dispositivos `real` (§7.2). A regra é escolhida por `dispositivos.tipo`, nunca pelo payload. O limite futuro continua 5 min. O lote de 50 ajuda a gerar histórico rápido.
 - **Gerar histórico longo em paralelo, um fluxo por dispositivo.** O rate limit (§4.3) é aplicado **por `dispositivo_id`**, então dispositivos diferentes não competem entre si. Rodar os dispositivos simulados **em sequência** multiplicaria o tempo total pelo número de lixeiras sem necessidade; o recomendado é um fluxo concorrente por dispositivo, cada um respeitando seus próprios 10 req/min (e o `Retry-After` em caso de 429).

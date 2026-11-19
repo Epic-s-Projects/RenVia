@@ -10,7 +10,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Alias "senha.definida" (Etapa 24). Roda DEPOIS de auth:sanctum e usuario.ativo, em toda rota de
- * usuário EXCETO /auth/me, /auth/senha e /auth/logout (o mínimo para concluir o primeiro acesso).
+ * usuário EXCETO /auth/me, /auth/senha, /auth/primeiro-acesso e /auth/logout (o mínimo para concluir
+ * o primeiro acesso).
  *
  * Enquanto usuarios.senha_definida_em for NULL (conta criada ou senha redefinida por outra pessoa),
  * responde 403 senha_pendente. A proteção real é esta; o React só usa precisa_trocar_senha de

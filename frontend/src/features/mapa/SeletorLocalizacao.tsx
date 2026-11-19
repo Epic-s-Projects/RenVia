@@ -245,7 +245,7 @@ function EscolhaDeCoordenadas({
 
 function Corpo({ alvo, aoFechar }: { alvo: AlvoLocalizacao; aoFechar: () => void }) {
   const usuario = useUsuario()
-  // O mapa mantém uma consulta de detalhe por lixeira: o diálogo fecha quando o servidor responde, sem esperar todas serem buscadas de novo.
+  // O PATCH invalida ['lixeiras'] (de onde o mapa lê as coordenadas): o diálogo fecha quando o servidor responde, sem esperar o refetch.
   const salvar = useAtualizarLixeira(alvo.id, { aguardarAtualizacao: false })
   const atual: Coordenadas = { latitude: alvo.latitude, longitude: alvo.longitude }
   const jaLocalizada = temLocalizacao(atual)

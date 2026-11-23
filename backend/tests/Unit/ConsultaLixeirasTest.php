@@ -20,6 +20,48 @@ class ConsultaLixeirasTest extends TestCase
         return CarbonImmutable::parse(self::AGORA);
     }
 
+    // ---- ocupação operacional (Etapa 35) ---------------------------------------------------------------------
+
+    private static function leitura(string $medidoEm, int $pct, string $dispositivo = 'simulado'): object
+    {
+        return (object) ['medido_em' => $medidoEm, 'ocupacao_pct' => $pct, 'dispositivo_tipo' => $dispositivo];
+    }
+
+    /** @return array<string, array{0: ?object, 1: ?string, 2: string, 3: array{valor_pct: ?int, base: string, referencia_em: ?string}}> */
+    public static function casosDeOcupacaoOperacional(): array
+    {
+        return [
+            'sem leitura' => [null, null, 'simulado', ['valor_pct' => null, 'base' => 'sem_leitura', 'referencia_em' => null]],
+            'sem leitura, mesmo com coleta, continua sem leitura' => [null, '2026-11-03 13:00:00+00', 'simulado', ['valor_pct' => null, 'base' => 'sem_leitura', 'referencia_em' => null]],
+            'sem coleta: vale a medição' => [self::leitura('2026-11-03 12:00:00+00', 95), null, 'simulado', ['valor_pct' => 95, 'base' => 'medicao', 'referencia_em' => '2026-11-03 12:00:00+00']],
+            'coleta ANTERIOR à medição (retroativa) não zera' => [self::leitura('2026-11-03 12:00:00+00', 95), '2026-11-03 11:00:00+00', 'simulado', ['valor_pct' => 95, 'base' => 'medicao', 'referencia_em' => '2026-11-03 12:00:00+00']],
+            'MESMO instante: vale a medição' => [self::leitura('2026-11-03 12:00:00.250000+00', 70), '2026-11-03 12:00:00.250000+00', 'simulado', ['valor_pct' => 70, 'base' => 'medicao', 'referencia_em' => '2026-11-03 12:00:00.250000+00']],
+            'coleta 1 microssegundo depois: posterior' => [self::leitura('2026-11-03 12:00:00.250000+00', 70), '2026-11-03 12:00:00.250001+00', 'simulado', ['valor_pct' => 0, 'base' => 'coleta_simulada', 'referencia_em' => '2026-11-03 12:00:00.250001+00']],
+            'simulada: coleta posterior zera' => [self::leitura('2026-11-03 12:00:00+00', 98), '2026-11-03 13:00:00+00', 'simulado', ['valor_pct' => 0, 'base' => 'coleta_simulada', 'referencia_em' => '2026-11-03 13:00:00+00']],
+            'real: coleta posterior NÃO confirma (valor nulo)' => [self::leitura('2026-11-03 12:00:00+00', 98, 'real'), '2026-11-03 13:00:00+00', 'real', ['valor_pct' => null, 'base' => 'anterior_a_coleta', 'referencia_em' => '2026-11-03 13:00:00+00']],
+            'sem dispositivo instalado: não confirmada' => [self::leitura('2026-11-03 12:00:00+00', 98), '2026-11-03 13:00:00+00', 'sem_dispositivo', ['valor_pct' => null, 'base' => 'anterior_a_coleta', 'referencia_em' => '2026-11-03 13:00:00+00']],
+            'medição simulada antiga, dispositivo real hoje: não zera' => [self::leitura('2026-11-03 12:00:00+00', 98, 'simulado'), '2026-11-03 13:00:00+00', 'real', ['valor_pct' => null, 'base' => 'anterior_a_coleta', 'referencia_em' => '2026-11-03 13:00:00+00']],
+            'medição real antiga, dispositivo simulado hoje: não zera' => [self::leitura('2026-11-03 12:00:00+00', 98, 'real'), '2026-11-03 13:00:00+00', 'simulado', ['valor_pct' => null, 'base' => 'anterior_a_coleta', 'referencia_em' => '2026-11-03 13:00:00+00']],
+            'medição de 0 % real é medição, não coleta' => [self::leitura('2026-11-03 14:00:00+00', 0), '2026-11-03 13:00:00+00', 'simulado', ['valor_pct' => 0, 'base' => 'medicao', 'referencia_em' => '2026-11-03 14:00:00+00']],
+        ];
+    }
+
+    /** @param  array{valor_pct: ?int, base: string, referencia_em: ?string}  $esperado */
+    #[DataProvider('casosDeOcupacaoOperacional')]
+    public function test_ocupacao_operacional(?object $ultima, ?string $coleta, string $origem, array $esperado): void
+    {
+        $this->assertSame($esperado, ConsultaLixeiras::ocupacaoOperacional($ultima, $coleta, $origem));
+    }
+
+    public function test_so_dois_dispositivos_simulados_zeram(): void
+    {
+        $this->assertTrue(ConsultaLixeiras::coletaSimulada('simulado', 'simulado'));
+
+        foreach ([['real', 'real'], ['real', 'simulado'], ['simulado', 'real'], ['simulado', 'sem_dispositivo'], [null, 'simulado']] as [$leitura, $atual]) {
+            $this->assertFalse(ConsultaLixeiras::coletaSimulada($leitura, $atual), (string) $leitura.' / '.$atual);
+        }
+    }
+
     // ---- conectividade -------------------------------------------------------------------------------
 
     /** O fator é uma constante nomeada (será ajustada depois dos testes com o ESP32 real) e vale 3. */

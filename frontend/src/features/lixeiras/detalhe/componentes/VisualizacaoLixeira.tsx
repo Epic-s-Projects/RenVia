@@ -4,6 +4,7 @@ import type { EstadoLixeira, LixeiraDetalhe } from '@/api/tipos'
 import { TempoRelativo } from '@/components/dominio/indicadores'
 import { usaMovimentoReduzido } from '@/lib/animacao'
 import { formatarDataHora } from '@/lib/tempo'
+import { type ComOcupacao, TEXTO_ESVAZIADA, visaoOcupacao } from '../../ocupacao'
 import { type Esquema, LARGURA_TOPO, calcularEsquema, larguraEm, ySuperficieDe } from '../geometria2d'
 import { Dado, Secao } from './Cartoes'
 
@@ -52,10 +53,17 @@ function caminhoDoCorpo(esquema: Pick<Esquema, 'yTopo' | 'yFundo'>, de: number, 
 /** Onda de 480 px (8 períodos de 60): o grupo desliza 60 px e recomeça, sem emenda. */
 const ONDA = 'M -120 0 ' + Array.from({ length: 10 }, () => 'q 15 -4 30 0 t 30 0').join(' ')
 
-export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe, 'codigo' | 'altura_util_mm' | 'zona_morta_mm' | 'ultima_leitura' | 'estado'> }) {
-  const leitura = lixeira.ultima_leitura
+export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe, 'codigo' | 'altura_util_mm' | 'zona_morta_mm' | 'ultima_leitura' | 'estado'> & Pick<ComOcupacao, 'ocupacao_operacional'> }) {
+  // Etapa 35: o desenho representa a ocupação OPERACIONAL. Só `medida` desenha a medição do sensor (material, feixe
+  // e distância). Depois de uma coleta (esvaziada/aguardando) NÃO se inventa distância nem se desenha o enchimento
+  // antigo: a última distância medida fica como texto histórico, na coluna de dados.
+  const visao = visaoOcupacao(lixeira)
+  const depoisDaColeta = visao.tipo === 'esvaziada' || visao.tipo === 'aguardando'
+  const ultimaLeitura = lixeira.ultima_leitura
+  const leitura = visao.tipo === 'medida' ? ultimaLeitura : null
   const ocupacao = leitura?.derivado.ocupacao_pct ?? null
   const distancia = leitura?.bruto.distancia_mm ?? null
+  const distanciaHistorica = ultimaLeitura?.bruto.distancia_mm ?? null
   const esquema = calcularEsquema({ alturaUtilMm: lixeira.altura_util_mm, zonaMortaMm: lixeira.zona_morta_mm, ocupacaoPct: ocupacao, distanciaMm: distancia })
 
   const uid = useId().replace(/:/g, '')
@@ -75,19 +83,39 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
   const fora = esquema.foraDaFaixa
 
   const titulo =
-    leitura === null
-      ? `Esquema da lixeira ${lixeira.codigo}: sem leitura`
-      : `Esquema da lixeira ${lixeira.codigo}: ocupação de ${ocupacao} %, distância medida de ${distancia} mm`
+    visao.tipo === 'esvaziada'
+      ? `Esquema da lixeira ${lixeira.codigo}: ocupação operacional de 0 %, definida por coleta simulada`
+      : visao.tipo === 'aguardando'
+        ? `Esquema da lixeira ${lixeira.codigo}: ocupação aguardando confirmação depois da coleta`
+        : leitura === null
+          ? `Esquema da lixeira ${lixeira.codigo}: sem leitura`
+          : `Esquema da lixeira ${lixeira.codigo}: ocupação de ${ocupacao} %, distância medida de ${distancia} mm`
   const descricao = esquema.valido
     ? `Corte lateral. Altura útil de ${lixeira.altura_util_mm} mm e zona morta de ${lixeira.zona_morta_mm} mm. ${
-        leitura === null
-          ? 'Ainda não há leitura.'
-          : `O sensor, na tampa, mediu ${distancia} mm até a superfície; a ocupação calculada pelo servidor é ${ocupacao} %.`
+        visao.tipo === 'esvaziada'
+          ? 'A lixeira simulada foi esvaziada por uma coleta; o 0 % é operacional, não uma medição do sensor.'
+          : visao.tipo === 'aguardando'
+            ? 'Há uma coleta depois da última medição; a ocupação atual ainda não foi confirmada.'
+            : leitura === null
+              ? 'Ainda não há leitura.'
+              : `O sensor, na tampa, mediu ${distancia} mm até a superfície; a ocupação calculada pelo servidor é ${ocupacao} %.`
       }`
     : (esquema.motivoInvalido ?? '')
 
   return (
     <Secao titulo="Como a ocupação é medida" icone={<Ruler className="size-4" />}>
+      {depoisDaColeta && (
+        <p className="-mt-1 mb-4 text-[13px] leading-relaxed text-muted-foreground" data-testid="esquema-depois-da-coleta">
+          {visao.tipo === 'esvaziada'
+            ? 'Ocupação operacional: 0 %. Definida pela coleta simulada, não por uma medição: o sensor não foi consultado.'
+            : 'Ocupação aguardando confirmação: houve uma coleta depois da última medição e o desenho não insinua nenhum nível.'}{' '}
+          {ultimaLeitura && (
+            <>
+              Última medição do sensor{distanciaHistorica !== null ? ` (distância de ${distanciaHistorica} mm)` : ''}: {ultimaLeitura.derivado.ocupacao_pct} %, antes da coleta.
+            </>
+          )}
+        </p>
+      )}
       <div className="grid items-center gap-6 md:grid-cols-[minmax(0,360px)_minmax(0,1fr)] md:gap-10">
         <div>
           <svg
@@ -259,14 +287,14 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
               </g>
             )}
 
-            {/* Sem leitura. */}
+            {/* Sem leitura, ou depois de uma coleta (esvaziada / aguardando): sem material, feixe nem distância. */}
             {esquema.valido && leitura === null && (
-              <g data-testid="esquema-sem-leitura">
-                <text x={X_CENTRO} y={esquema.yTopo + esquema.alturaPx / 2 - 2} textAnchor="middle" fontSize="15" fontWeight="700" fill={VERDE_CLARO}>
-                  Sem leitura
+              <g data-testid={depoisDaColeta ? 'esquema-depois-da-coleta-desenho' : 'esquema-sem-leitura'}>
+                <text x={X_CENTRO} y={esquema.yTopo + esquema.alturaPx / 2 - 2} textAnchor="middle" fontSize={visao.tipo === 'aguardando' ? 13 : 15} fontWeight="700" fill={VERDE_CLARO}>
+                  {visao.tipo === 'esvaziada' ? '0 % operacional' : visao.tipo === 'aguardando' ? 'Aguardando confirmação' : 'Sem leitura'}
                 </text>
                 <text x={X_CENTRO} y={esquema.yTopo + esquema.alturaPx / 2 + 15} textAnchor="middle" fontSize="10.5" fill={VERDE_CLARO}>
-                  ocupação desconhecida
+                  {visao.tipo === 'esvaziada' ? 'definido pela coleta simulada' : visao.tipo === 'aguardando' ? 'ocupação após a coleta' : 'ocupação desconhecida'}
                 </text>
               </g>
             )}
@@ -286,26 +314,32 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
         <div className="min-w-0 space-y-4">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3" data-testid="esquema-dados">
             <Dado
-              rotulo="Ocupação"
-              valor={ocupacao === null ? 'Sem leitura' : `${ocupacao} %`}
-              ausente={ocupacao === null}
-              dica="Calculada pelo servidor a partir da distância medida. O desenho só a representa."
+              rotulo={visao.tipo === 'esvaziada' ? 'Ocupação operacional' : 'Ocupação'}
+              valor={visao.tipo === 'esvaziada' ? '0 %' : visao.tipo === 'aguardando' ? 'Aguardando confirmação' : ocupacao === null ? 'Sem leitura' : `${ocupacao} %`}
+              ausente={visao.tipo !== 'esvaziada' && ocupacao === null}
+              dica={
+                visao.tipo === 'esvaziada'
+                  ? `${TEXTO_ESVAZIADA}: valor derivado da coleta, não uma medição do sensor.`
+                  : visao.tipo === 'aguardando'
+                    ? 'Há coleta depois da última medição: a ocupação atual é desconhecida até o dispositivo medir de novo.'
+                    : 'Calculada pelo servidor a partir da distância medida. O desenho só a representa.'
+              }
             />
             <Dado
-              rotulo="Distância medida"
-              valor={distancia === null ? '—' : distancia}
-              unidade={distancia === null ? undefined : 'mm'}
-              ausente={distancia === null}
-              dica="Do sensor até a superfície do conteúdo, exatamente como foi recebida (valor bruto)."
+              rotulo={depoisDaColeta ? 'Última distância medida' : 'Distância medida'}
+              valor={distanciaHistorica === null ? '—' : distanciaHistorica}
+              unidade={distanciaHistorica === null ? undefined : 'mm'}
+              ausente={distanciaHistorica === null}
+              dica={depoisDaColeta ? 'Do sensor até a superfície, na última medição, ANTES da coleta (valor bruto). Não há distância correspondente ao valor operacional.' : 'Do sensor até a superfície do conteúdo, exatamente como foi recebida (valor bruto).'}
             />
             <Dado rotulo="Altura útil" valor={lixeira.altura_util_mm} unidade="mm" dica="Do sensor até o fundo da lixeira vazia." />
             <Dado rotulo="Zona morta" valor={lixeira.zona_morta_mm} unidade="mm" dica="Faixa junto ao sensor onde ele não mede bem. Distância igual ou menor que ela é 100 %." />
             <div className="col-span-2">
-              <dt className="text-xs text-muted-foreground">Medido em</dt>
+              <dt className="text-xs text-muted-foreground">{depoisDaColeta ? 'Última medição em' : 'Medido em'}</dt>
               <dd className="mt-0.5 text-sm font-medium">
-                {leitura ? (
+                {ultimaLeitura ? (
                   <>
-                    {formatarDataHora(leitura.medido_em)} <TempoRelativo iso={leitura.medido_em} prefixo="·" className="font-normal text-muted-foreground" />
+                    {formatarDataHora(ultimaLeitura.medido_em)} <TempoRelativo iso={ultimaLeitura.medido_em} prefixo="·" className="font-normal text-muted-foreground" />
                   </>
                 ) : (
                   <span className="font-normal text-muted-foreground">Nenhuma leitura</span>

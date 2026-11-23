@@ -20,7 +20,13 @@ use Illuminate\Support\Facades\DB;
  *    JANELA_DEDUPLICACAO_S segundos, devolve a existente e não grava outra (duplo clique, reenvio);
  * 2. snapshot: ocupacao_antes e peso_antes_kg vêm da última leitura da lixeira (de TODAS as
  *    instalações) com medido_em <= ocorrida_em. Sem leitura: recusa (ocupacao_antes é NOT NULL e
- *    não se inventa dado, CLAUDE.md §5);
+ *    não se inventa dado, CLAUDE.md §5). ETAPA 35: `ocupacao_antes` é a ocupação OPERACIONAL imediatamente
+ *    antes da coleta, não "a última medição" a qualquer custo. Se já existe uma coleta ANTERIOR a esta
+ *    e POSTERIOR à última medição (duas coletas sem leitura no meio), a ocupação antes desta NÃO é a
+ *    medida (95 %): numa lixeira SIMULADA a operacional já era 0 % (primeira coleta), então grava 0 e
+ *    peso_antes_kg NULL; numa lixeira REAL ela é desconhecida e a coleta é recusada (422
+ *    sem_medicao_apos_coleta), porque a coluna é NOT NULL e não se inventa dado. Coletas já gravadas
+ *    não são reinterpretadas;
  * 3. grava a coleta (usuario_id = quem registrou; evento_id e tag_rfid_uid nulos);
  * 4. resolve os alertas abertos da lixeira com motivo_resolucao = 'coleta' (CLAUDE.md §12.1).
  *
@@ -37,7 +43,7 @@ class ColetaService
     public const JANELA_DEDUPLICACAO_S = 60;
 
     /**
-     * @return array{erro: 'sem_leitura'}|array{coleta_id: int, nova: bool}
+     * @return array{erro: 'sem_leitura'|'sem_medicao_apos_coleta'}|array{coleta_id: int, nova: bool}
      */
     public function registrarManual(Usuario $usuario, Lixeira $lixeira, CarbonImmutable $ocorridaEm): array
     {
@@ -59,15 +65,35 @@ class ColetaService
                 return ['coleta_id' => (int) $existente, 'nova' => false];
             }
 
-            $leitura = DB::table('leituras')
-                ->whereIn('instalacao_id', Instalacao::select('id')->where('lixeira_id', $lixeira->id))
-                ->where('medido_em', '<=', $ocorrida)
-                ->orderByDesc('medido_em')
-                ->orderByDesc('id')
-                ->first(['ocupacao_pct', 'peso_kg']);
+            $leitura = DB::table('leituras as le')
+                ->join('instalacoes as i', 'i.id', '=', 'le.instalacao_id')
+                ->join('dispositivos as d', 'd.id', '=', 'i.dispositivo_id')
+                ->where('i.lixeira_id', $lixeira->id)
+                ->where('le.medido_em', '<=', $ocorrida)
+                ->orderByDesc('le.medido_em')
+                ->orderByDesc('le.id')
+                ->first(['le.ocupacao_pct', 'le.peso_kg', 'le.medido_em', 'd.tipo as dispositivo_tipo']);
 
             if ($leitura === null) {
                 return ['erro' => 'sem_leitura'];
+            }
+
+            $ocupacaoAntes = $leitura->ocupacao_pct;
+            $pesoAntes = $leitura->peso_kg;
+
+            // Coleta anterior a esta e posterior à última medição (a dedup de 60 s já tirou as vizinhas).
+            $anterior = DB::table('coletas')->where('lixeira_id', $lixeira->id)->where('ocorrida_em', '<=', $ocorrida)->max('ocorrida_em');
+
+            if ($anterior !== null && CarbonImmutable::parse($anterior, 'UTC')->gt(CarbonImmutable::parse($leitura->medido_em, 'UTC'))) {
+                $origemAtual = DB::table('instalacoes as i')->join('dispositivos as d', 'd.id', '=', 'i.dispositivo_id')
+                    ->where('i.lixeira_id', $lixeira->id)->whereNull('i.encerrada_em')->value('d.tipo') ?? 'sem_dispositivo';
+
+                if (! ConsultaLixeiras::coletaSimulada($leitura->dispositivo_tipo, $origemAtual)) {
+                    return ['erro' => 'sem_medicao_apos_coleta'];
+                }
+
+                $ocupacaoAntes = 0;
+                $pesoAntes = null;
             }
 
             // Relógio do PHP para created_at/updated_at, como o AlertaService (CLAUDE.md §6.3).
@@ -80,8 +106,8 @@ class ColetaService
                 'tag_rfid_uid' => null,
                 'ocorrida_em' => $ocorrida,
                 'origem' => 'manual',
-                'ocupacao_antes' => $leitura->ocupacao_pct,
-                'peso_antes_kg' => $leitura->peso_kg,
+                'ocupacao_antes' => $ocupacaoAntes,
+                'peso_antes_kg' => $pesoAntes,
                 'created_at' => $agora,
                 'updated_at' => $agora,
             ]);

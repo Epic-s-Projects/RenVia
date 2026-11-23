@@ -151,6 +151,7 @@ class LixeiraController extends Controller
             $consulta->ultimasLeituras($ids)->get($lixeira->id),
             $consulta->alertasAbertos($ids)->get($lixeira->id, collect()),
             CarbonImmutable::now('UTC'),
+            $consulta->ultimasColetas($ids)->get($lixeira->id),
         )], $status, [], JSON_UNESCAPED_UNICODE);
     }
 }

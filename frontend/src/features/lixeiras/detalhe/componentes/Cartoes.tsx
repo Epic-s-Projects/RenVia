@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { formatarDataHora } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
 import { exemploDeCalculo, leituraDeOutroDispositivo, rotuloFirmware, rotuloPeso } from '../apresentacao'
+import { visaoOcupacao } from '../../ocupacao'
 
 export function Secao({
   titulo,
@@ -89,12 +90,18 @@ export function CartaoUltimaLeitura({ lixeira }: { lixeira: LixeiraDetalhe }) {
   }
   const { bruto, derivado } = leitura
   const outro = leituraDeOutroDispositivo(lixeira, leitura)
+  const depoisDaColeta = ['esvaziada', 'aguardando'].includes(visaoOcupacao(lixeira).tipo)
 
   return (
     <Secao titulo="Última leitura" icone={<History className="size-4" />}>
       <p className="-mt-1 mb-4 text-[13px] leading-relaxed text-muted-foreground">
         O dispositivo envia só medições. O RenVia calcula a ocupação e o peso a partir delas.
       </p>
+      {depoisDaColeta && (
+        <p className="-mt-2 mb-4 text-[13px] leading-relaxed text-muted-foreground" data-testid="ultima-leitura-anterior-a-coleta">
+          Esta é a última medição do sensor, feita <strong className="font-medium text-foreground">antes da coleta</strong>. Ela fica preservada no histórico e não é a ocupação operacional atual.
+        </p>
+      )}
 
       {/* Bruto: o que o sensor mediu */}
       <div className="rounded-lg border border-border bg-background p-4">
@@ -328,8 +335,8 @@ export function CartaoGeometria({ lixeira }: { lixeira: LixeiraDetalhe }) {
         </table>
       </div>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        Histerese de {limiares.histerese_pct} pontos: depois de aberto, o alerta só fecha quando a ocupação cai abaixo do limiar de fechamento. Abrir e
-        fechar exigem 3 leituras seguidas.
+        Histerese de {limiares.histerese_pct} pontos: depois de aberto, o alerta só fecha quando a ocupação cai abaixo do limiar de fechamento. Uma
+        única leitura válida já abre ou fecha o alerta.
       </p>
 
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border/70 pt-4">

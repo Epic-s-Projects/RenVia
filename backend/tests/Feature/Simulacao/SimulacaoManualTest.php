@@ -353,6 +353,21 @@ class SimulacaoManualTest extends TestCase
         $this->assertSame(1, $this->leiturasDa($this->instalacaoNova)->count());
     }
 
+    public function test_coleta_com_horario_futuro_barra_o_envio_para_a_leitura_nao_ficar_retroativa(): void
+    {
+        // A coleta manual aceita ocorrida_em até 5 min à frente. Uma leitura simulada "agora" ficaria ANTES da
+        // fronteira do AlertaService (que inclui a coleta) e seria gravada sem avaliar alertas.
+        DB::table('coletas')->insert([
+            'lixeira_id' => $this->nova->id, 'usuario_id' => $this->adminA->id, 'ocorrida_em' => CarbonImmutable::now('UTC')->addMinutes(3)->format('Y-m-d\TH:i:s.u\Z'),
+            'origem' => 'manual', 'ocupacao_antes' => 50,
+        ]);
+
+        $corpo = $this->assertErroApi($this->enviar($this->nova, ['ocupacao_pct' => 95]), 409, 'leitura_anterior_a_mais_recente');
+
+        $this->assertObjectHasProperty('leitura_mais_recente_em', $corpo->erro->detalhes);
+        $this->assertSame(0, $this->leiturasDa($this->instalacaoNova)->count());
+    }
+
     // ---- validação do corpo -------------------------------------------------------------------------------------
 
     /** @return array<string, array{0: array<string, mixed>}> */
@@ -412,67 +427,73 @@ class SimulacaoManualTest extends TestCase
         $this->assertSame(1.01, $item['resolucao_pct']);
     }
 
-    // ---- alertas: processamento real, progresso do debounce -----------------------------------------------------------
+    // ---- alertas: processamento real (Etapa 34: UMA leitura abre ou fecha) ---------------------------------------------
 
-    public function test_tres_leituras_acima_do_limiar_abrem_os_alertas_pelo_servico_real_e_o_progresso_acompanha(): void
+    public function test_uma_leitura_acima_do_limiar_abre_os_alertas_imediatamente_pelo_servico_real(): void
     {
-        $primeira = $this->enviar($this->nova, ['ocupacao_pct' => 95])->assertCreated()->json('alertas');
-        $this->assertSame('normal', $primeira['estado']);
-        $this->assertSame(3, $primeira['debounce_n']);
-        $this->assertSame(['aberto' => false, 'limiar_abre' => 90, 'limiar_fecha' => 85, 'seguidas_acima' => 1, 'seguidas_abaixo' => 0, 'faltam_para_abrir' => 2, 'faltam_para_fechar' => null], $primeira['nivel_critico']);
-        $this->assertSame(['aberto' => false, 'limiar_abre' => 70, 'limiar_fecha' => 65, 'seguidas_acima' => 1, 'seguidas_abaixo' => 0, 'faltam_para_abrir' => 2, 'faltam_para_fechar' => null], $primeira['nivel_atencao']);
-        $this->assertSame(0, DB::table('alertas')->count(), 'uma leitura só não abre alerta: é o debounce');
+        $r = $this->enviar($this->nova, ['ocupacao_pct' => 95])->assertCreated();
+        $alertas = $r->json('alertas');
 
-        $segunda = $this->enviar($this->nova, ['ocupacao_pct' => 95])->assertCreated()->json('alertas');
-        $this->assertSame(1, $segunda['nivel_critico']['faltam_para_abrir']);
-        $this->assertSame(0, DB::table('alertas')->count());
+        $this->assertSame('critico', $alertas['estado']);
+        $this->assertSame(['aberto' => true, 'limiar_abre' => 90, 'limiar_fecha' => 85], $alertas['nivel_critico']);
+        $this->assertSame(['aberto' => true, 'limiar_abre' => 70, 'limiar_fecha' => 65], $alertas['nivel_atencao']);
+        $this->assertArrayNotHasKey('debounce_n', $alertas);
+        $this->assertArrayNotHasKey('seguidas_acima', $alertas['nivel_critico']);
+        $this->assertArrayNotHasKey('faltam_para_abrir', $alertas['nivel_critico']);
 
-        $terceira = $this->enviar($this->nova, ['ocupacao_pct' => 95])->assertCreated();
-        $this->assertSame('critico', $terceira->json('alertas.estado'));
-        $this->assertTrue($terceira->json('alertas.nivel_critico.aberto'));
-        $this->assertNull($terceira->json('alertas.nivel_critico.faltam_para_abrir'));
-        $this->assertSame(3, $terceira->json('alertas.nivel_critico.faltam_para_fechar'));
-
-        // Quem abriu foi o AlertaService, dentro do TelemetriaService: o alerta aponta para a 3ª leitura.
-        $alertas = DB::table('alertas')->where('lixeira_id', $this->nova->id)->orderBy('tipo')->get();
-        $this->assertSame(['nivel_atencao', 'nivel_critico'], $alertas->pluck('tipo')->all());
-        $this->assertSame([$terceira->json('leitura.id')], $alertas->pluck('leitura_abertura_id')->unique()->map(fn ($i) => (int) $i)->all());
-        $this->assertSame(95, (int) $alertas->first()->valor_disparo);
+        // Quem abriu foi o AlertaService, dentro do TelemetriaService: o alerta aponta para ESTA leitura.
+        $registrados = DB::table('alertas')->where('lixeira_id', $this->nova->id)->orderBy('tipo')->get();
+        $this->assertSame(['nivel_atencao', 'nivel_critico'], $registrados->pluck('tipo')->all());
+        $this->assertSame([$r->json('leitura.id')], $registrados->pluck('leitura_abertura_id')->unique()->map(fn ($i) => (int) $i)->all());
+        $this->assertSame(95, (int) $registrados->first()->valor_disparo);
     }
 
-    public function test_tres_leituras_abaixo_do_fechamento_resolvem_por_histerese(): void
+    /** A sequência de demonstração: 50 → 75 → 95 → 30, cada leitura mudando o estado na hora. */
+    public function test_a_sequencia_de_demonstracao_muda_o_estado_a_cada_leitura(): void
     {
-        foreach (range(1, 3) as $_) {
-            $this->enviar($this->nova, ['ocupacao_pct' => 95])->assertCreated();
+        $estados = [];
+        foreach ([50, 75, 95, 30] as $pct) {
+            $estados[$pct] = $this->enviar($this->nova, ['ocupacao_pct' => $pct])->assertCreated()->json('alertas.estado');
         }
+
+        $this->assertSame([50 => 'normal', 75 => 'atencao', 95 => 'critico', 30 => 'normal'], $estados);
+        $this->assertSame(0, DB::table('alertas')->whereNull('resolvido_em')->count());
+        $this->assertSame(['histerese', 'histerese'], DB::table('alertas')->orderBy('tipo')->pluck('motivo_resolucao')->all());
+    }
+
+    public function test_uma_leitura_abaixo_do_fechamento_resolve_por_histerese_e_a_faixa_de_histerese_mantem(): void
+    {
+        $this->enviar($this->nova, ['ocupacao_pct' => 95])->assertCreated();
         $this->assertSame(2, DB::table('alertas')->whereNull('resolvido_em')->count());
 
-        $meio = $this->enviar($this->nova, ['ocupacao_pct' => 10])->assertCreated()->json('alertas');
-        $this->assertSame(2, $meio['nivel_critico']['faltam_para_fechar']);
-        $this->enviar($this->nova, ['ocupacao_pct' => 10])->assertCreated();
-        $ultima = $this->enviar($this->nova, ['ocupacao_pct' => 10])->assertCreated()->json('alertas');
+        // 87 % está entre 85 e 90: o crítico continua aberto (histerese).
+        $this->assertSame('critico', $this->enviar($this->nova, ['ocupacao_pct' => 87])->assertCreated()->json('alertas.estado'));
+        // 80 % fecha o crítico (< 85) e mantém a atenção (>= 65).
+        $this->assertSame('atencao', $this->enviar($this->nova, ['ocupacao_pct' => 80])->assertCreated()->json('alertas.estado'));
+        $this->assertSame(['nivel_atencao'], DB::table('alertas')->whereNull('resolvido_em')->pluck('tipo')->all());
+        // 60 % fecha a atenção.
+        $ultima = $this->enviar($this->nova, ['ocupacao_pct' => 60])->assertCreated()->json('alertas');
 
         $this->assertSame('normal', $ultima['estado']);
         $this->assertSame(0, DB::table('alertas')->whereNull('resolvido_em')->count());
         $this->assertSame(['histerese', 'histerese'], DB::table('alertas')->pluck('motivo_resolucao')->all());
     }
 
-    public function test_o_detalhe_traz_o_progresso_antes_de_enviar(): void
+    public function test_o_detalhe_traz_a_situacao_dos_alertas_antes_de_enviar(): void
     {
-        $this->enviar($this->nova, ['ocupacao_pct' => 75])->assertCreated();
         $this->enviar($this->nova, ['ocupacao_pct' => 75])->assertCreated();
 
         $detalhe = $this->como($this->adminA)->getJson("/api/v1/simulacao/lixeiras/{$this->nova->id}")->assertOk()->json('lixeira');
 
-        $this->assertSame(2, $detalhe['historico']['total_leituras']);
+        $this->assertSame(1, $detalhe['historico']['total_leituras']);
         $this->assertSame(75, $detalhe['ultima_leitura']['ocupacao_pct']);
-        $this->assertSame(2, $detalhe['alertas']['nivel_atencao']['seguidas_acima']);
-        $this->assertSame(1, $detalhe['alertas']['nivel_atencao']['faltam_para_abrir']);
-        $this->assertSame(0, $detalhe['alertas']['nivel_critico']['seguidas_acima']);
+        $this->assertSame('atencao', $detalhe['alertas']['estado']);
+        $this->assertTrue($detalhe['alertas']['nivel_atencao']['aberto']);
+        $this->assertFalse($detalhe['alertas']['nivel_critico']['aberto']);
     }
 
-    /** O progresso usa os limiares DA LIXEIRA, não números fixos. */
-    public function test_o_progresso_respeita_os_limiares_configurados_da_lixeira(): void
+    /** A situação usa os limiares DA LIXEIRA, não números fixos. */
+    public function test_a_situacao_respeita_os_limiares_configurados_da_lixeira(): void
     {
         $this->nova->forceFill(['limiar_atencao' => 50, 'limiar_critico' => 60, 'histerese_pct' => 5])->save();
 
@@ -480,8 +501,9 @@ class SimulacaoManualTest extends TestCase
 
         $this->assertSame(50, $r['nivel_atencao']['limiar_abre']);
         $this->assertSame(45, $r['nivel_atencao']['limiar_fecha']);
-        $this->assertSame(1, $r['nivel_atencao']['seguidas_acima']);
-        $this->assertSame(0, $r['nivel_critico']['seguidas_acima']);
+        $this->assertTrue($r['nivel_atencao']['aberto']);
+        $this->assertFalse($r['nivel_critico']['aberto']);
+        $this->assertSame('atencao', $r['estado']);
     }
 
     // ---- o TelemetriaService é o único caminho ---------------------------------------------------------------------------

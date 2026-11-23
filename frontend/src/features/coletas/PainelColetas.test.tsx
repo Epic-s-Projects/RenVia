@@ -71,6 +71,34 @@ describe('registro de coleta manual', () => {
     expect(aviso.textContent).not.toMatch(/sem_leitura/)
   })
 
+  it('422 sem_medicao_apos_coleta (lixeira real, 2ª coleta sem medição no meio): mostra a mensagem do servidor, não grava nada', async () => {
+    const vistas = preparar(() => erroApi(422, 'sem_medicao_apos_coleta', 'Esta lixeira real já tem uma coleta registrada depois da última medição. Para registrar outra coleta, é necessária uma nova medição do dispositivo após a coleta anterior.'))
+    fireEvent.click(await screen.findByRole('button', { name: /Registrar coleta/ }))
+    const aviso = await screen.findByRole('alert')
+    expect(aviso.textContent).toMatch(/Falta uma nova medição para registrar outra coleta/)
+    expect(aviso.textContent).toMatch(/necessária uma nova medição do dispositivo após a coleta anterior/)
+    expect(aviso.textContent).not.toMatch(/sem_medicao_apos_coleta/)
+    expect(postsFeitos(vistas)).toBe(1)
+    expect(screen.queryByText(/Coleta registrada em/)).toBeNull()
+  })
+
+  it.each([
+    ['simulado', /simulada.*0 %.*valor derivado da coleta, não uma\s+leitura do sensor/s],
+    ['real', /real.*não cria leitura nem zera a ocupação.*aguardando confirmação/s],
+  ] as const)('explica o efeito da coleta numa lixeira %s', async (origem, esperado) => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([historico])
+    renderizar(<PainelColetas lixeira={lixeiraDetalhe({ origem })} alertasAbertos={[]} />)
+    expect((await screen.findByTestId('efeito-da-coleta')).textContent).toMatch(esperado)
+  })
+
+  it('sem dispositivo instalado, não promete nenhum efeito sobre a ocupação', async () => {
+    simularRede([historico])
+    renderizar(<PainelColetas lixeira={lixeiraDetalhe({ origem: 'sem_dispositivo' })} alertasAbertos={[]} />)
+    await screen.findByRole('button', { name: /Registrar coleta/ })
+    expect(screen.queryByTestId('efeito-da-coleta')).toBeNull()
+  })
+
   it('422 de validação do horário aparece junto ao campo', async () => {
     preparar(() => erroApi(422, 'validacao_falhou', 'inválido', { ocorrida_em: ['ocorrida_em deve estar entre 30 dias atrás e 5 minutos à frente.'] }))
     fireEvent.click(await screen.findByRole('button', { name: /Registrar coleta/ }))

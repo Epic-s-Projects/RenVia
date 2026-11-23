@@ -1,5 +1,6 @@
 import type { EstadoLixeira, LixeiraResumo, Origem } from '@/api/tipos'
 import { type ConectividadeOuSem, type Filtros, conectividadeDe, filtrar } from '@/features/lixeiras/apresentacao'
+import { valorOperacional, visaoOcupacao } from '@/features/lixeiras/ocupacao'
 import { type Coordenadas, temLocalizacao } from './localizacao'
 
 /**
@@ -21,8 +22,9 @@ export interface PinoMapa extends Coordenadas {
   estado: EstadoLixeira
   conectividade: ConectividadeOuSem
   origem: Origem
-  /** Ocupação da última medição. `null` = sem leitura. */
+  /** Ocupação OPERACIONAL (Etapa 35), a mesma da listagem. `null` = sem leitura ou aguardando confirmação. */
   ocupacao: number | null
+  situacaoOcupacao: 'medida' | 'esvaziada' | 'aguardando' | 'sem_leitura'
 }
 
 /** Filtro da tela: todas, só as com localização, ou só as sem. */
@@ -75,6 +77,7 @@ export function pinosDe(lixeiras: readonly LixeiraResumo[], coordenadas: Readonl
   for (const l of lixeiras) {
     const c = coordenadas.get(l.id)
     if (!temLocalizacao(c)) continue
+    const visao = visaoOcupacao(l)
     pinos.push({
       id: l.id,
       codigo: l.codigo,
@@ -83,7 +86,8 @@ export function pinosDe(lixeiras: readonly LixeiraResumo[], coordenadas: Readonl
       estado: l.estado,
       conectividade: conectividadeDe(l),
       origem: l.origem,
-      ocupacao: l.ultima_leitura?.ocupacao_pct ?? null,
+      ocupacao: valorOperacional(visao),
+      situacaoOcupacao: visao.tipo,
     })
   }
   return pinos

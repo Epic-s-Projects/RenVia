@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from 'react'
 import type { EstadoLixeira, Limiares } from '@/api/tipos'
 import { useNumeroAnimado } from '@/lib/animacao'
 import { cn } from '@/lib/utils'
+import { TEXTO_AGUARDANDO, TEXTO_ESVAZIADA, type VisaoOcupacao, textoUltimaMedicao, valorOperacional } from '../../ocupacao'
 
 const COR: Record<EstadoLixeira, string> = {
   normal: 'bg-barra-normal',
@@ -11,17 +12,24 @@ const COR: Record<EstadoLixeira, string> = {
 
 /**
  * Ocupação em destaque: número grande que transita entre leituras e barra com os limiares da lixeira
- * marcados (abre e fecha). Cor pelo ESTADO da API, não por um limiar fixo. Sem leitura: "Sem leitura".
+ * marcados (abre e fecha). Cor pelo ESTADO da API, não por um limiar fixo.
+ *
+ * O valor mostrado é a ocupação OPERACIONAL (Etapa 35, calculada pelo Laravel), em quatro casos:
+ *  - `medida`: o número da última medição;
+ *  - `esvaziada`: 0 % derivado de uma coleta SIMULADA, rotulado como tal, com a última medição ao lado;
+ *  - `aguardando`: coleta REAL depois da última medição: nenhum número (nunca o antigo, nunca 0 %), só o aviso;
+ *  - `sem_leitura`: "Sem leitura".
  */
 export const MedidorOcupacao = memo(function MedidorOcupacao({
-  valor,
+  visao,
   estado,
   limiares,
 }: {
-  valor: number | null
+  visao: VisaoOcupacao
   estado: EstadoLixeira
   limiares: Limiares
 }) {
+  const valor = valorOperacional(visao)
   const [exibido, setExibido] = useState(0)
   useEffect(() => {
     const quadro = requestAnimationFrame(() => setExibido(valor ?? 0))
@@ -36,18 +44,34 @@ export const MedidorOcupacao = memo(function MedidorOcupacao({
     { v: limiares.critico.abre, rotulo: 'crítico', cor: 'bg-barra-critico' },
   ]
 
+  const esvaziada = visao.tipo === 'esvaziada'
+  const aguardando = visao.tipo === 'aguardando'
+  const historica = esvaziada || aguardando ? textoUltimaMedicao(visao.ultimaMedicao) : null
+  const rotuloDaBarra = aguardando ? TEXTO_AGUARDANDO : valor === null ? 'Sem leitura de ocupação' : esvaziada ? `Ocupação operacional 0 %, ${TEXTO_ESVAZIADA.toLowerCase()}` : 'Ocupação'
+
   return (
-    <div>
-      {valor === null ? (
+    <div data-testid="medidor-ocupacao" data-base={visao.tipo}>
+      {esvaziada && <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-marca-suave uppercase">{TEXTO_ESVAZIADA}</p>}
+      {valor !== null ? (
+        <p className="leading-none text-forte">
+          <span className="font-heading text-[64px] font-semibold tracking-tight tabular-nums sm:text-[76px]">{numero}</span>
+          <span className="ml-1 text-2xl font-medium text-muted-foreground">%</span>
+          <span className="sr-only">{esvaziada ? ' de ocupação operacional, definida pela coleta simulada' : ' de ocupação'}</span>
+        </p>
+      ) : aguardando ? (
+        <p className="flex flex-col leading-tight">
+          <span className="text-[30px] leading-tight font-semibold text-marca-suave sm:text-[34px]">{TEXTO_AGUARDANDO}</span>
+          <span className="mt-1 text-sm text-muted-foreground">Aguardando uma nova medição do dispositivo.</span>
+        </p>
+      ) : (
         <p className="flex flex-col leading-tight">
           <span className="text-[34px] font-semibold text-marca-suave">Sem leitura</span>
           <span className="mt-1 text-sm text-muted-foreground">ocupação desconhecida</span>
         </p>
-      ) : (
-        <p className="leading-none text-forte">
-          <span className="font-heading text-[64px] font-semibold tracking-tight tabular-nums sm:text-[76px]">{numero}</span>
-          <span className="ml-1 text-2xl font-medium text-muted-foreground">%</span>
-          <span className="sr-only"> de ocupação</span>
+      )}
+      {historica && (
+        <p className="mt-2 text-[13px] text-muted-foreground" data-testid="ultima-medicao-historica">
+          {historica}
         </p>
       )}
 
@@ -55,7 +79,7 @@ export const MedidorOcupacao = memo(function MedidorOcupacao({
         <div
           className={cn('h-3.5 overflow-hidden rounded-full bg-trilho', valor === null && 'hachura')}
           role={valor === null ? 'img' : 'meter'}
-          aria-label={valor === null ? 'Sem leitura de ocupação' : 'Ocupação'}
+          aria-label={rotuloDaBarra}
           aria-valuemin={valor === null ? undefined : 0}
           aria-valuemax={valor === null ? undefined : 100}
           aria-valuenow={valor ?? undefined}

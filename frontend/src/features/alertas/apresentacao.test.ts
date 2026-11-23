@@ -58,6 +58,8 @@ describe('rotuloMotivo', () => {
   it('traduz os motivos conhecidos e não inventa os desconhecidos', () => {
     expect(rotuloMotivo('histerese')).toMatch(/limiar de fechamento/)
     expect(rotuloMotivo('coleta')).toMatch(/coleta/)
+    expect(rotuloMotivo('manual')).toBe('Regularizado por manutenção, sem nova medição nem coleta')
+    expect(rotuloMotivo('manual')).not.toMatch(/manualmente/i)
     expect(rotuloMotivo('outro_motivo')).toBe('Resolvido (outro_motivo)')
   })
 })

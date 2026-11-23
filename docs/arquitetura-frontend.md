@@ -831,7 +831,7 @@ O maior diretório (37 arquivos versionados: 21 de código, incluindo `mapa.css`
 
 ### 11.10 `features/simulacao/`
 
-`SimulacaoPage.tsx`, `ControleDeOcupacao.tsx`, `ProgressoDoDebounce.tsx`, `consulta.ts`, `ocupacao.ts`, `progresso.ts`. Só o **admin**. Veja a seção 13.6.
+`SimulacaoPage.tsx`, `ControleDeOcupacao.tsx`, `SituacaoDosAlertas.tsx`, `consulta.ts`, `ocupacao.ts`. Só o **admin**. Veja a seção 13.6. (`ProgressoDoDebounce.tsx` e `progresso.ts` foram removidos na Etapa 34, com o debounce.)
 
 ---
 
@@ -1084,7 +1084,7 @@ Pontos para defender:
 - **Estado ≠ conectividade.** `SeloEstado` (alertas) e `IndicadorConectividade` (`ultimo_contato_em`) são independentes; "em alerta e sem comunicação" ganha destaque (`emAlertaSemComunicacao`).
 - **`ultima_leitura: null` → "Sem leitura"**, nunca 0 %.
 - **Origem real × simulado** aparece pela **forma** do selo.
-- A API devolve o **estado já calculado** (a partir de alertas com histerese e debounce); o frontend não deriva estado da ocupação.
+- A API devolve o **estado já calculado** (a partir de alertas com histerese; desde a Etapa 34, uma leitura basta para abrir ou fechar); o frontend não deriva estado da ocupação.
 
 ### 13.3 Detalhe da lixeira e gráfico de histórico
 
@@ -1101,6 +1101,15 @@ Arquivos: `lixeiras/detalhe/DetalheLixeiraPage.tsx`, `detalhe/consulta.ts`, `his
 6. `GraficoOcupacao` (Recharts) desenha área/linha, as faixas dos limiares (vindos da lixeira, **nunca fixos no código**) e uma tabela alternativa acessível ("Ver como tabela", 100 mais recentes). Acima de 300 pontos não há animação de entrada.
 
 **Limitação conhecida:** a lista do período inteiro é carregada no navegador (até 40 páginas de 500, `MAX_PAGINAS_LEITURAS`); suficiente para 31 dias a cada 15 min (~3 mil leituras, 6 páginas).
+
+**Ocupação operacional depois de uma coleta (Etapa 35; substitui a apresentação da Etapa 33).** O Laravel manda `ocupacao_operacional` (`valor_pct`, `base`, `referencia_em`) ao lado de `ultima_leitura`; **nenhuma tela compara a data da medição com a da coleta** nem olha o tipo do dispositivo: `features/lixeiras/ocupacao.ts` só traduz o campo em `VisaoOcupacao` (`medida`, `esvaziada`, `aguardando`, `sem_leitura`), e todas as telas usam essa mesma visão, então listagem, detalhe, mapa e esquema 2D não divergem.
+
+- **Lixeira SIMULADA** (`coleta_simulada`): o valor grande é **0 %**, com o rótulo "Esvaziada por coleta simulada" e, discreto, "Última medição antes da coleta: 98%". O 98 % **não** é mais a ocupação mostrada. O aviso do detalhe (`AvisoOcupacao`) diz que o 0 % é um valor operacional derivado da coleta, **não uma medição do HC-SR04**.
+- **Lixeira REAL** (`anterior_a_coleta`): **"Ocupação aguardando confirmação"**, sem número (nem 0 % nem o 98 % antigo), com "Última medição antes da coleta: 98%" ao lado; o aviso explica que os alertas foram encerrados pela coleta e que **Normal** significa só "sem alertas abertos", não esvaziamento confirmado. No mapa o pino mostra "?".
+- **Medidor e esquema 2D:** depois da coleta o esquema **não desenha enchimento, feixe nem caixa de distância** (nada é inventado para o 0 %); a última distância medida aparece como texto ("Última distância medida: … mm, antes da coleta"). Fora disso, o esquema é o de sempre.
+- **Listagem** (tabela, cartão), **ordenação "Maior ocupação"**, **mapa** (pino, texto acessível, resumo) e o **simulador** usam o valor operacional; a **fila de prioridades** não muda (só tem lixeiras com alerta aberto, e mostra a última medição rotulada como tal). O **cartão "Última leitura"** e o histórico seguem mostrando a medição, com uma nota de que ela é anterior à coleta; o **gráfico** só tem medições (uma nota diz que a coleta e o 0 % operacional não são pontos da série).
+- **Painel de coletas:** explica o efeito conforme a origem (simulada → 0 %; real → aguardando) e trata o 422 `sem_medicao_apos_coleta` (2ª coleta real sem medição no meio) com a mensagem "Falta uma nova medição para registrar outra coleta" (limitação provisória do MVP, `CLAUDE.md` §15, item 35).
+- Registrar uma coleta invalida `['lixeiras']`, então tudo atualiza sem recarregar. Testes: `ocupacao.test.ts`, `OcupacaoOperacional.test.tsx` (as fixtures de `test/fabricas.ts` espelham a regra do servidor só para os testes), `PainelColetas.test.tsx`, `Simulacao.test.tsx`.
 
 ### 13.4 Cadastro de lixeira
 
@@ -1137,13 +1146,13 @@ Arquivos: `instalacoes/FormularioInstalacao.tsx`, `consulta.ts`, `elegibilidade.
 
 Para que serve: demonstrar o dashboard reagindo sem hardware. **Decisão documentada** (`CLAUDE.md` §13, Etapa 30; `docs/api/contrato-simulacao.md`).
 
-Arquivos: `simulacao/SimulacaoPage.tsx`, `ControleDeOcupacao.tsx`, `ProgressoDoDebounce.tsx`, `consulta.ts`, `ocupacao.ts`, `progresso.ts`.
+Arquivos: `simulacao/SimulacaoPage.tsx`, `ControleDeOcupacao.tsx`, `SituacaoDosAlertas.tsx`, `consulta.ts`, `ocupacao.ts`.
 
 ```
 Admin escolhe a lixeira e a ocupação DESEJADA (0 a 100)
   │
   ├─ GET /api/v1/simulacao/lixeiras ............. lista elegível (servidor decide)
-  ├─ GET /api/v1/simulacao/lixeiras/{id} ......... detalhe + progresso do debounce
+  ├─ GET /api/v1/simulacao/lixeiras/{id} ......... detalhe + situação dos alertas (estado e limites)
   │
   ├─ "Enviar leitura" → POST /api/v1/simulacao/lixeiras/{id}/leituras
   │        corpo: SÓ { "ocupacao_pct": 95 }   (cookie de sessão + X-XSRF-TOKEN; SEM token de dispositivo)
@@ -1152,19 +1161,19 @@ Admin escolhe a lixeira e a ocupação DESEJADA (0 a 100)
   │     converte a ocupação em distância (Lixeira::distanciaPara)
   │     decide sozinho boot_count, sequência, horário, dispositivo, origem
   │     chama o MESMO TelemetriaService de qualquer dispositivo
-  │        (validação, derivados, idempotência, AlertaService com histerese e debounce)
+  │        (validação, derivados, idempotência, AlertaService com histerese e UMA leitura)
   │
-  └─ 201 { leitura: {pedida, gravada, distancia_mm, exata}, alertas: {progresso} }
+  └─ 201 { leitura: {pedida, gravada, distancia_mm, exata}, alertas: {estado, nivel_*: {aberto, limites}} }
         useAcaoAdm invalida ['simulacao'], ['lixeiras'], ['alertas']
-        → listagem, detalhe e alertas se atualizam; o resultado e o progresso
-          do debounce aparecem na hora
+        → listagem, detalhe e alertas se atualizam; o resultado e a situação
+          dos alertas (já com o efeito da leitura) aparecem na hora
 ```
 
 O que a tela garante (**Implementado**):
 
 - O corpo enviado é **só** `{ ocupacao_pct }`: o navegador **não escolhe** `boot_count`, `sequencia`, horário, dispositivo nem origem (testado em `Simulacao.test.tsx`).
-- A ocupação mostrada como **"Pedida"** nunca é apresentada como estado; o **estado** e o progresso vêm do Laravel (`alertas.estado`).
-- **Progresso do debounce:** o alerta só abre com **3 leituras seguidas** acima do limiar (`CLAUDE.md` §12.1); por isso **uma leitura isolada de 95 % normalmente não abre o alerta**, e a tela explica "Faltam 2 leituras seguidas a partir de 90 % para abrir" (`progresso.ts`, com pontos e texto, sem depender de cor).
+- A ocupação mostrada como **"Pedida"** nunca é apresentada como estado; o **estado** e a situação dos alertas vêm do Laravel (`alertas.estado`, e o Aberto/Fechado de cada nível).
+- **Situação dos alertas (Etapa 34):** **uma leitura válida abre ou fecha o alerta na hora** (`CLAUDE.md` §12.1); a tela mostra o estado e, para Crítico e Atenção, "Aberto/Fechado", "Abre com uma leitura a partir de X %", "Fecha com uma leitura abaixo de Y %" e a explicação da histerese (`SituacaoDosAlertas.tsx`, em texto, sem depender de cor). Tudo vem do Laravel: a tela **nunca** deriva o estado da ocupação pedida. Até a Etapa 33 a tela contava "faltam N leituras seguidas" (debounce de 3); isso acabou.
 - **Ocupação aproximada:** se a geometria não permite exatamente aquele percentual (`exata: false`), a tela avisa que o servidor gravou o valor mais próximo possível.
 - Dados **simulados** são identificados (selo, aviso, "simulada" no resultado). Sem lixeira elegível: "Não há lixeiras com dispositivos simulados ativos. Cadastre um dispositivo simulado e instale-o em uma lixeira para começar."
 - O botão fica desabilitado enquanto envia (uma requisição por clique). Limite do servidor: 20 por minuto por usuário (429 tratado como os demais).
@@ -1429,7 +1438,7 @@ Veja a seção 15. **Alternativa:** testar só manualmente. *Trade-off:* manual 
 | **Mapper** | Função que monta uma resposta com campos explícitos, sem despejar o objeto inteiro. É um termo do **backend** (`LixeiraJson`, `LeituraJson`, `AlertaJson`); no frontend o equivalente são os **tipos** de `api/tipos.ts`, que declaram só os campos do contrato | `CLAUDE.md` §13 |
 | **Sentinela (0, 0)** | Valor especial que significa "localização não cadastrada" | `mapa/localizacao.ts` |
 | **Haversine** | Fórmula da distância entre dois pontos sobre uma esfera | `mapa/distancia.ts` |
-| **Debounce (do alerta)** | Exigir N=3 leituras seguidas para abrir/fechar um alerta | `CLAUDE.md` §12.1; `simulacao/progresso.ts` |
+| **Debounce (do alerta)** | Exigir N=3 leituras seguidas para abrir/fechar um alerta. **Removido na Etapa 34**: hoje uma leitura basta | `CLAUDE.md` §12.1 (histórico) |
 | **Histerese** | Limiar de fechamento diferente do de abertura, para evitar "pisca-pisca" | limiares da lixeira |
 | **Error boundary** | Componente que captura erro de renderização e mostra uma tela de recuperação | `LimiteDeErro.tsx` |
 | **Esqueleto (*skeleton*)** | Formato do conteúdo enquanto carrega | `ui/skeleton.tsx` |
@@ -1450,12 +1459,12 @@ Veja a seção 15. **Alternativa:** testar só manualmente. *Trade-off:* manual 
 | 3 | Dados | `features/lixeiras/consulta.ts`, `LixeirasPage.tsx`, `apresentacao.ts`, `api/mutacoes.ts` | Filtros na URL; atualização a cada 30 s | "TanStack Query: chave, invalidação, intervalo" |
 | 4 | Domínio visual | `components/dominio/indicadores.tsx`, `DetalheLixeiraPage.tsx`, `historico/serie.ts` | Estado × conectividade × origem; lacunas do gráfico | "Nunca inventar dado; três dimensões independentes" |
 | 5 | Formulários e papéis | `FormularioLixeira.tsx`, `validacao.ts`, `permissoes.ts`, `guardas.tsx` | Criar lixeira; entrar como operador e como superadmin | "Validação local é cortesia; esconder não é autorizar" |
-| 6 | Mapa e simulador | `prioridades.ts`, `ligacao.ts`, `MapaPage.tsx`, `SimulacaoPage.tsx` | Fila em dois grupos; linha tracejada; enviar 3 leituras de 95 % | "Linha reta, não rota; debounce de 3 leituras" |
+| 6 | Mapa e simulador | `prioridades.ts`, `ligacao.ts`, `MapaPage.tsx`, `SimulacaoPage.tsx` | Fila em dois grupos; linha tracejada; enviar 50 → 75 → 95 → 30 % | "Linha reta, não rota; uma leitura muda o alerta, histerese protege" |
 | 7 | Testes e temas | `test/ambiente.tsx`, `Simulacao.test.tsx`, `tema.arquitetura.test.ts`, `lib/tema.ts` | Trocar tema; `localStorage` | "Testes travam decisões" |
 
 ### Para a apresentação
 
-1. Mostre o fluxo completo: **login → lista → detalhe (gráfico) → mapa → simulador**; no simulador, envie três leituras de 95 % e mostre o progresso do debounce e o alerta abrindo na terceira.
+1. Mostre o fluxo completo: **login → lista → detalhe (gráfico) → mapa → simulador**; no simulador, envie 50 %, 75 %, 95 % e 30 % e mostre o estado mudando a cada leitura (Normal, Atenção, Crítico, Normal), com os limites e a histerese na tela.
 2. Mostre dois papéis (admin e operador) para provar que o frontend adapta o que **oferece**.
 3. Tenha prontas as respostas das seções 14 e 19 sobre **proxy**, **cookie**, **linha reta** e **"online não garante medição recente"**.
 4. Se algo falhar ao vivo, os motivos comuns estão no `README`: abrir em `127.0.0.1` em vez de `localhost`, porta 5173 ocupada, API fora do ar.
@@ -1494,8 +1503,8 @@ Pelo **selo de origem** (`SeloOrigem`): Real = selo sólido; Simulado = selo **t
 **10. O que aconteceu com o simulador Python, e como o simulador web funciona?**
 O Python (removido na Etapa 32; o histórico que gerou continua no banco) usava o **token do dispositivo** em `POST /api/v1/telemetria` e gerava séries (histórico e contínuo). O web (`features/simulacao/`) usa a **sessão do admin** em `POST /api/v1/simulacao/lixeiras/{id}/leituras`, envia **uma** leitura por clique com a ocupação desejada, e o servidor decide `boot_count`, horário, dispositivo e origem. Os dois passam pelo **mesmo** `TelemetriaService` e `AlertaService`. Tabela na seção 13.6.
 
-**11. Por que uma leitura de 95 % no simulador não abre o alerta?**
-Porque o alerta exige **3 leituras seguidas** acima do limiar (debounce N = 3, `CLAUDE.md` §12.1); uma leitura isolada só completa a sequência se as duas anteriores da lixeira já estavam acima. A tela mostra "Faltam 2 leituras seguidas a partir de 90 % para abrir" (`simulacao/progresso.ts`). Quem calcula é o Laravel; a tela só traduz em frase.
+**11. Uma leitura de 95 % no simulador abre o alerta na hora?**
+Sim, desde a Etapa 34: **uma leitura válida** abre (>= limiar) ou fecha (< limiar − histerese) o alerta, sem debounce (até a Etapa 33 eram 3 leituras seguidas). Entre os dois limites nada muda (histerese). Quem decide é o Laravel; a tela mostra o estado e o Aberto/Fechado que ele devolve, e os limites (`SituacaoDosAlertas.tsx`).
 
 **12. O que significa "online" na fila de coleta? Online garante medição recente?**
 Online vem de `ultimo_contato_em` (o relógio do servidor na última requisição do dispositivo): é **comunicação recente**. **Não** garante que a última medição (`medido_em`) seja recente. É uma **limitação conhecida e decisão da equipe** (alternativa A, `CLAUDE.md` §16): a tela avisa ("Estar online indica comunicação recente do dispositivo, mas não garante que a última medição seja recente") e mostra a idade da medição em cada item. Um critério de frescor de `medido_em` depende de definição futura no backend e dos testes com o ESP32 real.

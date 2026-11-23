@@ -199,8 +199,8 @@ function PainelAbertos({ consulta, aoVerAbertos }: { consulta: ReturnType<typeof
         <div className="min-w-0 flex-1 basis-72">
           <p className="text-lg font-semibold text-forte">Nenhum alerta aberto</p>
           <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-            Um alerta abre quando 3 leituras seguidas passam do limiar e fecha quando 3 seguidas ficam abaixo do limiar de
-            fechamento. Sem leituras novas, nada abre nem fecha: confira também a conectividade na lista de lixeiras.
+            Um alerta abre quando uma leitura atinge o limiar e fecha quando uma leitura fica abaixo do limiar de
+            fechamento (histerese). Sem leituras novas, nada abre nem fecha: confira também a conectividade na lista de lixeiras.
           </p>
         </div>
       </div>
@@ -293,7 +293,7 @@ function Resultado({
         <Moldura
           icone={<History className="size-7" />}
           titulo="Ainda não há alertas registrados"
-          texto="Quando uma lixeira passar do limiar de atenção ou crítico por 3 leituras seguidas, o episódio aparece aqui, aberto, e depois fica no histórico."
+          texto="Quando uma leitura da lixeira atingir o limiar de atenção ou crítico, o episódio aparece aqui, aberto, e depois fica no histórico."
         />
       )
     }

@@ -91,7 +91,7 @@ class SimulacaoManual
     }
 
     /**
-     * Uma lixeira elegível, com o progresso do debounce. As MESMAS recusas do envio (sem
+     * Uma lixeira elegível, com a situação dos alertas (estado e limites). As MESMAS recusas do envio (sem
      * instalação, dispositivo real ou inativo) valem aqui: não expõe o que o envio não aceitaria.
      *
      * @return array<string, mixed>
@@ -100,7 +100,7 @@ class SimulacaoManual
     {
         [$lixeira] = $this->resolver($usuario, $lixeiraId);
 
-        return $this->itens(collect([$lixeira]))[0] + ['alertas' => $this->alertas->progresso($lixeira)];
+        return $this->itens(collect([$lixeira]))[0] + ['alertas' => $this->alertas->situacao($lixeira)];
     }
 
     // ---- envio ----------------------------------------------------------------------------------
@@ -143,14 +143,18 @@ class SimulacaoManual
                 throw new ErroDeSimulacao(409, 'sem_instalacao_ativa', 'O dispositivo não tem mais instalação ativa nesta lixeira.');
             }
 
-            // O horário nunca pode ser <= ao da leitura mais recente da lixeira: o AlertaService trata o que
-            // não é POSTERIOR à fronteira como retroativo e NÃO avalia (a leitura entraria no histórico sem
-            // poder abrir nem fechar alerta, em silêncio). Relógio recuado, ou leitura de outra origem à frente.
+            // O horário nunca pode ser <= ao da leitura mais recente da lixeira NEM ao da coleta mais recente: o
+            // AlertaService trata o que não é POSTERIOR a esse instante (a fronteira, Etapa 34) como retroativo e
+            // NÃO avalia (a leitura entraria no histórico sem poder abrir nem fechar alerta, em silêncio). Relógio
+            // recuado, leitura de outra origem à frente, ou coleta registrada com horário futuro (o formulário de
+            // coleta aceita até 5 min à frente).
             $maior = Leitura::whereIn('instalacao_id', Instalacao::select('id')->where('lixeira_id', $lixeira->id))->max('medido_em');
+            $coleta = DB::table('coletas')->where('lixeira_id', $lixeira->id)->max('ocorrida_em');
+            $referencia = collect([$maior, $coleta])->filter()->map(fn ($instante) => CarbonImmutable::parse($instante, 'UTC'))->max();
 
-            if ($maior !== null && ! CarbonImmutable::now('UTC')->gt(CarbonImmutable::parse($maior, 'UTC'))) {
-                throw new ErroDeSimulacao(409, 'leitura_anterior_a_mais_recente', 'O relógio do servidor está atrás da leitura mais recente desta lixeira; a leitura não seria avaliada pelos alertas.', [
-                    'leitura_mais_recente_em' => [Tempo::iso($maior)],
+            if ($referencia !== null && ! CarbonImmutable::now('UTC')->gt($referencia)) {
+                throw new ErroDeSimulacao(409, 'leitura_anterior_a_mais_recente', 'O relógio do servidor está atrás da leitura ou da coleta mais recente desta lixeira; a leitura não seria avaliada pelos alertas.', [
+                    'leitura_mais_recente_em' => [Tempo::iso($referencia)],
                 ]);
             }
 
@@ -214,7 +218,7 @@ class SimulacaoManual
                     // A distância é inteira em mm: com pouca altura útil nem todo percentual existe.
                     'exata' => (int) $gravada->ocupacao_pct === $ocupacaoPedida,
                 ],
-                'alertas' => $this->alertas->progresso($lixeira),
+                'alertas' => $this->alertas->situacao($lixeira),
             ];
         });
     }
@@ -259,6 +263,14 @@ class SimulacaoManual
 
     // ---- apresentação ---------------------------------------------------------------------------
 
+    /** @return array{valor_pct: int|null, base: string, referencia_em: string|null} */
+    private function operacional(?object $ultima, ?string $ultimaColeta): array
+    {
+        $o = ConsultaLixeiras::ocupacaoOperacional($ultima, $ultimaColeta, 'simulado');
+
+        return ['valor_pct' => $o['valor_pct'], 'base' => $o['base'], 'referencia_em' => Tempo::iso($o['referencia_em'])];
+    }
+
     /**
      * Itens da listagem, em lote: as últimas leituras (ConsultaLixeiras) e a contagem do histórico
      * saem numa consulta cada. Os ids vêm de Lixeira::visivelPara (CLAUDE.md §7).
@@ -270,6 +282,7 @@ class SimulacaoManual
     {
         $ids = $lixeiras->pluck('id')->map(fn ($id) => (int) $id)->all();
         $ultimas = $this->consulta->ultimasLeituras($ids);
+        $coletas = $this->consulta->ultimasColetas($ids);
 
         $historicos = $ids === [] ? collect() : DB::table('leituras as le')
             ->join('instalacoes as i', 'i.id', '=', 'le.instalacao_id')
@@ -279,7 +292,7 @@ class SimulacaoManual
             ->get()
             ->keyBy('lixeira_id');
 
-        return $lixeiras->map(function (Lixeira $l) use ($ultimas, $historicos): array {
+        return $lixeiras->map(function (Lixeira $l) use ($ultimas, $coletas, $historicos): array {
             $ultima = $ultimas->get($l->id);
             $historico = $historicos->get($l->id);
             $dispositivo = $l->instalacoes->first()?->dispositivo;
@@ -305,6 +318,9 @@ class SimulacaoManual
                     'distancia_mm' => (int) $ultima->distancia_mm,
                     'medido_em' => Tempo::iso($ultima->medido_em),
                 ],
+                // Etapa 35: a ocupação OPERACIONAL (0 % depois de uma coleta simulada) ao lado da última leitura, que
+                // continua sendo a medição. A elegibilidade já garante origem simulada (instalação ativa simulada).
+                'ocupacao_operacional' => $this->operacional($ultima, $coletas->get($l->id)),
                 'historico' => [
                     'total_leituras' => $historico === null ? 0 : (int) $historico->total,
                     'primeira_leitura_em' => $historico === null ? null : Tempo::iso($historico->primeira),

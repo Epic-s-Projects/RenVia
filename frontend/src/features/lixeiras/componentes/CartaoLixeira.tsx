@@ -12,6 +12,8 @@ import {
 import { useNumeroAnimado } from '@/lib/animacao'
 import { cn } from '@/lib/utils'
 import { emAlertaSemComunicacao } from '../apresentacao'
+import { TEXTO_AGUARDANDO, valorOperacional, visaoOcupacao } from '../ocupacao'
+import { RotuloOcupacao } from './OcupacaoOperacional'
 
 /**
  * Cartão de uma lixeira. `memo` + o compartilhamento estrutural do TanStack Query: numa
@@ -21,6 +23,9 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
   const { ultima_leitura: leitura, dispositivo } = lixeira
   const alertaSemComunicacao = emAlertaSemComunicacao(lixeira)
   const simulado = lixeira.origem === 'simulado'
+  // Etapa 35: o valor grande é a ocupação OPERACIONAL (calculada pelo Laravel), não a última medição.
+  const visao = visaoOcupacao(lixeira)
+  const operacional = valorOperacional(visao)
 
   return (
     <article
@@ -53,7 +58,7 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
       </header>
 
       <div className="mt-4 flex items-end justify-between gap-3">
-        {leitura ? <Percentual valor={leitura.ocupacao_pct} /> : <SemLeitura />}
+        {operacional !== null ? <Percentual valor={operacional} /> : visao.tipo === 'aguardando' ? <Aguardando /> : <SemLeitura />}
         <div className="flex items-center gap-1.5 pb-1">
           {lixeira.alertas_abertos > 0 && (
             <span
@@ -69,7 +74,8 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
         </div>
       </div>
 
-      <BarraOcupacao className="mt-3" valor={leitura?.ocupacao_pct ?? null} estado={lixeira.estado} />
+      <BarraOcupacao className="mt-3" valor={operacional} estado={lixeira.estado} rotuloSemValor={visao.tipo === 'aguardando' ? TEXTO_AGUARDANDO : undefined} />
+      <RotuloOcupacao visao={visao} className="mt-1.5" />
 
       {alertaSemComunicacao && (
         <p className="mt-3 flex items-start gap-1.5 rounded-md bg-status-critico/15 px-2.5 py-1.5 text-xs leading-snug font-medium text-critico-fg">
@@ -109,6 +115,15 @@ function Percentual({ valor }: { valor: number }) {
       <span className="text-[40px] font-semibold tracking-tight tabular-nums">{exibido}</span>
       <span className="ml-0.5 text-lg font-medium text-muted-foreground">%</span>
       <span className="sr-only"> de ocupação</span>
+    </p>
+  )
+}
+
+/** Coleta REAL depois da última medição: a ocupação atual é desconhecida. Nunca 0 %, nunca o valor antigo. */
+function Aguardando() {
+  return (
+    <p className="flex min-h-10 flex-col justify-end leading-tight" data-testid="ocupacao-aguardando">
+      <span className="text-[15px] font-semibold text-marca-suave">{TEXTO_AGUARDANDO}</span>
     </p>
   )
 }

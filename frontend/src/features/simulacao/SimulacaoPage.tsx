@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, FlaskConical, Info, Send } from 'lucide-react'
-import type { LixeiraSimulavel, LixeiraSimulavelDetalhe, ProgressoAlertas, ResultadoDoEnvio } from '@/api/tipos'
+import type { LixeiraSimulavel, LixeiraSimulavelDetalhe, OcupacaoOperacional, ResultadoDoEnvio, SituacaoAlertas } from '@/api/tipos'
 import { CabecalhoPagina } from '@/components/dominio/admin'
 import { ErroListaAdm, EsqueletoListaAdm } from '@/components/dominio/estadosLista'
 import { SeloOrigem } from '@/components/dominio/indicadores'
@@ -14,7 +14,7 @@ import { formatarDataHora } from '@/lib/tempo'
 import { useTituloPagina } from '@/lib/titulo'
 import { ControleDeOcupacao } from './ControleDeOcupacao'
 import { ocupacaoDe } from './ocupacao'
-import { ProgressoDoDebounce } from './ProgressoDoDebounce'
+import { SituacaoDosAlertas } from './SituacaoDosAlertas'
 import { useEnviarLeituraSimulada, useLixeiraSimulavel, useLixeirasSimulaveis } from './consulta'
 
 export function SimulacaoPage() {
@@ -33,7 +33,7 @@ function Conteudo() {
     <div className="space-y-6">
       <CabecalhoPagina
         titulo="Simulador manual"
-        descricao="Envie uma leitura de um dispositivo SIMULADO e veja o dashboard reagir. A leitura passa pelas mesmas regras de qualquer dispositivo; o Laravel calcula a ocupação e decide o estado e os alertas."
+        descricao="Envie uma leitura de um dispositivo SIMULADO e veja o dashboard reagir. A leitura passa pelas mesmas regras de qualquer dispositivo; o Laravel calcula a ocupação e decide o estado e os alertas. Cada leitura válida é avaliada na hora."
       />
       <div className="flex gap-3 rounded-lg border border-dashed border-marca-suave/40 bg-card px-4 py-3 text-[13px] leading-relaxed text-marca-media">
         <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -107,8 +107,8 @@ function Painel({ id }: { id: number }) {
   if (detalhe.isPending) return <EsqueletoListaAdm linhas={2} />
   if (detalhe.isError) return <ErroListaAdm erro={detalhe.error} aoTentar={() => void detalhe.refetch()} tentando={detalhe.isFetching} o="a lixeira" />
 
-  // Logo depois de um envio, o progresso é o da resposta (já traz o estado novo); o detalhe se atualiza em seguida.
-  const alertas: ProgressoAlertas = enviar.data?.alertas ?? lixeira!.alertas
+  // Logo depois de um envio, a situação é a da resposta (já traz o estado novo); o detalhe se atualiza em seguida.
+  const alertas: SituacaoAlertas = enviar.data?.alertas ?? lixeira!.alertas
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -128,7 +128,7 @@ function Painel({ id }: { id: number }) {
       <div className="space-y-5">
         {enviar.data && <ResultadoDoEnvioCartao resultado={enviar.data} lixeiraId={id} codigo={lixeira!.codigo} resolucao={lixeira!.resolucao_pct} />}
         <section className="rounded-xl border border-border bg-card p-5">
-          <ProgressoDoDebounce alertas={alertas} />
+          <SituacaoDosAlertas alertas={alertas} />
         </section>
       </div>
 
@@ -152,10 +152,24 @@ function ResumoDaLixeira({ lixeira }: { lixeira: LixeiraSimulavelDetalhe }) {
         <Item rotulo="Resolução" valor={`${lixeira.resolucao_pct.toLocaleString('pt-BR')} pt/mm`} />
         <Item rotulo="Limiares" valor={`${limiares.atencao} % · ${limiares.critico} % (histerese ${limiares.histerese_pct})`} />
         <Item rotulo="Última leitura" valor={ultima ? `${ultima.ocupacao_pct} % · ${formatarDataHora(ultima.medido_em)}` : 'Nenhuma'} />
+        <Item rotulo="Ocupação operacional" valor={textoOperacional(lixeira.ocupacao_operacional)} />
         <Item rotulo="Histórico" valor={`${historico.total_leituras.toLocaleString('pt-BR')} ${historico.total_leituras === 1 ? 'leitura' : 'leituras'}`} />
       </dl>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
+        <Button asChild variant="outline" size="sm">
+          <Link to={`/lixeiras/${lixeira.id}`}>Registrar coleta desta lixeira</Link>
+        </Button>
+        <span className="text-xs text-muted-foreground">A coleta leva a ocupação operacional a 0 %, sem criar leitura; uma nova leitura volta a determinar a ocupação.</span>
+      </div>
     </section>
   )
+}
+
+/** O que o Laravel considera a ocupação válida agora (Etapa 35); a última leitura é só a medição do sensor. */
+function textoOperacional(o: OcupacaoOperacional): string {
+  if (o.base === 'coleta_simulada') return '0 % · esvaziada por coleta simulada'
+  if (o.valor_pct === null) return o.base === 'anterior_a_coleta' ? 'aguardando confirmação' : 'sem leitura'
+  return `${o.valor_pct} %`
 }
 
 const Item = ({ rotulo, valor }: { rotulo: string; valor: string }) => (

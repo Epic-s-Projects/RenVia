@@ -26,6 +26,17 @@ describe('ordenação por prioridade', () => {
     expect(ordenar(lista, 'prioridade').map((x) => x.codigo)).toEqual(['REN-001', 'REN-003', 'REN-010', 'REN-002'])
   })
 
+  it('"Maior ocupação" usa a ocupação OPERACIONAL: 0 % após coleta simulada vai para o fim; aguardando confirmação, depois dela (nunca o 98 % antigo)', () => {
+    const coleta = '2026-11-16T22:30:25.903Z'
+    const lista = [
+      l({ id: 1, codigo: 'SIM-COLETADA', ocupacao: 98, ocupacao_operacional: { valor_pct: 0, base: 'coleta_simulada', referencia_em: coleta } }),
+      l({ id: 2, codigo: 'REAL-AGUARDANDO', ocupacao: 98, ocupacao_operacional: { valor_pct: null, base: 'anterior_a_coleta', referencia_em: coleta } }),
+      l({ id: 3, codigo: 'MEDIDA-40', ocupacao: 40 }),
+      l({ id: 4, codigo: 'MEDIDA-80', ocupacao: 80 }),
+    ]
+    expect(ordenar(lista, 'ocupacao').map((x) => x.codigo)).toEqual(['MEDIDA-80', 'MEDIDA-40', 'SIM-COLETADA', 'REAL-AGUARDANDO'])
+  })
+
   it('ordena códigos numericamente (REN-2 antes de REN-10) e não altera a lista original', () => {
     const lista = [l({ id: 1, codigo: 'REN-10' }), l({ id: 2, codigo: 'REN-2' })]
     expect(ordenar(lista, 'codigo').map((x) => x.codigo)).toEqual(['REN-2', 'REN-10'])

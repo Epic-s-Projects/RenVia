@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Gate;
  * POST /api/v1/alertas/{id}/reconhecer (Etapa 20): o usuário declara que VIU o alerta.
  *
  * Reconhecer NÃO resolve: o alerta continua aberto e só fecha por histerese (AlertaService) ou por
- * coleta. A máquina de estados, o debounce e a histerese não mudam (CLAUDE.md §12.1). É por isso que
+ * coleta. A máquina de estados e a histerese não mudam (CLAUDE.md §12.1). É por isso que
  * não existe "resolver manualmente": com a lixeira ainda cheia, as próximas leituras o reabririam.
  *
  * Regras (decisões da Etapa 20):

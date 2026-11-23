@@ -13,7 +13,7 @@ use Illuminate\Http\JsonResponse;
  * Simulador manual (Etapa 30, docs/api/contrato-simulacao.md). Só o admin da organização.
  *
  * - GET  /api/v1/simulacao/lixeiras                 lixeiras elegíveis agora
- * - GET  /api/v1/simulacao/lixeiras/{id}            uma elegível, com o progresso do debounce
+ * - GET  /api/v1/simulacao/lixeiras/{id}            uma elegível, com a situação dos alertas (estado e limites)
  * - POST /api/v1/simulacao/lixeiras/{id}/leituras   UMA leitura, com a ocupação desejada
  *
  * O controller só delega e formata: a regra está em SimulacaoManual, que usa o TelemetriaService.

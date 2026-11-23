@@ -63,7 +63,7 @@ export function PainelColetas({ lixeira, alertasAbertos, carregandoAlertas = fal
                   <thead className="bg-muted/60 text-xs text-muted-foreground">
                     <tr>
                       <th scope="col" className="px-3 py-2 text-left font-medium">Ocorrida em</th>
-                      <th scope="col" className="px-3 py-2 text-right font-medium">Ocupação antes</th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium" title="Ocupação operacional imediatamente antes da coleta">Ocupação antes</th>
                       <th scope="col" className="px-3 py-2 text-right font-medium">Peso antes</th>
                       <th scope="col" className="px-3 py-2 text-left font-medium">Registrada por</th>
                     </tr>
@@ -134,8 +134,10 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
 
   const erro = registrar.error
   const semLeitura = erro instanceof ErroApi && erro.status === 422 && erro.codigo === 'sem_leitura'
+  // Etapa 35: lixeira REAL, segunda coleta sem nenhuma medição depois da primeira (a ocupação "antes" seria desconhecida).
+  const semMedicaoNova = erro instanceof ErroApi && erro.status === 422 && erro.codigo === 'sem_medicao_apos_coleta'
   const erroHorario = erro instanceof ErroApi && erro.status === 422 && erro.codigo === 'validacao_falhou' ? erro.errosDoCampo('ocorrida_em')[0] : undefined
-  const falhaGeral = erro && !semLeitura && !erroHorario ? mensagemDeFalha(erro) : null
+  const falhaGeral = erro && !semLeitura && !semMedicaoNova && !erroHorario ? mensagemDeFalha(erro) : null
 
   function abertosAgora(): number | null {
     const dados = cliente.getQueryData<ListaAlertas>([...CHAVE_ALERTAS, 'abertos', lixeira.id])
@@ -209,6 +211,18 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
             {alertasAbertos.length > 0 && ' (os abertos até o horário informado), com motivo "coleta". Você confirma antes de enviar.'}
           </span>
         </p>
+        {lixeira.origem === 'simulado' && (
+          <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground" data-testid="efeito-da-coleta">
+            Lixeira <strong className="font-medium text-foreground">simulada</strong>: a coleta leva a ocupação operacional a <strong className="font-medium text-foreground">0 %</strong>. É um valor derivado da coleta, não uma
+            leitura do sensor: nenhuma leitura é criada, e uma nova leitura volta a determinar a ocupação.
+          </p>
+        )}
+        {lixeira.origem === 'real' && (
+          <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground" data-testid="efeito-da-coleta">
+            Lixeira <strong className="font-medium text-foreground">real</strong>: a coleta não cria leitura nem zera a ocupação. Ela fica <strong className="font-medium text-foreground">aguardando confirmação</strong> até o
+            dispositivo medir de novo.
+          </p>
+        )}
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1 basis-56 space-y-1.5">
@@ -246,6 +260,15 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
             <span>
               <strong>Ainda não existe uma medição anterior a esse horário.</strong> O RenVia precisa de uma leitura para registrar quanto a lixeira estava ocupada
               antes da coleta, e não inventa esse valor. Escolha um horário depois da primeira leitura ou aguarde o dispositivo enviar uma.
+            </span>
+          </div>
+        )}
+        {semMedicaoNova && (
+          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-sm leading-relaxed text-atencao-fg animate-entrada">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              <strong>Falta uma nova medição para registrar outra coleta.</strong> Esta lixeira real já tem uma coleta depois da última medição. Para registrar outra, é necessária uma nova medição do
+              dispositivo após a coleta anterior.
             </span>
           </div>
         )}

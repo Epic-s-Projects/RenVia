@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Alerta;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,72 @@ class ConsultaLixeiras
             $tipos->contains('nivel_atencao') => 'atencao',
             default => 'normal',
         };
+    }
+
+    /** Valores de `ocupacao_operacional.base` (Etapa 35). */
+    public const BASE_MEDICAO = 'medicao';
+
+    public const BASE_COLETA_SIMULADA = 'coleta_simulada';
+
+    public const BASE_ANTERIOR_A_COLETA = 'anterior_a_coleta';
+
+    public const BASE_SEM_LEITURA = 'sem_leitura';
+
+    /**
+     * OCUPAÇÃO OPERACIONAL (Etapa 35): a ocupação que o sistema considera VÁLIDA agora, derivada da última
+     * medição e da última coleta. NÃO é uma medição e nunca é gravada: é calculada na saída, como o estado
+     * (§12.1) e a conectividade (§10.2), sem coluna, sem leitura nova e sem consulta extra (usa a última
+     * leitura e a última coleta que a listagem e o detalhe já carregam).
+     *
+     * - sem leitura                                  → `sem_leitura`, valor null;
+     * - sem coleta, ou coleta NÃO posterior à medição → `medicao`, valor = ocupação medida;
+     * - coleta ESTRITAMENTE posterior à medição:
+     *     · lixeira simulada (ver coletaSimulada())   → `coleta_simulada`, valor 0 (derivado da coleta);
+     *     · qualquer outro caso                       → `anterior_a_coleta`, valor null (não confirmada: o
+     *       sistema espera uma nova leitura do sensor; o percentual antigo NÃO é apresentado como atual).
+     *
+     * COMPARAÇÃO: instantes completos (microssegundos) em UTC, strings do banco, nunca texto formatado.
+     * Medição e coleta no MESMO instante → vale a medição (a coleta não é posterior). Coleta com horário
+     * anterior à última medição (retroativa) nunca zera uma medição mais recente. Uma leitura antiga que
+     * chega atrasada só vira "última" se tiver o maior `medido_em`; senão não muda nada. Coleta até 5 min
+     * à frente (o formulário aceita) vale como posterior: a lixeira fica esvaziada/não confirmada até
+     * existir uma medição depois dela (o simulador recusa o envio nesse intervalo, §13).
+     *
+     * `referencia_em` é o instante que sustenta o valor (a medição ou a coleta), em texto do banco.
+     *
+     * @param  object|null  $ultima  linha de ultimasLeituras() (medido_em, ocupacao_pct, dispositivo_tipo) ou null
+     * @param  string|null  $ultimaColeta  MAX(coletas.ocorrida_em) da lixeira (ultimasColetas()) ou null
+     * @param  string  $origem  origem ATUAL da lixeira (origem()): real | simulado | sem_dispositivo
+     * @return array{valor_pct: int|null, base: string, referencia_em: string|null}
+     */
+    public static function ocupacaoOperacional(?object $ultima, ?string $ultimaColeta, string $origem): array
+    {
+        if ($ultima === null) {
+            return ['valor_pct' => null, 'base' => self::BASE_SEM_LEITURA, 'referencia_em' => null];
+        }
+
+        $coletaPosterior = $ultimaColeta !== null
+            && CarbonImmutable::parse($ultimaColeta, 'UTC')->gt(CarbonImmutable::parse($ultima->medido_em, 'UTC'));
+
+        if (! $coletaPosterior) {
+            return ['valor_pct' => (int) $ultima->ocupacao_pct, 'base' => self::BASE_MEDICAO, 'referencia_em' => $ultima->medido_em];
+        }
+
+        return self::coletaSimulada($ultima->dispositivo_tipo ?? null, $origem)
+            ? ['valor_pct' => 0, 'base' => self::BASE_COLETA_SIMULADA, 'referencia_em' => $ultimaColeta]
+            : ['valor_pct' => null, 'base' => self::BASE_ANTERIOR_A_COLETA, 'referencia_em' => $ultimaColeta];
+    }
+
+    /**
+     * Uma coleta "é simulada" (e portanto zera a ocupação operacional) SÓ quando os DOIS dispositivos
+     * envolvidos são simulados: o que fez a última medição E o instalado agora. Se qualquer um é real
+     * (ou se não há dispositivo instalado), a ocupação fica NÃO CONFIRMADA e nunca vira 0 %. Regra de
+     * DADO, sem coluna: trocar o dispositivo de real para simulado (ou o contrário) não reinterpreta um
+     * fato físico como virtual; na dúvida, escolhe-se o lado que não inventa um esvaziamento.
+     */
+    public static function coletaSimulada(?string $tipoDoDispositivoDaUltimaLeitura, string $origemAtual): bool
+    {
+        return $tipoDoDispositivoDaUltimaLeitura === 'simulado' && $origemAtual === 'simulado';
     }
 
     /** real | simulado | sem_dispositivo. Nunca null: null é falsy no JavaScript e some na tela sem aviso. */
@@ -144,6 +211,28 @@ class ConsultaLixeiras
         );
 
         return collect($linhas)->keyBy('lixeira_id');
+    }
+
+    /**
+     * O instante da última coleta de cada lixeira (MAX de coletas.ocorrida_em), indexado por lixeira_id.
+     * Lixeira sem coleta não aparece. Usa idx_coletas_lixeira_ocorrida. É o tempo do mundo físico
+     * (`ocorrida_em`), não o de registro: a comparação com `medido_em` da última leitura é feita pelo
+     * cliente (uma coleta posterior à última medição = ocupação atual desconhecida, CLAUDE.md §16).
+     *
+     * @param  list<int>  $lixeiraIds
+     * @return Collection<int, string>
+     */
+    public function ultimasColetas(array $lixeiraIds): Collection
+    {
+        if ($lixeiraIds === []) {
+            return collect();
+        }
+
+        return DB::table('coletas')
+            ->whereIn('lixeira_id', $lixeiraIds)
+            ->groupBy('lixeira_id')
+            ->selectRaw('lixeira_id, MAX(ocorrida_em) AS ocorrida_em')
+            ->pluck('ocorrida_em', 'lixeira_id');
     }
 
     /**

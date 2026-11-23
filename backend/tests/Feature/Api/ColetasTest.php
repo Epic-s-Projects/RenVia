@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Models\Instalacao;
 use App\Models\Lixeira;
 use App\Models\Usuario;
 use App\Services\ColetaService;
@@ -172,6 +173,8 @@ class ColetasTest extends TestCase
 
         $this->registrar($this->operadorA, $this->lixeiraA)->assertCreated();
         $this->travel(ColetaService::JANELA_DEDUPLICACAO_S + 1)->seconds();
+        // Etapa 35: entre duas coletas precisa existir uma medição nova (senão a ocupação "antes" da 2ª é desconhecida).
+        $this->leitura(Instalacao::where('lixeira_id', $this->lixeiraA->id)->firstOrFail(), '2026-11-03T14:00:30Z', 50);
         $this->registrar($this->operadorA, $this->lixeiraA)->assertCreated();
 
         $this->assertSame(2, DB::table('coletas')->count());
@@ -248,6 +251,7 @@ class ColetasTest extends TestCase
         $this->operadorA->forceFill(['tag_rfid_uid' => 'TAG-SECRETA'])->save();
 
         $this->registrar($this->operadorA, $this->lixeiraA, ['ocorrida_em' => '2026-11-03T13:50:00Z'])->assertCreated();
+        $this->leitura(Instalacao::where('lixeira_id', $this->lixeiraA->id)->firstOrFail(), '2026-11-03T13:52:00Z', 40); // medição entre as duas coletas (Etapa 35)
         $this->registrar($this->operadorA, $this->lixeiraA, ['ocorrida_em' => '2026-11-03T13:55:00Z'])->assertCreated();
         DB::table('coletas')->where('ocorrida_em', '2026-11-03T13:55:00Z')->update(['tag_rfid_uid' => 'TAG-NA-COLETA']);
 

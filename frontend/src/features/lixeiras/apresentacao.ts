@@ -1,5 +1,6 @@
 import { normalizar } from '@/lib/texto'
 import type { Conectividade, EstadoLixeira, LixeiraResumo, Origem } from '@/api/tipos'
+import { valorOperacional, visaoOcupacao } from './ocupacao'
 
 /**
  * Regras de apresentação da listagem. Nada aqui inventa dado: tudo é derivado dos campos que a
@@ -51,7 +52,8 @@ export const ROTULO_ORDEM: Record<Ordem, string> = {
 const PESO_ESTADO: Record<EstadoLixeira, number> = { critico: 2, atencao: 1, normal: 0 }
 
 const porCodigo = (a: LixeiraResumo, b: LixeiraResumo) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true })
-const ocupacao = (l: LixeiraResumo) => l.ultima_leitura?.ocupacao_pct ?? -1
+// Etapa 35: ordena pela ocupação OPERACIONAL, a mesma que o cartão mostra (sem valor = último, nunca 0 %).
+const ocupacao = (l: LixeiraResumo) => valorOperacional(visaoOcupacao(l)) ?? -1
 const medidoEm = (l: LixeiraResumo) => (l.ultima_leitura ? Date.parse(l.ultima_leitura.medido_em) : -Infinity)
 
 /**

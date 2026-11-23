@@ -230,8 +230,8 @@ function RealceDoDestino({ destino }: { destino: Coordenadas }) {
 
 const MarcadorDoPino = memo(function MarcadorDoPino({ pino, selecionado, aoSelecionar }: { pino: PinoMapa; selecionado: boolean; aoSelecionar: (id: number) => void }) {
   const icone = useMemo(
-    () => iconeDoPino({ codigo: pino.codigo, estado: pino.estado, conectividade: pino.conectividade, origem: pino.origem, ocupacao: pino.ocupacao, selecionado }),
-    [pino.codigo, pino.estado, pino.conectividade, pino.origem, pino.ocupacao, selecionado],
+    () => iconeDoPino({ codigo: pino.codigo, estado: pino.estado, conectividade: pino.conectividade, origem: pino.origem, ocupacao: pino.ocupacao, situacaoOcupacao: pino.situacaoOcupacao, selecionado }),
+    [pino.codigo, pino.estado, pino.conectividade, pino.origem, pino.ocupacao, pino.situacaoOcupacao, selecionado],
   )
   const eventos = useMemo(() => ({ click: () => aoSelecionar(pino.id) }), [aoSelecionar, pino.id])
 

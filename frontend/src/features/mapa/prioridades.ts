@@ -25,7 +25,8 @@ import { type ConectividadeOuSem, conectividadeDe } from '@/features/lixeiras/ap
  *  1. grupo: coleta antes de verificação;
  *  2. maior ocupação da última medição primeiro; SEM leitura por último (nunca vira 0 %);
  *  3. alerta aberto mais antigo: o `aberto_em` do alerta de MAIOR severidade da lixeira (desde quando ela
- *     está naquele nível), que é o `medido_em` da leitura confirmadora (a 3ª, debounce de 3);
+ *     está naquele nível), que é o `medido_em` da leitura que abriu o alerta (a 1ª a atingir o limiar desde a Etapa 34; nos alertas
+ *    anteriores, a 3ª, do debounce de 3 que existia até a Etapa 33);
  *  4. código da lixeira (ordem natural: REN-2 antes de REN-10);
  *  5. id (estável; o código só é único dentro da organização, e a fila nunca mistura organizações).
  * A severidade NÃO é critério de ordem desde a Etapa 31 (a ocupação a acompanha de perto); ela continua

@@ -108,6 +108,8 @@ A primeira tela do dashboard. Ordenada por `codigo` (depois `id`).
       "ocupacao_pct": 27, "peso_kg": null,
       "dispositivo": {"id": 2, "codigo": "SIM-002", "tipo": "simulado"}
     },
+    "ultima_coleta_em": null,
+    "ocupacao_operacional": {"valor_pct": 27, "base": "medicao", "referencia_em": "2026-11-02T18:45:00.000Z"},
     "estado": "normal",
     "alertas_abertos": 0
   }],
@@ -117,12 +119,29 @@ A primeira tela do dashboard. Ordenada por `codigo` (depois `id`).
 
 - `latitude` e `longitude` (**acrescentados no ajuste final da Etapa 25, mudança aditiva**: nenhum campo, tipo, ordem de itens, paginação ou regra de isolamento mudou) são os mesmos números do detalhe (§4), em graus decimais, sempre números JSON (nunca texto nem `null`; a coluna é `NOT NULL`). **O par exato `(0, 0)` é a convenção "localização não cadastrada"**: o servidor o devolve como está e quem exibe decide não desenhar o ponto. Vêm da própria linha da lixeira: **não custam nenhuma consulta a mais** (continuam 6, abaixo). Existem para o mapa não precisar pedir `GET /lixeiras/{id}` de cada lixeira só para saber onde ela está (antes: 1 listagem + N detalhes; agora: 1 listagem).
 - `dispositivo` é o da **instalação ativa** (`null` sem ela).
+- `ultima_coleta_em` (**acrescentado na Etapa 33, mudança aditiva**: nenhum campo, tipo, ordem ou regra mudou) é o instante `ocorrida_em` (§1.1) da **última coleta** da lixeira (maior `ocorrida_em`, não a última gravada), ou `null` sem coleta. É **só informativo**: não altera `estado`, alertas, leituras nem coletas. Serve para o cliente saber se a última medição ficou **antes** de uma coleta: se `ultima_coleta_em` > `ultima_leitura.medido_em` (comparando os instantes, não os textos), a ocupação mostrada é a de antes da coleta e a atual é **desconhecida** até chegar uma nova leitura (a coleta encerra o episódio de alerta, mas não mede). Coleta no mesmo instante da medição não é posterior. **Desde a Etapa 35 quem decide é o servidor**, em `ocupacao_operacional` (abaixo); `ultima_coleta_em` continua informativo. O servidor não cria estado novo, não gera leitura e não altera alertas.
+- `ocupacao_operacional` (**acrescentado na Etapa 35, mudança aditiva**: nenhum campo, tipo ou regra existente mudou; `ultima_leitura` e `ultima_coleta_em` seguem exatamente como eram) é a ocupação **válida agora**, **calculada pelo servidor** (`ConsultaLixeiras::ocupacaoOperacional()`), sem coluna, sem leitura nova e **sem consulta extra** (usa a última leitura e a última coleta já carregadas; a listagem continua com 7 consultas):
+
+  ```json
+  "ocupacao_operacional": { "valor_pct": 0, "base": "coleta_simulada", "referencia_em": "2026-11-16T22:30:25.903Z" }
+  ```
+
+  | `base` | Quando | `valor_pct` | `referencia_em` |
+  |---|---|---|---|
+  | `medicao` | não há coleta, ou a coleta **não é estritamente posterior** à última medição | a ocupação medida | `medido_em` da última leitura |
+  | `coleta_simulada` | coleta **estritamente posterior** à última medição numa lixeira **simulada** | **0** (derivado da coleta, **não é medição do HC-SR04**) | `ocorrida_em` da coleta |
+  | `anterior_a_coleta` | coleta estritamente posterior numa lixeira **real** (ou sem dispositivo instalado) | **`null`** (ocupação **não confirmada**: aguarda nova leitura; o percentual antigo não é apresentado como atual) | `ocorrida_em` da coleta |
+  | `sem_leitura` | a lixeira não tem nenhuma leitura | `null` | `null` |
+
+  **Regras.** (1) A comparação usa os **instantes completos (microssegundos) em UTC**, no banco, nunca os textos desta resposta (que truncam para milissegundos). (2) **Empate** (coleta e medição no mesmo instante): vale a **medição**. (3) Coleta **retroativa** (anterior à última medição) nunca zera uma medição mais recente. (4) Leitura que chega **atrasada** só vira "última" se tiver o maior `medido_em`; uma leitura anterior à coleta não desfaz o zeramento nem a "não confirmação". (5) Coleta com horário **até 5 min à frente** (o formulário aceita) conta como posterior: vale até existir medição depois dela. (6) **Simulada** significa que **os dois** dispositivos envolvidos são simulados: o que fez a última medição **e** o instalado agora (`origem`); se qualquer um é real, ou não há dispositivo, a ocupação fica **não confirmada** e **nunca** vira 0 %. (7) Uma nova leitura posterior à coleta volta a determinar a ocupação (`medicao`). (8) **Coletas já gravadas** que atendem à condição passam a ser apresentadas assim também (é derivado, nada foi alterado no banco).
+
+  **Quatro coisas diferentes, que a tela nunca mistura:** a **última leitura** (`ultima_leitura`: o que o sensor mediu, imutável), a **ocupação operacional** (este campo), o **estado** (`estado`: derivado dos alertas abertos, §12.1) e a **conectividade** (`dispositivo.conectividade`: derivada de `ultimo_contato_em`). Uma lixeira pode estar `normal` (sem alertas abertos) e, ao mesmo tempo, `anterior_a_coleta`: Normal **não** significa esvaziamento confirmado. A coleta **não** atualiza `ultimo_contato_em` e **não** deixa o dispositivo online.
 - `ultima_leitura` é a de maior `medido_em` entre **todas as instalações** da lixeira (`null` sem nenhuma leitura). O dispositivo dela pode ser o de uma instalação já encerrada.
 - `estado`: o mais grave entre os alertas abertos. Crítico aberto implica atenção aberta (os alertas são aninhados), então `alertas_abertos` de uma lixeira crítica costuma ser 2.
 - Lixeira **sem nenhuma leitura**: `ultima_leitura: null` e `estado: "normal"`. A ausência de dado é comunicada por `ultima_leitura: null` (e por `conectividade`), não por um quarto estado.
 - Lista vazia (organização sem lixeiras): `{"lixeiras": [], "paginacao": {"pagina": 1, "por_pagina": 20, "total": 0, "ultima_pagina": 1}}`, 200.
 
-**Consultas por requisição: 6, independente do tamanho da página** (count, página, organizações, instalações com dispositivo, últimas leituras, alertas abertos), mais 2 da autenticação por sessão. Ordenar por ocupação ou estado não é oferecido: exigiria a última leitura de todas as lixeiras antes de paginar.
+**Consultas por requisição: 7, independente do tamanho da página** (count, página, organizações, instalações com dispositivo, últimas leituras, alertas abertos e últimas coletas, esta acrescentada na Etapa 33 sobre `idx_coletas_lixeira_ocorrida`), mais 2 da autenticação por sessão. Ordenar por ocupação ou estado não é oferecido: exigiria a última leitura de todas as lixeiras antes de paginar.
 
 ---
 
@@ -164,6 +183,7 @@ Detalhe. Sem parâmetros. 404 para id inexistente **ou de outra organização**.
                    "peso_raw": null, "temperatura_c": 24.5, "rssi": -67},
       "derivado": {"ocupacao_pct": 50, "peso_kg": null}
     },
+    "ultima_coleta_em": "…Z",
     "estado": "atencao",
     "alertas_abertos": [
       {"id": 9, "tipo": "nivel_atencao", "severidade": "atencao", "aberto_em": "…Z", "valor_disparo": 72.0}
@@ -176,6 +196,8 @@ Detalhe. Sem parâmetros. 404 para id inexistente **ou de outra organização**.
 - `instalacao_ativa` é `null` sem instalação ativa; `instalacoes_anteriores` é `[]` sem histórico.
 - `peso_calibrado` diz só **se** há calibração de peso; `peso_offset` e `peso_escala` não são expostos.
 - `alertas_abertos` é `[]` quando nada está aberto.
+- `ultima_coleta_em`: instante da última coleta ou `null` (mesma regra da listagem, §3; Etapa 33).
+- `ocupacao_operacional`: o mesmo objeto da listagem (§3, Etapa 35), calculado pela mesma função, então **listagem e detalhe nunca divergem**. A `ultima_leitura` do detalhe continua trazendo `bruto.distancia_mm` e `derivado.ocupacao_pct` da última medição, mesmo depois de uma coleta: nenhuma distância é inventada para o 0 % operacional.
 
 ---
 
@@ -223,7 +245,7 @@ Histórico de medições da lixeira, **de todas as suas instalações**. As leit
 
 ## 6. `GET /api/v1/alertas`
 
-Episódios de alerta, **abertos e resolvidos** (o histórico inclui os encerrados). Esta rota é só leitura. Desde a Etapa 20, `reconhecido_em` é preenchido por `POST /alertas/{id}/reconhecer` (`contrato-administracao.md` §2), e `motivo_resolucao` pode ser `"coleta"`. Resolver manualmente continua não existindo. Ordenada por `aberto_em` decrescente, depois `id`.
+Episódios de alerta, **abertos e resolvidos** (o histórico inclui os encerrados). Esta rota é só leitura. Desde a Etapa 20, `reconhecido_em` é preenchido por `POST /alertas/{id}/reconhecer` (`contrato-administracao.md` §2), e `motivo_resolucao` pode ser `"histerese"`, `"coleta"` ou `"manual"`. **`manual` = regularização administrativa** (Etapa 34.1: só o alerta 264 da REN-030, encerrado por manutenção sem nova medição nem coleta, com `resolvido_em` no instante da manutenção); a API continua sem rota para resolver um alerta manualmente. Ordenada por `aberto_em` decrescente, depois `id`.
 
 | Parâmetro | Valores | Padrão |
 |---|---|---|

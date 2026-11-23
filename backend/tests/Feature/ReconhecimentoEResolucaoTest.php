@@ -43,7 +43,7 @@ class ReconhecimentoEResolucaoTest extends TestCase
 
     public function test_fila_retroativa_depois_do_reconhecimento_fecha_o_alerta_sem_violar_o_check(): void
     {
-        // Abre atenção às 13:30 (3ª leitura >= 70).
+        // Abre atenção às 13:00 (a 1ª leitura >= 70; desde a Etapa 34 uma leitura basta).
         $this->processar($this->serie([72, 72, 72], '2026-10-10T13:00:00Z', 0));
         $alerta = DB::table('alertas')->where('tipo', 'nivel_atencao')->sole();
 
@@ -52,7 +52,8 @@ class ReconhecimentoEResolucaoTest extends TestCase
 
         Log::spy();
 
-        // A fila chega depois: 13:45, 14:00 e 14:15, todas abaixo de 65 e posteriores à fronteira.
+        // A fila chega depois: 13:45, 14:00 e 14:15, todas abaixo de 65 e posteriores à fronteira (13:30).
+        // A 1ª (13:45) fecha o alerta, com resolvido_em = max(13:45, reconhecido_em 14:20).
         $this->processar($this->serie([60, 60, 60], '2026-10-10T13:45:00Z', 3));
 
         Log::shouldNotHaveReceived('error');
@@ -72,8 +73,9 @@ class ReconhecimentoEResolucaoTest extends TestCase
         $this->processar($this->serie([72, 72, 72], '2026-10-10T13:00:00Z', 0));
         $this->processar($this->serie([60, 60, 60], '2026-10-10T13:45:00Z', 3));
 
+        // Fecha na 1ª leitura abaixo de 65 (13:45), não mais na 3ª (14:15) como até a Etapa 33.
         $this->assertTrue(DB::selectOne(
-            "SELECT resolvido_em = '2026-10-10T14:15:00Z'::timestamptz AS ok FROM alertas WHERE tipo = 'nivel_atencao'"
+            "SELECT resolvido_em = '2026-10-10T13:45:00Z'::timestamptz AS ok FROM alertas WHERE tipo = 'nivel_atencao'"
         )->ok);
     }
 }

@@ -245,7 +245,7 @@ Dependem só dos dados do próprio Model e não consultam o banco. Por isso são
 |---|---|---|
 | `ocupacaoPara(int $distanciaMm): int` | `Lixeira` | `TelemetriaService::prepararItem()`, `Lixeira::ocupacaoExataPara()` |
 | `distanciaPara(int $ocupacaoPct): int` | `Lixeira` | `SimulacaoManual::enviar()` |
-| `limiaresDeNivel(): array` | `Lixeira` | `AlertaService::avaliar()` e `progresso()` |
+| `limiaresDeNivel(): array` | `Lixeira` | `AlertaService::avaliar()`, `transicoes()` e `situacao()` |
 | `errosDeConfiguracao(array): array` | `Lixeira` | controllers administrativos de lixeira (422 em vez de 500 do CHECK) |
 | `pesoKgPara(?int $pesoRaw): ?string` | `Instalacao` | `TelemetriaService::prepararItem()` |
 
@@ -427,11 +427,11 @@ As quatro causas de 401 (cabeçalho ausente, formato errado, id inexistente, seg
 | Service | Responsabilidade | Quem chama | Usa | Quando mexer |
 |---|---|---|---|---|
 | `TelemetriaService` | Ingestão de leituras: valida cada item, resolve o tempo, calcula derivados, grava com idempotência, atualiza `rssi`/`firmware`, aciona os alertas. Método público: `processar()`. | `TelemetriaController`, `SimulacaoManual` | `RegraDeTempo`, `AlertaService`, `Lixeira::ocupacaoPara`, `Instalacao::pesoKgPara` | Mudar campo da leitura, regra de validação, de idempotência, ou de `rssi`. |
-| `AlertaService` | Alertas de nível: `avaliar()` (consulta e grava), `transicoes()` (função pura com a regra), `progresso()` (só leitura, para o simulador), `seguidas()`. Constante `N = 3`. | `TelemetriaService`, `SimulacaoManual` (só `progresso`) | `Lixeira::limiaresDeNivel` | Mudar histerese, debounce, ou novo tipo de alerta. |
+| `AlertaService` | Alertas de nível: `avaliar()` (consulta e grava), `fronteira()` (maior leitura fora do lote e maior coleta), `transicoes()` (função pura com a regra de UMA leitura), `situacao()` (só leitura, para o simulador). Sem contadores desde a Etapa 34. | `TelemetriaService`, `SimulacaoManual` (só `situacao`) | `Lixeira::limiaresDeNivel`, `ConsultaLixeiras::estado` | Mudar a histerese, a fronteira temporal, ou novo tipo de alerta. |
 | `ColetaService` | Coleta **manual**: dedup por janela de 60 s, snapshot da última leitura, grava e resolve alertas abertos com motivo `coleta`. | `ColetaController` | — | Coleta RFID/inferida, mudar a janela. |
 | `EventoService` | Registra **um** evento pontual do dispositivo em `eventos`. Não cria coleta. | `EventoController` | `RegraDeTempo` | Quando eventos passarem a ter efeitos (por exemplo, `rfid_lido` criar coleta). |
 | `RegraDeTempo` | Regra de tempo dos dispositivos: modos A/B, plausibilidade por tipo, formato ISO com `Z`. | `TelemetriaService`, `EventoService` | — | Mudar limites de plausibilidade ou formato de data. |
-| `ConsultaLixeiras` | Consultas **em lote** do dashboard (`instalacoes`, `ultimasLeituras` com LATERAL, `alertasAbertos`) e regras puras `estado()`, `origem()`, `conectividade()`. Constante `FATOR_OFFLINE = 3`. | `ListarLixeirasController`, `MostrarLixeiraController`, `ListarLeiturasController`, `ListarAlertasController`, `ReconhecerAlertaController`, `Admin/LixeiraController`, `LixeiraJson`, `SimulacaoManual` | — | Mudar o que a listagem mostra; ajustar o fator offline após testes com o ESP32 real. |
+| `ConsultaLixeiras` | Consultas **em lote** do dashboard (`instalacoes`, `ultimasLeituras` com LATERAL, `alertasAbertos`) e regras puras `estado()`, `origem()`, `conectividade()` e, desde a Etapa 35, `ocupacaoOperacional()` e `coletaSimulada()`. Constante `FATOR_OFFLINE = 3`. | `ListarLixeirasController`, `MostrarLixeiraController`, `ListarLeiturasController`, `ListarAlertasController`, `ReconhecerAlertaController`, `Admin/LixeiraController`, `LixeiraJson`, `SimulacaoManual` | — | Mudar o que a listagem mostra; ajustar o fator offline após testes com o ESP32 real. |
 | `GestaoDeUsuarios` | Mudanças de usuário com a regra do **último admin ativo** (com `FOR UPDATE`), criação e redefinição com **senha temporária**, definição da própria senha, **primeiro acesso**. | `UsuarioController`, `RedefinirSenhaController`, `AlterarPropriaSenhaController`, `PrimeiroAcessoController`, `AdministracaoInicial`, comando `RecuperarAcessoAdmin` | `SenhaTemporaria` | Regra de senha, papéis, último admin. |
 | `AdministracaoInicial` | O único ato do superadmin sobre contas: designar, reemitir senha e corrigir e-mail do **administrador inicial**; situação administrativa derivada. | `AdministradorInicialController`, `OrganizacaoController` (resumos) | `GestaoDeUsuarios` | Fluxo de onboarding de uma organização. |
 | `InstalacaoService` | Criar e encerrar instalação: mesma organização, uma ativa por lixeira e por dispositivo, locks dispositivo → lixeira. | `Admin/InstalacaoController` | `TelemetriaService::FORMATO_BANCO` | Regras de vínculo dispositivo–lixeira. |
@@ -1019,9 +1019,9 @@ Roda **depois do INSERT e dentro da mesma transação**, só com as leituras `ac
 
 | Situação | O que acontece |
 |---|---|
-| 3 leituras seguidas ≥ limiar, sem alerta aberto desse tipo | abre o alerta (`INSERT` em `alertas`) |
-| 3 leituras seguidas < limiar − histerese, com o alerta aberto | fecha (`UPDATE`, `motivo_resolucao = 'histerese'`) |
-| Leitura com `medido_em` **anterior** ao maior já gravado da lixeira | é gravada, mas **não** abre nem fecha nada |
+| UMA leitura ≥ limiar, sem alerta aberto desse tipo | abre o alerta (`INSERT` em `alertas`) |
+| UMA leitura < limiar − histerese, com o alerta aberto | fecha (`UPDATE`, `motivo_resolucao = 'histerese'`) |
+| Leitura com `medido_em` **não posterior** à fronteira (a maior leitura já gravada da lixeira ou a maior coleta) | é gravada, mas **não** abre nem fecha nada |
 | A avaliação lança erro (bug nosso) | volta só até o **savepoint**: as leituras ficam gravadas, o erro vai para o log, a resposta continua 200; o lote seguinte recupera o estado |
 | Deadlock ou queda de conexão (SQLSTATE 40 e 08) | invalida a transação inteira: 500, o firmware reenvia |
 
@@ -1175,54 +1175,60 @@ Imagine um alerta que abre em 90 % e fecha em 90 %. A lixeira está em 89 %, o s
 
 Resultado: **um alerta por episódio**, não um por leitura. O índice único parcial `uq_alertas_aberto (lixeira_id, tipo) WHERE resolvido_em IS NULL` impede, **no banco**, dois alertas abertos do mesmo tipo na mesma lixeira.
 
-### Debounce: histerese sozinha não basta
+### Uma leitura decide, a histerese protege (Etapa 34)
 
-A histerese resolve a oscilação **em torno** do limiar, não **uma leitura isolada errada**: um único eco desviado para baixo, no meio de um alerta, fecharia o alerta e a leitura seguinte o reabriria, partindo um episódio em dois. Por isso há o **debounce** (antirressalto): são necessárias **3 leituras seguidas** do mesmo lado do limite, tanto para abrir quanto para fechar (`AlertaService::N = 3`, constante nomeada, não está em `config/`).
+Até a Etapa 33 havia um **debounce**: eram necessárias 3 leituras seguidas do mesmo lado do limite para abrir e para fechar (`AlertaService::N = 3`). **Desde a Etapa 34 as novas transições usam UMA leitura válida**, para dispositivos reais e simulados. O debounce foi removido; a **histerese continua**. Os alertas gravados antes da mudança **não foram reprocessados** (`aberto_em` e `resolvido_em` deles são os da 3ª leitura).
 
-Cada tipo é um **comparador independente**, com a sua histerese e o seu contador:
+Cada tipo é um **comparador independente**, com a sua histerese:
 
-| Comparador | Abre com 3 leituras seguidas | Fecha com 3 leituras seguidas |
+| Comparador | Abre com UMA leitura | Fecha com UMA leitura |
 |---|---|---|
 | Atenção | ≥ `limiar_atencao` (70) | < `limiar_atencao` − `histerese_pct` (65) |
 | Crítico | ≥ `limiar_critico` (90) | < `limiar_critico` − `histerese_pct` (85) |
+
+Entre o limite de fechamento e o de abertura (65 a 69 na atenção, 85 a 89 no crítico) a leitura **não muda nada**: o alerta aberto continua aberto e o fechado continua fechado. Por isso entre 65 e 69 o estado depende do caminho.
+
+**O que cada transição produz** (limiares padrão; cada tipo é um episódio próprio):
+
+| Transição | Atenção | Crítico |
+|---|---|---|
+| 50 → 75 | abre | — |
+| 75 → 95 | continua | abre |
+| 95 → 87 | continua | continua (87 ≥ 85) |
+| 95 → 80 | continua | fecha |
+| 80 → 60 | fecha | já fechado |
+| 75 → 30 | fecha | — |
+| 30 → 95 | abre (episódio **novo**) | abre (episódio **novo**) |
 
 **Problemas que esta regra evita (e como):**
 
 | Problema | Como é evitado |
 |---|---|
 | Alerta "piscando" por oscilação em torno do limiar | **Histerese**: fecha em valor diferente do de abrir |
-| Alerta falso por **uma** leitura ruim (eco espúrio do ultrassom) | **Debounce** de 3 leituras seguidas para abrir |
-| Episódio partido em dois por **uma** leitura ruim durante o alerta | **Debounce** de 3 leituras seguidas para **fechar** |
-| Alertas duplicados do mesmo episódio | Índice único parcial `uq_alertas_aberto` |
-| Alertas fora de ordem por store-and-forward | Contagem por `medido_em`, e leituras **retroativas** não avaliam |
+| Alertas duplicados do mesmo episódio | Estado lido do banco e índice único parcial `uq_alertas_aberto` |
+| Dado antigo reabrindo alerta encerrado (store-and-forward) | **Fronteira temporal** (abaixo): leituras retroativas não avaliam |
+| Leitura medida antes de uma coleta recriando o alerta que a coleta encerrou | A **coleta** também entra na fronteira |
+| Lote embaralhado avaliado na ordem errada | As aceitas são avaliadas em ordem crescente de `medido_em` |
 
-**Por que N = 3 nos dois sentidos** (simulação sobre 54.482 leituras sintéticas, 19 lixeiras, 30 dias; `CLAUDE.md` §12.1):
+**O que se perdeu com o debounce (custo assumido pela equipe):** UMA leitura ruim (eco espúrio do ultrassom) agora abre ou fecha alerta, e pode partir um episódio em dois. A simulação da Etapa 17 sobre 54.482 leituras sintéticas (19 lixeiras, 30 dias; `CLAUDE.md` §12.1) mediu, para a regra 1/1, 268 episódios de atenção contra 173 com a regra 3/3, e 41/22 reaberturas em até 4 leituras contra 0/0. Se o ESP32 real oscilar, a correção prevista é filtrar no firmware (mediana de várias leituras), não reintroduzir contagem no backend sem nova decisão.
 
-| N abrir / N fechar | Atenção | Crítico | Reabertos em até 4 leituras (A/C) |
-|---|---|---|---|
-| 1/1 | 268 | 133 | 41/22 |
-| 3/1 | 182 | 92 | 4/7 |
-| 3/2 | 173 | 81 | 0/0 |
-| 3/3 | 173 | 81 | 0/0 |
-
-3/2 e 3/3 dão o mesmo resultado; 3/3 tem um parâmetro só e atraso simétrico.
+**A fronteira temporal é obrigatória.** Com o debounce, a proteção contra leituras retroativas vinha de graça: o `AlertaService` lia as N − 1 últimas leituras e usava a mais recente como fronteira. Sem contadores, `limit(N − 1)` daria `limit(0)`, a fronteira ficaria `null` e dado antigo reabriria alertas. Por isso `AlertaService::fronteira()` calcula, numa consulta só, `GREATEST(maior medido_em de leitura fora do lote, maior ocorrida_em de coleta)` da lixeira (todas as instalações), e só avaliam as leituras com `medido_em` **estritamente posterior**. Testado por mutação em `tests/Feature/AlertaServiceTest.php` (sem a coleta, ou sem a fronteira, os testes de proteção falham).
 
 **Consequências que surpreendem quem lê o dashboard:**
 
-- **O estado da lixeira (NORMAL, ATENÇÃO, CRÍTICO) não é uma coluna.** É derivado dos alertas abertos: crítico aberto = CRÍTICO; só atenção aberta = ATENÇÃO; nenhum = NORMAL. Os contadores do debounce também não são guardados: vêm das últimas leituras da lixeira. Por isso um lote que falha ao avaliar se recupera no seguinte.
-- **Aninhados sem código extra:** 3 leituras ≥ 90 também são ≥ 70; < 65 também é < 85; `chk_lixeiras_histerese_critico` garante que o fechamento do crítico fica acima da abertura da atenção. Um episódio completo gera 1 alerta de atenção, mais 1 crítico se passar do limiar crítico. Saltos (NORMAL → 95 %) abrem os dois; de 95 % para 3 % (ronda de coleta) fecham os dois.
-- **Atraso de propósito:** o debounce conta leituras, não tempo: o alerta nasce na 3ª leitura, cerca de (3 − 1) × `intervalo_envio_s` depois do cruzamento (30 min na lixeira padrão de 900 s).
-- **`aberto_em` é o `medido_em` da 3ª leitura**, a que confirmou. `created_at` do alerta é o instante em que o backend o gravou; num histórico enviado de uma vez, `aberto_em` pode estar semanas antes de `created_at`.
-- **Consecutivas** são contadas por `medido_em` entre as leituras da **lixeira** (todas as instalações dela), não por `sequencia` (recomeça a cada boot) nem por ordem de chegada. Uma troca de dispositivo não zera o debounce.
+- **O estado da lixeira (NORMAL, ATENÇÃO, CRÍTICO) não é uma coluna.** É derivado dos alertas abertos: crítico aberto = CRÍTICO; só atenção aberta = ATENÇÃO; nenhum = NORMAL. Por isso um lote que falha ao avaliar se recupera no seguinte.
+- **Aninhados sem código extra:** ≥ 90 também é ≥ 70; < 65 também é < 85; `chk_lixeiras_histerese_critico` garante que o fechamento do crítico fica acima da abertura da atenção. Um episódio completo gera 1 alerta de atenção, mais 1 crítico se passar do limiar crítico. Saltos (NORMAL → 95 %) abrem os dois; de 95 % para 3 % (ronda de coleta) fecham os dois.
+- **`aberto_em` é o `medido_em` da leitura que abriu** (a 1ª a atingir o limiar; antes da Etapa 34, a 3ª, que confirmava). `created_at` do alerta é o instante em que o backend o gravou; num histórico enviado de uma vez, `aberto_em` pode estar semanas antes de `created_at`.
+- **A fronteira é por `medido_em`**, entre as leituras da **lixeira** (todas as instalações dela), não por `sequencia` (recomeça a cada boot) nem por ordem de chegada. Uma troca de dispositivo não a zera.
 
 ### Como o `AlertaService` se divide
 
-- **`transicoes()`** é uma função **pura**: recebe limiares, quais alertas estão abertos, as ocupações anteriores ao lote e as leituras novas, e devolve o que abrir e fechar. Sem banco. Testada em `tests/Unit/AlertaTransicoesTest.php`.
-- **`avaliar()`** consulta e grava: busca as N − 1 leituras anteriores da lixeira (de todas as instalações) e os alertas abertos, descarta as retroativas (anteriores à **fronteira** = o maior `medido_em` já gravado da lixeira antes do lote), chama `transicoes()` e grava. Testado em `tests/Feature/AlertaServiceTest.php`.
-- **`progresso()`** (Etapa 30): só leitura, usa os **mesmos** limiares e predicados; devolve quantas leituras seguidas faltam para abrir ou fechar, para o simulador manual mostrar o debounce.
-- **Custo:** 3 consultas por **lote** (lock da lixeira, últimas leituras, alertas abertos), não por leitura.
-- **Gravação:** pelo query builder (instantes como texto ISO com `Z`); `created_at`/`updated_at` preenchidos no próprio código. `leitura_abertura_id` aponta para a 3ª leitura; `valor_disparo` é a ocupação dela. Um episódio que abre e fecha dentro do mesmo lote vira **um único INSERT** já resolvido.
-- **Leituras retroativas:** só avaliam as aceitas com `medido_em` **posterior** à fronteira; as anteriores ficam no histórico, mas não abrem nem fecham alerta, e nenhum alerta já gravado é reescrito.
+- **`transicoes()`** é uma função **pura**: recebe limiares, quais alertas estão abertos e as leituras novas, e devolve o que abrir e fechar. Sem contadores e sem banco. Testada em `tests/Unit/AlertaTransicoesTest.php`.
+- **`avaliar()`** consulta e grava: calcula a **fronteira** (`fronteira()`: maior `medido_em` de leitura fora do lote e maior coleta da lixeira), descarta as retroativas, busca os alertas abertos, chama `transicoes()` e grava. Testado em `tests/Feature/AlertaServiceTest.php`.
+- **`situacao()`** (Etapa 30, simplificada na Etapa 34): só leitura; devolve o estado derivado dos alertas abertos e, por nível, `aberto`, `limiar_abre` e `limiar_fecha`, para o simulador manual mostrar estados e limites. Não existe mais contagem de leituras.
+- **Custo:** 3 consultas por **lote** (lock da lixeira, fronteira com leituras e coletas numa só, alertas abertos), não por leitura.
+- **Gravação:** pelo query builder (instantes como texto ISO com `Z`); `created_at`/`updated_at` preenchidos no próprio código. `leitura_abertura_id` aponta para a leitura que abriu; `valor_disparo` é a ocupação dela. Um episódio que abre e fecha dentro do mesmo lote vira **um único INSERT** já resolvido.
+- **Leituras retroativas e coletas:** só avaliam as aceitas com `medido_em` **posterior** à fronteira (que inclui a maior coleta); as anteriores ficam no histórico, mas não abrem nem fecham alerta, e nenhum alerta já gravado é reescrito. Limite conhecido: uma coleta com `ocorrida_em` futuro (até +5 min) faz as leituras até esse instante serem tratadas como retroativas.
 - **Concorrência:** o lock da lixeira (depois do do dispositivo) serializa quem grava nela; o índice único `uq_alertas_aberto` é a última barreira. **Limitação conhecida:** não há teste automatizado de concorrência real (o PHPUnit usa uma conexão só). Há um script que prova a trava do **simulador manual** com processos reais: `scripts/validacao/simulacao_concorrencia.php`. **Pendente** (`CLAUDE.md` §15): um script equivalente para duas requisições de telemetria em paralelo.
 
 ### Reconhecer ≠ resolver
@@ -1240,11 +1246,19 @@ Cada tipo é um **comparador independente**, com a sua histerese e o seu contado
 **Implementado** só a origem **`manual`** (`rfid` e `inferida` ficam fora: a primeira depende de RFID validado em hardware; a segunda, de um limiar de queda sustentada que ainda é palpite do simulador). Em uma transação, **com a linha da lixeira travada**:
 
 1. **Deduplicação** (`CLAUDE.md` §11.5): se já existe coleta da mesma lixeira com `ocorrida_em` a até `JANELA_DEDUPLICACAO_S = 60` segundos, devolve a existente (200) e não grava outra (duplo clique, reenvio). É **heurística configurável**, não garantia: duas coletas legítimas na janela viram uma.
-2. **Snapshot:** `ocupacao_antes` e `peso_antes_kg` vêm da última leitura da lixeira (todas as instalações) com `medido_em <= ocorrida_em`. **Sem leitura: 422 `sem_leitura`** (`ocupacao_antes` é NOT NULL e dado não se inventa).
+2. **Snapshot:** `ocupacao_antes` e `peso_antes_kg` vêm da última leitura da lixeira (todas as instalações) com `medido_em <= ocorrida_em`. **Sem leitura: 422 `sem_leitura`** (`ocupacao_antes` é NOT NULL e dado não se inventa). **Etapa 35:** `ocupacao_antes` é a ocupação **operacional** antes da coleta. Se já existe uma coleta anterior a esta e posterior à última medição (duas coletas sem leitura no meio), a medida (95 %) **não** é a ocupação antes: lixeira **simulada** grava `0` (e `peso_antes_kg` nulo); lixeira **real** é recusada com **422 `sem_medicao_apos_coleta`** (desconhecida; a coluna é NOT NULL). **Limitação provisória do MVP** (decisão da equipe): para registrar outra coleta numa lixeira real é preciso uma nova medição depois da anterior; permitir `ocupacao_antes` nulo (coleta física com o sensor offline) fica para depois e exigiria migration. Coletas já gravadas não são reinterpretadas.
 3. Grava a coleta (`usuario_id` = quem registrou; `evento_id` e `tag_rfid_uid` nulos; origem `manual`).
 4. **Resolve os alertas abertos** da lixeira até `ocorrida_em` com `motivo_resolucao = 'coleta'` (com o mesmo `GREATEST` por causa do reconhecimento).
 
-`ocorrida_em` é opcional no corpo (padrão: agora); com valor, de 30 dias atrás a 5 min à frente. A origem, o usuário e o snapshot **nunca** vêm do cliente (`prohibited`). **A análise "% resolvido por coleta" só vale para dados posteriores à Etapa 20.**
+`ocorrida_em` é opcional no corpo (padrão: agora); com valor, de 30 dias atrás a 5 min à frente. **A coleta não cria leitura nem toca `ultimo_contato_em`**: o que ela muda na tela é a **ocupação operacional**, calculada na saída (seção abaixo).
+
+### Ocupação operacional (Etapa 35)
+
+Quatro coisas diferentes: **(1) a última leitura do sensor** (`ultima_leitura`, imutável, com `distancia_mm`), **(2) a ocupação operacional** (`ocupacao_operacional`), **(3) o estado** (derivado dos alertas abertos, §12.1) e **(4) a conectividade** (derivada de `ultimo_contato_em`). A (2) é **derivada na saída**, como (3) e (4): sem coluna, sem migration, sem leitura nova e **sem consulta extra** (usa a última leitura e a última coleta que a listagem e o detalhe já carregam; a listagem segue com 7 consultas).
+
+`ConsultaLixeiras::ocupacaoOperacional(ultima, ultimaColeta, origem)` (pura, testada sem banco em `tests/Unit/ConsultaLixeirasTest.php`): sem leitura → `sem_leitura`; sem coleta, ou coleta **não estritamente posterior** à medição (inclui o **empate**) → `medicao`; coleta **estritamente posterior** → `coleta_simulada` (valor **0**, derivado da coleta, **não é medição do HC-SR04**) se a lixeira é simulada, senão `anterior_a_coleta` (valor `null`, **não confirmada**, aguarda nova leitura). **Simulada = os dois dispositivos envolvidos são simulados** (o da última medição e o instalado agora): na dúvida, escolhe-se o lado que não inventa esvaziamento. A comparação é em **microssegundos**, no backend. O contrato está em `docs/api/contrato-consultas.md` §3.
+
+**Por que derivado e não uma leitura de 0 %:** uma leitura sintética falsificaria o histórico, o gráfico e a conectividade (o dispositivo pareceria ter se comunicado). Por que não uma coluna: exigiria migration e deixaria de valer para as coletas já gravadas, que atendem à regra sem tocar nos dados. Cenários provados em `tests/Feature/Api/OcupacaoOperacionalTest.php`: simulada 95 → coleta → 0 → leitura de 40 → 40; real 95 → coleta → aguardando → leitura de 15 → 15; real com coleta ineficaz (95 de novo) reabre o crítico em episódio novo; coleta retroativa; leitura atrasada; empate; microssegundos; coleta 5 min à frente; duas coletas sem leitura; troca de dispositivo; conectividade e histórico preservados. A origem, o usuário e o snapshot **nunca** vêm do cliente (`prohibited`). **A análise "% resolvido por coleta" só vale para dados posteriores à Etapa 20.**
 
 **Como estudar:** `AlertaService.php` (`transicoes` primeiro), `tests/Unit/AlertaTransicoesTest.php`, `tests/Feature/AlertaServiceTest.php`, `ColetaService.php`, `ReconhecerAlertaController.php`. **Na interface:** abra um alerta, reconheça, e veja que ele continua "aberto" mas "reconhecido". **Para explicar:** o exemplo 70/90/5 e o porquê de N = 3.
 
@@ -1297,10 +1311,10 @@ O RenVia teve dois simuladores. O **Python** (programa externo que enviava lotes
 - **Sem habilitação por ambiente e sem lista de proteção** (**Decisão documentada**, `CLAUDE.md` §13): não há variável de `.env`, `config/renvia.php`, bloqueio nem confirmação por quantidade de histórico. A leitura é **sempre acrescentada**, nunca apaga, sobrescreve nem recalcula o histórico. Proteger um histórico que importa é **backup** (`pg_dump`) e a convenção de `boot_count`, não configuração.
 - **O navegador não escolhe nada além da ocupação.** O corpo é só `{ "ocupacao_pct": 0..100 }`; `boot_count`, `sequencia`, horário, dispositivo, origem e `distancia_mm` são `prohibited` (422 explícito).
 - **Conversão:** `Lixeira::distanciaPara()` (inversa de `ocupacaoPara`) escolhe a distância em mm. É exata se o curso útil (`altura_util − zona_morta`) for ≥ 100 mm; abaixo disso nem todo percentual existe, e a resposta traz `exata: false`. **Quem decide a ocupação gravada continua sendo `ocupacaoPara()`**.
-- **Envio** (`enviar()`), na ordem: `resolver()` (lixeira pelo scope → 404 se de outra organização; instalação ativa; dispositivo simulado e ativo) → `distanciaPara()` → `registrarContato()` (como o middleware faria) → **transação**: `FOR UPDATE` no dispositivo; **reconfere** instalação e dispositivo sob a trava; recusa se `agora` não for estritamente posterior à leitura mais recente da lixeira (409 `leitura_anterior_a_mais_recente`: senão a leitura viraria "retroativa" e o `AlertaService` **não** a avaliaria, em silêncio); `sequencia = MAX(sequencia) + 1` no namespace; chama `TelemetriaService::processar()` em **modo B** com `uptime_ms = uptime_envio_ms = 1000` (atraso zero: `medido_em = recebido_em`); trata `duplicada` (409 `colisao_de_idempotencia`) e `rejeitada` (422/500); devolve a leitura gravada e o `AlertaService::progresso()`.
+- **Envio** (`enviar()`), na ordem: `resolver()` (lixeira pelo scope → 404 se de outra organização; instalação ativa; dispositivo simulado e ativo) → `distanciaPara()` → `registrarContato()` (como o middleware faria) → **transação**: `FOR UPDATE` no dispositivo; **reconfere** instalação e dispositivo sob a trava; recusa se `agora` não for estritamente posterior à leitura **ou à coleta** mais recente da lixeira (409 `leitura_anterior_a_mais_recente`: senão a leitura viraria "retroativa" e o `AlertaService` **não** a avaliaria, em silêncio); `sequencia = MAX(sequencia) + 1` no namespace; chama `TelemetriaService::processar()` em **modo B** com `uptime_ms = uptime_envio_ms = 1000` (atraso zero: `medido_em = recebido_em`); trata `duplicada` (409 `colisao_de_idempotencia`) e `rejeitada` (422/500); devolve a leitura gravada e o `AlertaService::progresso()`.
 - **Respostas de erro** de negócio: `ErroDeSimulacao` (409 `sem_instalacao_ativa`, `lixeira_nao_simulada`, `dispositivo_inativo`, `leitura_anterior_a_mais_recente`, `colisao_de_idempotencia`; 422 `validacao_falhou`; 500 `erro_persistencia`).
 - **`BOOT_COUNT` é uma convenção provisória** (`CLAUDE.md` §11.2): `boot_count >= 2.000.000.000` = leitura da simulação manual. Não colide com o histórico do Python removido (~27 milhões em 16/11/2026) nem com ESP32 real; distingue a origem **sem mudar o schema**. Se a análise passar a depender disso, a saída é uma coluna `origem`, começando pelo script SQL.
-- **A ocupação pedida nunca é apresentada como estado:** o estado e o progresso vêm do backend (`alertas.estado`, "faltam 2 leituras seguidas a partir de 90 % para abrir").
+- **A ocupação pedida nunca é apresentada como estado:** o estado e a situação dos alertas vêm do backend (`alertas.estado`, mais `aberto`, `limiar_abre` e `limiar_fecha` de cada nível). Desde a Etapa 34 uma leitura válida abre ou fecha o alerta na hora.
 
 **Alternativa comum e trade-off.** Um endpoint que gravasse direto no banco seria mais simples e rápido, mas **contornaria** a validação, a idempotência, o lock e os alertas, e produziria dados que o sistema real nunca produziria. Entrar pelo `TelemetriaService` mantém o simulador exercitando exatamente o caminho de produção, ao custo de precisar reproduzir o que o middleware fazia (`registrarContato`, instalação ativa) e de gerenciar o horário monotônico. (**Justificativa técnica inferida**.)
 
@@ -1332,7 +1346,7 @@ A regra de leituras **retroativas** permite gravar uma fila descarregada depois 
 | Subquery correlacionada por lixeira | 22,9 ms | 2.044 | **Não usa o índice**: degrada com o histórico. |
 | `row_number()` sobre todas as leituras | 45,8 ms | 647 | Varre e ordena as 54 mil. |
 
-Com isso a listagem de 20 lixeiras faz **6 consultas SQL** (mais 2 da autenticação), a mesma quantidade com 3 ou com 20 lixeiras. Uma versão ingênua (uma consulta por lixeira para organização, instalação, dispositivo, leitura e alertas) faria 102 (o problema do **N+1**). O número é travado por teste (`LixeirasListagemTest`).
+Com isso a listagem de 20 lixeiras faz **7 consultas SQL** (mais 2 da autenticação; eram 6 até a Etapa 33, que acrescentou a das últimas coletas), a mesma quantidade com 3 ou com 20 lixeiras. Uma versão ingênua (uma consulta por lixeira para organização, instalação, dispositivo, leitura e alertas) faria 102 (o problema do **N+1**). O número é travado por teste (`LixeirasListagemTest`).
 
 ### 3. Gráficos, sem tabela nova
 
@@ -1492,16 +1506,17 @@ Convenções de tradução (cada uma corrige uma diferença real que a validaç�
 |---|---|
 | **Unit** | |
 | `Unit/CalculoLeituraTest.php` | As fórmulas `ocupacaoPara` e `pesoKgPara`, com Models em memória (meio-ponto, limites, zona morta, calibração ausente). Nada é gravado. |
-| `Unit/AlertaTransicoesTest.php` | `Lixeira::limiaresDeNivel()` e `AlertaService::transicoes()` sem banco: fronteiras, debounce de 3, saltos, episódio no mesmo lote, limiares configuráveis. |
+| `Unit/AlertaTransicoesTest.php` | `Lixeira::limiaresDeNivel()` e `AlertaService::transicoes()` sem banco: fronteiras de abertura e fechamento, UMA leitura decide, as transições de referência (50→75, 75→95, 95→87, 95→80, 80→60, 75→30, 30→95), faixa de histerese, saltos, episódio no mesmo lote, limiares configuráveis. |
 | `Unit/ConsultaLixeirasTest.php` | `conectividade()` (borda e fator nomeado), `estado()`, `origem()`. |
-| `Unit/SimulacaoConversaoTest.php` | Conversão ocupação → distância, passo mínimo, `AlertaService::seguidas()`. |
+| `Unit/SimulacaoConversaoTest.php` | Conversão ocupação → distância e passo mínimo. |
 | `Unit/SenhaTemporariaTest.php` | Formato, alfabeto sem ambíguos, ausência de repetição. |
 | **Dispositivo e telemetria** | |
 | `Feature/Api/AutenticacaoDispositivoTest.php` | O middleware: 200, `Bearer` sem diferenciar maiúsculas, `ultimo_contato_em` sem mexer em `updated_at`, e cada 401/403/409 (as três causas de 401 idênticas). |
 | `Feature/Api/TelemetriaApiTest.php` | O endpoint pela rota: estrutura, lote parcial, 400/413/415/422/429 e a **ordem dos middlewares**. |
 | `Feature/TelemetriaServiceTest.php` | A regra de negócio chamando o Service direto: validação por item, idempotência, derivados, tempo (modos A/B, limites), `rssi`/`firmware`, fallback item a item. O maior arquivo de testes. |
 | `Feature/Api/EventosApiTest.php` | `POST /eventos` (relógio congelado, dispositivo real com instalação ativa). |
-| `Feature/AlertaServiceTest.php` | Alertas gravados de verdade, entrando pelo `TelemetriaService`: instantes exatos, debounce atravessando lotes e instalações, duplicadas/rejeitadas/retroativas que não avaliam, índice único, falha da avaliação (leituras gravadas, log, recuperação). |
+| *(removidos na Etapa 34.1)* | A ferramenta temporária de reconciliação de alertas e os seus testes foram removidos depois de aplicada (só o alerta 264 foi regularizado, motivo `manual`); ver `CLAUDE.md` §15, item 34.1. |
+| `Feature/AlertaServiceTest.php` | Alertas gravados de verdade, entrando pelo `TelemetriaService`: instantes exatos, uma leitura abrindo e fechando, histerese, sem duplicar, fronteira temporal (retroativas, lote fora de ordem, troca de dispositivo, **coleta na fronteira**: leitura anterior à coleta não recria o alerta, posterior abre alerta novo), duplicadas/rejeitadas que não avaliam, índice único, falha da avaliação (leituras gravadas, log, recuperação). |
 | `Feature/ReconhecimentoEResolucaoTest.php` | Interação reconhecimento × resolução por histerese contra `chk_alertas_ordem_ciclo`. |
 | `Feature/FusoHorarioTest.php` | Regressão do bug de fuso: sessão em UTC, Eloquent contra `clock_timestamp()`, binding Carbon, round-trip. |
 | **Consultas do dashboard** | |
@@ -1587,9 +1602,9 @@ Explicado em detalhe na [seção 9](#9-telemetria-do-esp32-ao-banco). Em ordem d
 1. Middlewares de usuário (como acima), incluindo `papel.organizacional` (superadmin → 403).
 2. `Requests/Api/V1/ListarLixeirasRequest.php`: paginação e filtros (`estado`, `origem`, `ativo`); valor fora do limite → 422.
 3. `Controllers/Api/V1/ListarLixeirasController.php`: `Lixeira::visivelPara($request->user())` (só a organização do usuário), filtros por subconsultas `EXISTS`, `paginate()`.
-4. Com **os ids da página** (que já passaram pelo scope): `ConsultaLixeiras::instalacoes()`, `ultimasLeituras()` (`LATERAL` + `DISTINCT ON`) e `alertasAbertos()`: **3 consultas em lote**.
+4. Com **os ids da página** (que já passaram pelo scope): `ConsultaLixeiras::instalacoes()`, `ultimasLeituras()` (`LATERAL` + `DISTINCT ON`), `alertasAbertos()` e `ultimasColetas()` (Etapa 33): **4 consultas em lote**.
 5. `Respostas/LixeiraJson::resumo()` por lixeira: deriva `estado` (`ConsultaLixeiras::estado`), `origem` e conectividade; monta só campos explícitos.
-6. `PaginacaoJson::de()`; resposta 200. Total: **6 consultas SQL** (travado por `LixeirasListagemTest`).
+6. `PaginacaoJson::de()`; resposta 200. Total: **7 consultas SQL** (travado por `LixeirasListagemTest`).
 
 ### 18.4 Coleta manual: `POST /api/v1/lixeiras/{id}/coletas`
 
@@ -1608,7 +1623,7 @@ Explicado em detalhe na [seção 9](#9-telemetria-do-esp32-ao-banco). Em ordem d
 5. `Lixeira::distanciaPara()` converte a ocupação em distância (mm); `Dispositivo::registrarContato()`.
 6. Transação: `FOR UPDATE` no dispositivo → reconfere → exige `agora` > leitura mais recente da lixeira (409) → `sequencia = MAX + 1` em `boot_count = 2.000.000.000`.
 7. `TelemetriaService::processar()` em modo B (`uptime_ms = uptime_envio_ms = 1000`): **o mesmo caminho do passo 6 em diante do fluxo 18.1** (validação, plausibilidade, derivados, idempotência, locks, `AlertaService`).
-8. Resposta 201: a leitura gravada (`ocupacao_pedida`, `ocupacao_gravada`, `exata`, `distancia_mm`) e `AlertaService::progresso()` (quantas leituras faltam para abrir/fechar).
+8. Resposta 201: a leitura gravada (`ocupacao_pedida`, `ocupacao_gravada`, `exata`, `distancia_mm`) e `AlertaService::situacao()` (estado e limites dos alertas, já com o efeito da leitura enviada).
 
 ### 18.6 Primeiro acesso
 
@@ -1669,16 +1684,16 @@ Para cada decisão: **rótulo** (documentada pela equipe, com a fonte, ou justif
 
 ### 19.6 Telemetria: bruto no ESP32, derivado no Laravel
 
-- **Rótulo:** **decisão documentada** (`CLAUDE.md` §11.1 e §11.4). **Por quê:** o ESP32 envia só o que **mediu**; a ocupação depende da geometria (cadastro, corrigível) e a fórmula é uma só (`Lixeira::ocupacaoPara`). Com o bruto guardado, dá para recalcular. **Alternativa:** o ESP32 enviar o percentual. **Trade-off:** menos processamento no servidor, mas perde auditoria e recalibração. Exemplo: `distancia_mm = 140` → `(260 − 140) ÷ (260 − 20) × 100 = 50 %` → 50 < 70 (sem alerta); `distancia_mm = 60` → 83 %; com 3 leituras seguidas ≥ 70, abre `nivel_atencao`. **Limitação:** a fórmula ainda é sujeita a ajuste com o hardware real.
+- **Rótulo:** **decisão documentada** (`CLAUDE.md` §11.1 e §11.4). **Por quê:** o ESP32 envia só o que **mediu**; a ocupação depende da geometria (cadastro, corrigível) e a fórmula é uma só (`Lixeira::ocupacaoPara`). Com o bruto guardado, dá para recalcular. **Alternativa:** o ESP32 enviar o percentual. **Trade-off:** menos processamento no servidor, mas perde auditoria e recalibração. Exemplo: `distancia_mm = 140` → `(260 − 140) ÷ (260 − 20) × 100 = 50 %` → 50 < 70 (sem alerta); `distancia_mm = 60` → 83 %; com UMA leitura ≥ 70 (desde a Etapa 34), abre `nivel_atencao`. **Limitação:** a fórmula ainda é sujeita a ajuste com o hardware real.
 
 ### 19.7 Idempotência por `(instalação, boot_count, sequencia)`
 
 - **Rótulo:** **decisão documentada** (`CLAUDE.md` §11.2; contrato de telemetria §8). **Por quê:** a rede reenvia; `ON CONFLICT DO NOTHING` preserva o primeiro `recebido_em`. **Alternativa:** *upsert* que atualiza a linha. **Trade-off:** o *upsert* perderia o instante real de recebimento. **Limitação:** o `boot_count` do simulador é um *namespace*, não uma contagem de boot (um futuro alerta de instabilidade não pode confundi-lo com reinício).
 
-### 19.8 Alertas: limiares, histerese e debounce
+### 19.8 Alertas: limiares, histerese e uma leitura (antes, debounce)
 
-- **Rótulo:** limiares 70/90/5 e estados: **decisão documentada** (`CLAUDE.md` §12); **debounce N = 3** nos dois sentidos: **decisão documentada** da Etapa 17, com a **simulação** que a embasa em `CLAUDE.md` §12.1. **Por quê:** a histerese evita o alerta "piscando"; o debounce evita o alerta falso por uma leitura ruim e o episódio partido em dois. **Reconhecer ≠ resolver:** o reconhecimento só diz "alguém viu"; resolver manualmente seria reabrir na leitura seguinte com a lixeira ainda cheia. **Estado derivado dos alertas** (sem coluna): uma fonte de verdade só.
-- **Alternativa comum:** alerta por leitura acima do limiar, sem histerese. **Trade-off:** simples, mas gera dezenas de alertas por episódio. O custo da nossa escolha é o **atraso** (alerta na 3ª leitura, ~30 min na lixeira padrão) e um algoritmo mais difícil de explicar. **Limitação:** nenhum alerta de "dispositivo silencioso" (exige agendador).
+- **Rótulo:** limiares 70/90/5 e estados: **decisão documentada** (`CLAUDE.md` §12); **UMA leitura abre e UMA fecha**: **decisão da equipe na Etapa 34** (até a Etapa 33 era debounce N = 3, com a simulação que o embasava em `CLAUDE.md` §12.1, mantida como histórico). **Por quê:** simplicidade para entender e demonstrar (a lixeira enche, uma leitura abre o alerta; uma leitura abaixo da histerese fecha). A histerese evita o alerta "piscando"; o custo é que uma leitura ruim isolada agora abre ou fecha alerta. **Reconhecer ≠ resolver:** o reconhecimento só diz "alguém viu"; resolver manualmente seria reabrir na leitura seguinte com a lixeira ainda cheia. **Estado derivado dos alertas** (sem coluna): uma fonte de verdade só.
+- **Alternativa comum:** alerta por leitura acima do limiar, sem histerese. **Trade-off:** simples, mas gera dezenas de alertas por episódio. O custo da nossa escolha é a **sensibilidade a uma leitura ruim isolada** (sem debounce) e a necessidade da **fronteira temporal** para o dado antigo não reabrir alertas. **Limitação:** nenhum alerta de "dispositivo silencioso" (exige agendador).
 
 ### 19.9 Multiorganização: scope local, 404, Policy; superadmin institucional
 
@@ -1730,7 +1745,7 @@ Só arquivos reais (caminhos relativos a `RenVia/backend/`, salvo indicação).
 | `app/Http/Middleware/ExigirPapelOrganizacional.php` | Barra o superadmin em rotas operacionais | Para o superadmin institucional |
 | `app/Http/Middleware/ExigirCorpoJson.php` | 415/413/400 do corpo | Para entender por que JSON malformado dá 400 |
 | `app/Services/TelemetriaService.php` | Ingestão de leituras | **O mais importante** do backend |
-| `app/Services/AlertaService.php` | Histerese e debounce; `transicoes()` pura | Para a regra de alertas |
+| `app/Services/AlertaService.php` | Histerese, fronteira temporal e uma leitura; `transicoes()` pura | Para a regra de alertas |
 | `app/Services/RegraDeTempo.php` | Modos A/B e plausibilidade temporal | Para `medido_em` e `tempo_invalido` |
 | `app/Services/ColetaService.php` | Coleta manual, deduplicação, resolução de alertas | Para o fluxo de coleta |
 | `app/Services/EventoService.php` | Registro de eventos do dispositivo | Para `POST /eventos` |
@@ -1753,7 +1768,7 @@ Só arquivos reais (caminhos relativos a `RenVia/backend/`, salvo indicação).
 | `app/Http/Controllers/Api/V1/TelemetriaController.php` | Delegação da telemetria | Para ver um controller "fino" |
 | `app/Http/Controllers/Api/V1/Auth/LoginController.php` | Login por sessão | Para o login |
 | `app/Http/Controllers/Api/V1/Auth/PrimeiroAcessoController.php` | Conclui o primeiro acesso | Para o primeiro acesso |
-| `app/Http/Controllers/Api/V1/ListarLixeirasController.php` | Lista do dashboard em 6 consultas | Para o N+1 evitado |
+| `app/Http/Controllers/Api/V1/ListarLixeirasController.php` | Lista do dashboard em 7 consultas | Para o N+1 evitado |
 | `app/Http/Controllers/Api/V1/ColetaController.php` | Coleta manual e histórico | Para o fluxo de coleta |
 | `app/Http/Controllers/Api/V1/ReconhecerAlertaController.php` | Reconhecer alerta | Para reconhecer × resolver |
 | `app/Http/Controllers/Api/V1/SimulacaoController.php` | Rotas do simulador manual | Para a simulação |
@@ -1810,14 +1825,14 @@ Cada termo: definição simples e **onde aparece no código**.
 | **Dado derivado** | Calculado pelo backend a partir do bruto (`ocupacao_pct`, `peso_kg`) | `Lixeira::ocupacaoPara`, `Instalacao::pesoKgPara` |
 | **Idempotência** | Repetir a operação dá o mesmo resultado que fazê-la uma vez | `uq_leituras_idempotencia`; `insertOrIgnoreReturning` em `TelemetriaService::inserirLinhas` |
 | **Histerese** | Folga entre os limites de abrir e de fechar um alerta | `Lixeira::limiaresDeNivel()` (`abre` × `fecha`) |
-| **Debounce** | Exigir N leituras seguidas antes de mudar de estado | `AlertaService::N = 3`, `transicoes()` |
+| **Debounce** | Exigir N leituras seguidas antes de mudar de estado. **Removido na Etapa 34** (era `AlertaService::N = 3`). | `CLAUDE.md` §12.1 (histórico) |
 | **Rate limiting** | Limite de requisições por tempo e por chave | `AppServiceProvider.php` (`dispositivo`, `login`, `simulacao`) |
 | **Transaction** | Conjunto de comandos SQL que vale tudo ou nada | `DB::transaction` em `TelemetriaService::gravar` |
 | **Lock** | Trava de linha enquanto uma transação decide (`SELECT … FOR UPDATE`) | `Dispositivo::whereKey(...)->lockForUpdate()` em `TelemetriaService.php` |
 | **Savepoint** | Ponto de retorno dentro de uma transação: se falhar, volta só até ele | Avaliação de alertas em `TelemetriaService::avaliarAlertas()` |
 | **Store-and-forward** | O dispositivo guarda leituras que não conseguiu enviar e as manda depois | Retroativas em `AlertaService::avaliar()` (fronteira) |
 | **Online/offline** | Conectividade derivada do último contato, **não** coluna | `ConsultaLixeiras::conectividade()` e `FATOR_OFFLINE` |
-| **N+1** | Fazer 1 consulta por item em vez de 1 por lote | Evitado em `ConsultaLixeiras.php` (`LixeirasListagemTest` trava em 6 consultas) |
+| **N+1** | Fazer 1 consulta por item em vez de 1 por lote | Evitado em `ConsultaLixeiras.php` (`LixeirasListagemTest` trava em 7 consultas) |
 | **CHECK / índice parcial** | Regra do banco sobre uma linha / índice só das linhas que cumprem uma condição | `database/07_alertas.sql` (`uq_alertas_aberto`) |
 | **CORS** | Regra do navegador sobre requisições entre origens | `config/cors.php` |
 
@@ -1841,7 +1856,7 @@ Porque a fórmula depende da geometria da lixeira, que é cadastro do backend e 
 O `ultimo_contato_em` para de ser atualizado, e o dashboard passa a mostrar `offline` quando passam mais de 3 × `intervalo_envio_s` (45 min na lixeira padrão). O firmware guarda as leituras e as reenvia depois, em lotes; o backend aceita (até 30 dias para dispositivo real) e não duplica, graças à idempotência. Leituras retroativas não abrem nem fecham alertas. Limitação: não existe alerta de "dispositivo silencioso".
 
 **6. Como evitamos alertas falsos?**
-Com **histerese** (o alerta abre em 90 % e só fecha abaixo de 85 %) e **debounce** (exigem-se 3 leituras seguidas para abrir e 3 para fechar). Uma leitura ruim isolada não abre nem fecha alerta. Um índice único parcial impede dois alertas abertos do mesmo tipo. Custo: o alerta nasce na 3ª leitura (cerca de 30 min na lixeira padrão). Arquivo: `AlertaService::transicoes()`.
+Com **histerese** (o alerta abre em 90 % e só fecha abaixo de 85 %) e, desde a Etapa 34, **uma leitura** basta para abrir ou fechar (não há mais debounce de 3 leituras). Uma **fronteira temporal** (maior leitura e maior coleta já conhecidas) impede que leitura antiga reabra alerta encerrado, e um índice único parcial impede dois alertas abertos do mesmo tipo. Custo: uma leitura ruim isolada passa a abrir ou fechar alerta. Arquivos: `AlertaService::transicoes()` e `fronteira()`.
 
 **7. Como sabemos se uma lixeira é simulada?**
 Pelo dado: `dispositivos.tipo` do dispositivo da **instalação ativa** (`real` ou `simulado`), exposto como `origem` pela API (`ConsultaLixeiras::origem`). Nunca por prefixo de código. O dashboard distingue pela forma (selo sólido × tracejado). Leituras do simulador manual ainda se distinguem pelo `boot_count >= 2.000.000.000` (convenção provisória).
@@ -1882,8 +1897,8 @@ A ingestão trava a linha do dispositivo e da lixeira (`SELECT … FOR UPDATE`, 
 **19. Por que os testes rodam em PostgreSQL e não em SQLite?**
 Porque o sistema depende de recursos do PostgreSQL (índices parciais, `ON CONFLICT … RETURNING`, `FOR UPDATE`, `jsonb`, `TIMESTAMPTZ`); testar em SQLite daria falsa confiança. O `phpunit.xml` força `renvia_test` para nunca tocar no banco de desenvolvimento.
 
-**20. Qual a diferença entre histerese e debounce?**
-Histerese: limites **diferentes** para abrir e fechar (90 abre, 85 fecha). Debounce: exigir **N leituras seguidas** do mesmo lado do limite (3). A histerese resolve a oscilação em torno do limiar; o debounce resolve a leitura isolada errada. Usamos as duas.
+**20. Qual a diferença entre histerese e debounce (e por que só temos histerese)?**
+Histerese: limites **diferentes** para abrir e fechar (90 abre, 85 fecha). Debounce: exigir **N leituras seguidas** do mesmo lado do limite. A histerese resolve a oscilação em torno do limiar; o debounce resolveria a leitura isolada errada. Até a Etapa 33 usávamos as duas (N = 3); desde a Etapa 34 **só a histerese**, por decisão da equipe (simplicidade de demonstração), assumindo o custo de uma leitura ruim isolada agora mexer no alerta.
 
 **21. O frontend esconde botões. Isso basta como segurança?**
 Não. Qualquer pessoa pode chamar a API diretamente. A segurança é imposta no backend: middleware de papel, Form Request, scope por organização e Policy. O frontend é só apresentação.
@@ -1911,7 +1926,7 @@ Resumo de armadilhas que já apareceram:
 6. **O token do dispositivo real só existe em claro na resposta de criar ou rotacionar** (e na saída do seeder). O banco guarda o hash. Perdeu? Rotacione. **Dispositivo simulado nasce sem token utilizável**; o token só é emitido quando o admin pede a rotação.
 7. **Há duas pastas `database/`:** `RenVia/database/` (scripts SQL) e `RenVia/backend/database/` (migrations e seeders). Não confundir nem juntar.
 8. **O `/api/v1/health` não toca no banco:** responde 200 mesmo com o PostgreSQL parado. Diz se a **API** está de pé, não se o sistema funciona.
-9. **O alerta nasce depois da 3ª leitura, não da primeira.** A lixeira cruza 90 % às 10:00 e o alerta crítico só aparece, com `aberto_em` de 10:30, quando a 3ª leitura seguida confirma. Fecha do mesmo modo, 3 leituras depois de cair abaixo de 85 %.
+9. **O alerta nasce na primeira leitura que atinge o limiar (desde a Etapa 34).** A lixeira lê 90 % às 10:00 e o alerta crítico abre na hora, com `aberto_em` de 10:00; fecha na primeira leitura abaixo de 85 %. Alertas anteriores à Etapa 34 mantêm o critério antigo (3 leituras seguidas), sem reprocessamento.
 10. **`aberto_em` pode ser muito anterior a `created_at`.** `aberto_em` usa o `medido_em` da leitura; `created_at` é o instante em que o backend gravou. Num histórico enviado de uma vez, a diferença chega a semanas.
 11. **Leitura retroativa não abre nem fecha alerta.** Uma leitura com `medido_em` anterior ao maior já gravado da lixeira entra no histórico mas não é avaliada. O histórico simulado só gera alertas certos se enviado **do mais antigo ao mais recente, numa passada única**.
 12. **`duplicada` num lote do simulador não é defeito:** se a resposta demora mais que o timeout do cliente, ele reenvia e recebe `duplicada` (README do simulador).
@@ -1967,5 +1982,5 @@ Divergências, achados e pendências, factuais e **sem alteração de código**.
 - Contagem de **~530 métodos de teste** é estática (`grep`); nenhuma suíte foi executada nesta revisão.
 - O **nome do cookie de sessão** (`renvia-session`, citado em `CLAUDE.md`) deriva de `APP_NAME` (`config/session.php`); o `.env` não foi lido.
 - O comportamento do `EnsureFrontendRequestsAreStateful` e do `AuthenticateSession` (pacote Sanctum, em `vendor/`) é descrito pelos comentários do projeto, por `config/sanctum.php` e pelos testes; o código do pacote não foi relido.
-- Os números de desempenho da seção 14 (0,7 ms; 22,9 ms; 45,8 ms) e a simulação do debounce (seção 11) são **dados registrados** nas Etapas 17 e 19; não foram remedidos (o banco `renvia` não foi acessado).
+- Os números de desempenho da seção 14 (0,7 ms; 22,9 ms; 45,8 ms) e a simulação do debounce (seção 11, hoje só histórico) são **dados registrados** nas Etapas 17 e 19; não foram remedidos (o banco `renvia` não foi acessado).
 - O exemplo "5,4 dias em atenção" da versão anterior deste documento foi **removido**: dependia de dados do banco `renvia` regenerados em 2026-11-02, e o banco foi repovoado depois pela carga de demonstração de 2026-11-16 (`CLAUDE.md` §15, Etapa 30); não é verificável sem consultar o banco.

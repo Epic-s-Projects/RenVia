@@ -411,11 +411,11 @@ Repare: **não há** `ocupacao_pct`, `peso_kg`, `lixeira_id`, `organizacao_id` n
 - **Mesma chave duas vezes no mesmo lote** (Etapa 14): a primeira ocorrência **válida**, na ordem de envio, é a que segue para o banco; as demais voltam como `duplicada`. Uma ocorrência rejeitada não conta.
 - O instante de recebimento é um só por requisição: todos os itens do lote gravam o mesmo `recebido_em`, que também é o devolvido na resposta.
 - **Leituras fora de ordem / retroativas:** um lote pode conter leituras **mais antigas que a última já gravada** (store-and-forward após uma queda longa de rede). Elas são **armazenadas normalmente** no histórico (desde que passem na plausibilidade, §7.2).
-- **Efeito das retroativas sobre os alertas (decidido na Etapa 17, regra "c"):** a **fronteira** é o maior `medido_em` já gravado **da lixeira** (todas as instalações dela) antes do lote. Só as leituras `aceita` com `medido_em` **posterior** à fronteira avaliam alertas; as demais são gravadas, mas não abrem nem fecham alerta, e nenhum alerta já gravado é reescrito.
+- **Efeito das retroativas sobre os alertas (decidido na Etapa 17, regra "c"):** a **fronteira** é o maior instante já conhecido **da lixeira** antes do lote: o maior `medido_em` de leitura (todas as instalações dela) **ou** a maior `ocorrida_em` de **coleta**, o que for mais recente (a coleta entra desde a Etapa 34). Só as leituras `aceita` com `medido_em` **posterior** à fronteira avaliam alertas; as demais são gravadas, mas não abrem nem fecham alerta, e nenhum alerta já gravado é reescrito.
   - Exemplo: a lixeira está em 40 % e chega um lote com leituras de 95 % de 3 horas atrás → as leituras ficam no histórico e nenhum alerta abre (a realidade já está em 40 %).
   - Exemplo: uma fila de 6 h descarregada depois de uma queda de rede, toda posterior à fronteira → é avaliada normalmente, em ordem, e pode gerar alertas abertos e fechados no passado.
   - Limite aceito: um episódio que aconteceu inteiro antes da fronteira não vira alerta. Continua visível na série histórica.
-  - Detalhe das regras de alerta (debounce, histerese): `CLAUDE.md` §12.1.
+  - Detalhe das regras de alerta (UMA leitura abre e UMA fecha desde a Etapa 34, histerese, fronteira temporal): `CLAUDE.md` §12.1.
 
 ### 5.5 Resposta de sucesso — HTTP 200
 

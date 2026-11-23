@@ -10,12 +10,18 @@ export const ROTULO_TIPO: Record<TipoAlerta, string> = {
 export const ROTULO_SITUACAO: Record<SituacaoAlerta, string> = { aberto: 'Aberto', resolvido: 'Resolvido' }
 
 /** Como o episódio terminou (`motivo_resolucao`). Desconhecido volta como veio: nada é inventado. */
+export const ROTULO_MANUTENCAO = 'Regularizado por manutenção, sem nova medição nem coleta'
+
 export function rotuloMotivo(motivo: string | null): string {
   switch (motivo) {
     case 'histerese':
       return 'Ocupação caiu abaixo do limiar de fechamento'
     case 'coleta':
       return 'Resolvido por coleta registrada'
+    case 'manual':
+      // Hoje o único uso de 'manual' é a reconciliação administrativa da Etapa 34.1 (nenhuma rota resolve alerta
+      // à mão). O rótulo diz o que ele significa de fato: nem medição nova, nem coleta.
+      return ROTULO_MANUTENCAO
     case null:
       return 'Resolvido'
     default:

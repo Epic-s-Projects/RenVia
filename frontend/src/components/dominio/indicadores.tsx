@@ -129,17 +129,20 @@ const COR_BARRA: Record<EstadoLixeira, string> = {
 
 /**
  * Barra de ocupação. Anima do valor anterior para o novo (e de 0 na primeira exibição).
- * A cor segue o ESTADO devolvido pela API (com histerese e debounce), não um limiar fixo no
+ * A cor segue o ESTADO devolvido pela API (com histerese), não um limiar fixo no
  * frontend: os limiares são configuráveis por lixeira e não vêm na listagem.
  */
 export const BarraOcupacao = memo(function BarraOcupacao({
   valor,
   estado,
   className,
+  rotuloSemValor = 'Sem leitura de ocupação',
 }: {
   valor: number | null
   estado: EstadoLixeira
   className?: string
+  /** Nome acessível quando não há valor válido (sem leitura, ou ocupação aguardando confirmação). */
+  rotuloSemValor?: string
 }) {
   const [exibido, setExibido] = useState(0)
   useEffect(() => {
@@ -148,7 +151,7 @@ export const BarraOcupacao = memo(function BarraOcupacao({
   }, [valor])
 
   if (valor === null) {
-    return <div className={cn('hachura h-2 rounded-full bg-trilho/60', className)} role="img" aria-label="Sem leitura de ocupação" />
+    return <div className={cn('hachura h-2 rounded-full bg-trilho/60', className)} role="img" aria-label={rotuloSemValor} />
   }
 
   return (

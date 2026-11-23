@@ -84,8 +84,32 @@ export interface LixeiraResumo {
   dispositivo: DispositivoInstalado | null
   /** `null` = lixeira sem nenhuma leitura. Mostrar "Sem leitura", nunca 0 %. */
   ultima_leitura: UltimaLeituraResumo | null
+  /**
+   * Instante (`ocorrida_em`) da última coleta, ou `null` sem coleta (contrato-consultas §3, Etapa 33).
+   * Informativo: quem decide o que ela significa para a ocupação é `ocupacao_operacional` (Etapa 35).
+   */
+  ultima_coleta_em: string | null
+  /** Ocupação VÁLIDA agora, calculada pelo Laravel (Etapa 35). A tela não compara medição e coleta por conta própria. */
+  ocupacao_operacional: OcupacaoOperacional
   estado: EstadoLixeira
   alertas_abertos: number
+}
+
+/**
+ * De onde vem a ocupação operacional (Etapa 35, contrato-consultas §3):
+ * - `medicao`: a última medição do sensor (sem coleta posterior);
+ * - `coleta_simulada`: coleta posterior à última medição numa lixeira SIMULADA; o valor 0 é DERIVADO da coleta, não é medição;
+ * - `anterior_a_coleta`: coleta posterior numa lixeira REAL (ou sem dispositivo); ocupação NÃO confirmada, valor `null`;
+ * - `sem_leitura`: nenhuma leitura, valor `null`.
+ */
+export type BaseOcupacao = 'medicao' | 'coleta_simulada' | 'anterior_a_coleta' | 'sem_leitura'
+
+export interface OcupacaoOperacional {
+  /** `null` em `anterior_a_coleta` e `sem_leitura`: nunca um percentual antigo como se fosse atual. */
+  valor_pct: number | null
+  base: BaseOcupacao
+  /** O instante que sustenta o valor: a medição (`medicao`) ou a coleta (as demais bases). `null` sem leitura. */
+  referencia_em: string | null
 }
 
 export interface Paginacao {
@@ -200,6 +224,10 @@ export interface LixeiraDetalhe {
   instalacao_ativa: InstalacaoAtiva | null
   instalacoes_anteriores: InstalacaoAnterior[]
   ultima_leitura: Leitura | null
+  /** Ver `LixeiraResumo.ultima_coleta_em`. */
+  ultima_coleta_em: string | null
+  /** Ver `LixeiraResumo.ocupacao_operacional`. */
+  ocupacao_operacional: OcupacaoOperacional
   estado: EstadoLixeira
   alertas_abertos: AlertaAbertoResumo[]
 }
@@ -223,7 +251,8 @@ export interface ListaLeituras {
 export type TipoAlerta = 'nivel_atencao' | 'nivel_critico' | 'temperatura_anomala' | 'dispositivo_silencioso'
 export type SeveridadeAlerta = 'atencao' | 'critico'
 export type SituacaoAlerta = 'aberto' | 'resolvido'
-export type MotivoResolucao = 'histerese' | 'coleta' | (string & {})
+/** `manual` = regularização administrativa (Etapa 34.1): não houve nova medição nem coleta. */
+export type MotivoResolucao = 'histerese' | 'coleta' | 'manual' | (string & {})
 
 export interface Alerta {
   id: number
@@ -377,27 +406,22 @@ export interface InstalacaoAdm {
 
 // ── Simulador manual (Etapa 30, docs/api/contrato-simulacao.md) ──────────────────────────────
 
-/** Progresso do debounce de UM tipo de alerta (o servidor calcula; a tela só mostra). */
-export interface ProgressoNivel {
+/**
+ * Situação de UM tipo de alerta (o servidor decide; a tela só mostra). Etapa 34: uma leitura abre
+ * (>= limiar_abre) e uma leitura fecha (< limiar_fecha); não há mais contagem de leituras seguidas
+ * (os campos de debounce, `seguidas_*` e `faltam_*`, deixaram de existir no contrato).
+ */
+export interface SituacaoNivel {
   aberto: boolean
   limiar_abre: number
   limiar_fecha: number
-  /** Leituras seguidas (da mais recente para trás) >= limiar_abre, no máximo N. */
-  seguidas_acima: number
-  /** Leituras seguidas < limiar_fecha, no máximo N. */
-  seguidas_abaixo: number
-  /** `null` quando o alerta já está aberto. */
-  faltam_para_abrir: number | null
-  /** `null` quando o alerta não está aberto. */
-  faltam_para_fechar: number | null
 }
 
-export interface ProgressoAlertas {
-  debounce_n: number
+export interface SituacaoAlertas {
   /** Estado derivado dos alertas ABERTOS (o do Laravel; nunca a ocupação pedida). */
   estado: EstadoLixeira
-  nivel_atencao: ProgressoNivel
-  nivel_critico: ProgressoNivel
+  nivel_atencao: SituacaoNivel
+  nivel_critico: SituacaoNivel
 }
 
 export interface LixeiraSimulavel {
@@ -412,11 +436,13 @@ export interface LixeiraSimulavel {
   intervalo_envio_s: number
   dispositivo: { id: number; codigo: string; tipo: 'simulado' } | null
   ultima_leitura: { ocupacao_pct: number; distancia_mm: number; medido_em: string } | null
+  /** Ver `LixeiraResumo.ocupacao_operacional` (Etapa 35). */
+  ocupacao_operacional: OcupacaoOperacional
   historico: { total_leituras: number; primeira_leitura_em: string | null }
 }
 
 export interface LixeiraSimulavelDetalhe extends LixeiraSimulavel {
-  alertas: ProgressoAlertas
+  alertas: SituacaoAlertas
 }
 
 export interface LeituraSimulada {
@@ -433,5 +459,5 @@ export interface LeituraSimulada {
 
 export interface ResultadoDoEnvio {
   leitura: LeituraSimulada
-  alertas: ProgressoAlertas
+  alertas: SituacaoAlertas
 }

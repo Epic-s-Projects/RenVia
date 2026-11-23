@@ -42,7 +42,7 @@ export function Legenda({ className }: { className?: string }) {
   return (
     <section aria-label="Legenda do mapa" className={className}>
       <div className="grid gap-x-8 gap-y-5 rounded-xl border border-border bg-card p-4 sm:grid-cols-3">
-        <Grupo titulo="Estado" nota="Forma e cor. O número é a ocupação da última medição.">
+        <Grupo titulo="Estado" nota="Forma e cor. O número é a ocupação operacional: a última medição, 0 depois de coleta simulada, ? aguardando confirmação.">
           <Item amostra={<Amostra estado="normal" />}>Normal (círculo verde)</Item>
           <Item amostra={<Amostra estado="atencao" />}>Atenção (quadrado âmbar)</Item>
           <Item amostra={<Amostra estado="critico" />}>Crítico (octógono vermelho)</Item>

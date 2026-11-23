@@ -24,7 +24,7 @@ class LixeiraJson
      * @param  object|null  $ultima  linha de ConsultaLixeiras::ultimasLeituras() ou null
      * @param  Collection<int, object>  $abertos  alertas abertos da lixeira (pode ser vazia)
      */
-    public static function resumo(Lixeira $lixeira, ?object $instalacaoAtiva, ?object $ultima, Collection $abertos, CarbonImmutable $agora): array
+    public static function resumo(Lixeira $lixeira, ?object $instalacaoAtiva, ?object $ultima, Collection $abertos, CarbonImmutable $agora, ?string $ultimaColeta = null): array
     {
         return [
             'id' => $lixeira->id,
@@ -39,6 +39,10 @@ class LixeiraJson
             'origem' => ConsultaLixeiras::origem($instalacaoAtiva),
             'dispositivo' => $instalacaoAtiva === null ? null : self::dispositivo($instalacaoAtiva, $lixeira, $agora, false),
             'ultima_leitura' => $ultima === null ? null : LeituraJson::resumo((array) $ultima, self::dispositivoDaLeitura($ultima)),
+            // Instante (ocorrida_em) da última coleta, ou null. Não altera estado nem alertas: serve só para a
+            // tela saber se a última medição ficou ANTES de uma coleta (a ocupação atual é então desconhecida).
+            'ultima_coleta_em' => Tempo::iso($ultimaColeta),
+            'ocupacao_operacional' => self::ocupacaoOperacional($ultima, $ultimaColeta, $instalacaoAtiva),
             'estado' => ConsultaLixeiras::estado($abertos->pluck('tipo')),
             'alertas_abertos' => $abertos->count(),
         ];
@@ -49,7 +53,7 @@ class LixeiraJson
      *
      * @param  Collection<int, object>  $instalacoes  TODAS as instalações da lixeira (nova -> antiga)
      */
-    public static function detalhe(Lixeira $lixeira, Collection $instalacoes, ?object $ultima, Collection $abertos, CarbonImmutable $agora): array
+    public static function detalhe(Lixeira $lixeira, Collection $instalacoes, ?object $ultima, Collection $abertos, CarbonImmutable $agora, ?string $ultimaColeta = null): array
     {
         $ativa = $instalacoes->first(fn ($i) => $i->encerrada_em === null);
         $anteriores = $instalacoes->filter(fn ($i) => $i->encerrada_em !== null)->values();
@@ -86,9 +90,25 @@ class LixeiraJson
             ])->all(),
 
             'ultima_leitura' => $ultima === null ? null : LeituraJson::de((array) $ultima, self::dispositivoDaLeitura($ultima)),
+            'ultima_coleta_em' => Tempo::iso($ultimaColeta),
+            'ocupacao_operacional' => self::ocupacaoOperacional($ultima, $ultimaColeta, $ativa),
             'estado' => ConsultaLixeiras::estado($abertos->pluck('tipo')),
             'alertas_abertos' => $abertos->map(fn ($a) => AlertaJson::aberto((array) $a))->all(),
         ];
+    }
+
+    /**
+     * A ocupação operacional (Etapa 35), derivada pelo ConsultaLixeiras SEM consulta extra: a mesma última
+     * leitura, a mesma última coleta e a origem da instalação ativa que a resposta já tem. É o ÚNICO lugar
+     * onde a regra é aplicada; listagem, detalhe e o simulador usam o mesmo cálculo.
+     *
+     * @return array{valor_pct: int|null, base: string, referencia_em: string|null}
+     */
+    public static function ocupacaoOperacional(?object $ultima, ?string $ultimaColeta, ?object $instalacaoAtiva): array
+    {
+        $o = ConsultaLixeiras::ocupacaoOperacional($ultima, $ultimaColeta, ConsultaLixeiras::origem($instalacaoAtiva));
+
+        return ['valor_pct' => $o['valor_pct'], 'base' => $o['base'], 'referencia_em' => Tempo::iso($o['referencia_em'])];
     }
 
     private static function organizacao(Lixeira $lixeira): array

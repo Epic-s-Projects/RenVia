@@ -11,7 +11,8 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Funções PURAS do simulador manual (Etapa 30), sem banco: a conversão ocupação → distância (a inversa de
- * Lixeira::ocupacaoPara), o passo mínimo e a contagem de leituras seguidas do debounce.
+ * Lixeira::ocupacaoPara), e o passo mínimo.
+ * (A contagem de leituras seguidas do debounce saiu na Etapa 34, com o próprio debounce.)
  */
 class SimulacaoConversaoTest extends TestCase
 {
@@ -121,30 +122,5 @@ class SimulacaoConversaoTest extends TestCase
         }
 
         $this->assertLessThanOrEqual(2_147_483_647, SimulacaoManual::BOOT_COUNT); // cabe no INTEGER da coluna
-    }
-
-    /** @return array<string, array{0: list<int>, 1: array{acima: int, abaixo: int}}> */
-    public static function sequencias(): array
-    {
-        // limiares 90 (abre) e 85 (fecha); ocupações da MAIS RECENTE para a mais antiga.
-        return [
-            'nenhuma leitura' => [[], ['acima' => 0, 'abaixo' => 0]],
-            'uma acima' => [[95], ['acima' => 1, 'abaixo' => 0]],
-            'duas acima seguidas' => [[95, 92], ['acima' => 2, 'abaixo' => 0]],
-            'três acima' => [[91, 99, 90], ['acima' => 3, 'abaixo' => 0]],
-            'uma abaixo quebra a sequência' => [[95, 50, 95], ['acima' => 1, 'abaixo' => 0]],
-            'abaixo do fechamento seguidas' => [[10, 20, 30], ['acima' => 0, 'abaixo' => 3]],
-            'entre fechamento e abertura não conta para nenhum' => [[87, 88, 89], ['acima' => 0, 'abaixo' => 0]],
-            'exatamente no limiar de abertura conta (>=)' => [[90, 90, 90], ['acima' => 3, 'abaixo' => 0]],
-            'exatamente no limiar de fechamento NÃO conta como abaixo (<)' => [[85, 10, 10], ['acima' => 0, 'abaixo' => 0]],
-            'nunca passa de N' => [[95, 95, 95, 95], ['acima' => 3, 'abaixo' => 0]],
-        ];
-    }
-
-    /** @param list<int> $recentesPrimeiro @param array{acima: int, abaixo: int} $esperado */
-    #[DataProvider('sequencias')]
-    public function test_contagem_de_leituras_seguidas_usa_os_mesmos_predicados_do_debounce(array $recentesPrimeiro, array $esperado): void
-    {
-        $this->assertSame($esperado, AlertaService::seguidas($recentesPrimeiro, 90, 85));
     }
 }

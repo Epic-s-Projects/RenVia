@@ -1,4 +1,4 @@
-import type { Alerta, DispositivoAdm, Leitura, LixeiraDetalhe, LixeiraResumo, Organizacao, UsuarioAdm } from '@/api/tipos'
+import type { Alerta, DispositivoAdm, Leitura, LixeiraDetalhe, LixeiraResumo, OcupacaoOperacional, Organizacao, UsuarioAdm } from '@/api/tipos'
 
 /** Fábricas de dados de teste, no formato dos contratos. Sem rede e sem banco. */
 
@@ -35,11 +35,30 @@ export function alerta(sobrescrever: Partial<Alerta> = {}): Alerta {
 
 type ConectividadeTeste = 'online' | 'offline' | 'nunca_comunicou'
 
+/**
+ * ESPELHO DE FIXTURE da regra do Laravel (ConsultaLixeiras::ocupacaoOperacional, Etapa 35): só existe aqui, para os
+ * testes não precisarem escrever `ocupacao_operacional` à mão quando mexem em `ultima_leitura`/`ultima_coleta_em`.
+ * O código da aplicação NUNCA calcula isto: lê o campo que o servidor manda. Coleta estritamente posterior à
+ * medição; simulada só se a medição E a origem atual são simuladas.
+ */
+export function operacionalDeFixture(
+  ultima: { ocupacao_pct?: number; derivado?: { ocupacao_pct: number }; medido_em: string; dispositivo: { tipo: string } } | null,
+  coleta: string | null,
+  origem: string,
+): OcupacaoOperacional {
+  if (ultima === null) return { valor_pct: null, base: 'sem_leitura', referencia_em: null }
+  const pct = ultima.derivado?.ocupacao_pct ?? ultima.ocupacao_pct ?? 0
+  if (coleta === null || !(Date.parse(coleta) > Date.parse(ultima.medido_em))) return { valor_pct: pct, base: 'medicao', referencia_em: ultima.medido_em }
+  return ultima.dispositivo.tipo === 'simulado' && origem === 'simulado'
+    ? { valor_pct: 0, base: 'coleta_simulada', referencia_em: coleta }
+    : { valor_pct: null, base: 'anterior_a_coleta', referencia_em: coleta }
+}
+
 export function lixeiraResumo(
   sobrescrever: Partial<LixeiraResumo> & { ocupacao?: number | null; conectividade?: ConectividadeTeste } = {},
 ): LixeiraResumo {
   const { ocupacao = 40, conectividade = 'online', ...resto } = sobrescrever
-  return {
+  const l: Omit<LixeiraResumo, 'ocupacao_operacional'> & Partial<Pick<LixeiraResumo, 'ocupacao_operacional'>> = {
     id: 1,
     codigo: 'REN-001',
     descricao: 'Pátio central',
@@ -53,14 +72,16 @@ export function lixeiraResumo(
       ocupacao === null
         ? null
         : { id: 1, medido_em: '2026-11-02T18:45:00.000Z', ocupacao_pct: ocupacao, peso_kg: null, dispositivo: { id: 1, codigo: 'ESP32-001', tipo: 'real' } },
+    ultima_coleta_em: null,
     estado: 'normal',
     alertas_abertos: 0,
     ...resto,
   }
+  return { ...l, ocupacao_operacional: l.ocupacao_operacional ?? operacionalDeFixture(l.ultima_leitura, l.ultima_coleta_em, l.origem) }
 }
 
 export function lixeiraDetalhe(sobrescrever: Partial<LixeiraDetalhe> = {}): LixeiraDetalhe {
-  return {
+  const l: Omit<LixeiraDetalhe, 'ocupacao_operacional'> & Partial<Pick<LixeiraDetalhe, 'ocupacao_operacional'>> = {
     id: 1,
     codigo: 'REN-001',
     descricao: 'Pátio central',
@@ -92,10 +113,12 @@ export function lixeiraDetalhe(sobrescrever: Partial<LixeiraDetalhe> = {}): Lixe
     },
     instalacoes_anteriores: [],
     ultima_leitura: leitura({ ocupacao: 50 }),
+    ultima_coleta_em: null,
     estado: 'normal',
     alertas_abertos: [],
     ...sobrescrever,
   }
+  return { ...l, ocupacao_operacional: l.ocupacao_operacional ?? operacionalDeFixture(l.ultima_leitura, l.ultima_coleta_em, l.origem) }
 }
 
 /** Resposta simulada do `fetch`. */

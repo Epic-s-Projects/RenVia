@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatarDataHora, formatarDiaHora, formatarDuracao, formatarRelativo, useAgora } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
 import { Secao } from '../detalhe/componentes/Cartoes'
+import { visaoOcupacao } from '../ocupacao'
 import { useHistoricoLeituras } from './leituras'
 import { FATOR_LACUNA, prepararSerie } from './serie'
 import { PERIODOS, type PeriodoGrafico, ROTULO_PERIODO } from './periodos'
@@ -52,6 +53,8 @@ export function PainelHistorico({
   const serie = useMemo(() => (historico ? prepararSerie(historico.leituras, lixeira.intervalo_envio_s) : null), [historico, lixeira.intervalo_envio_s])
   const carregando = consulta.isFetching
   const emProgresso = carregando && historico !== undefined && historico.ultimaPagina > 1 && historico.paginaAtual < historico.ultimaPagina
+  // Etapa 35: uma coleta depois da última medição NÃO é um ponto do gráfico (nem o 0 % operacional): a série só tem leituras do sensor.
+  const visao = visaoOcupacao(lixeira)
 
   return (
     <Secao titulo="Histórico de ocupação" icone={<ChartNoAxesColumn className="size-4" />}>
@@ -64,6 +67,13 @@ export function PainelHistorico({
           </Button>
         </div>
       </div>
+
+      {(visao.tipo === 'esvaziada' || visao.tipo === 'aguardando') && (
+        <p className="mb-3 text-[12px] leading-relaxed text-muted-foreground" data-testid="nota-grafico-coleta">
+          O gráfico mostra só medições do sensor. A coleta de {formatarDataHora(visao.coletaEm)} (veja o histórico de coletas) não é uma leitura e não aparece na série
+          {visao.tipo === 'esvaziada' ? ': o 0 % operacional também não é um ponto do gráfico.' : '.'}
+        </p>
+      )}
 
       {emProgresso && historico && (
         <div className="mb-3" role="status">

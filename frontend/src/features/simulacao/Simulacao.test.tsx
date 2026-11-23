@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import type { LixeiraSimulavel, LixeiraSimulavelDetalhe, ProgressoAlertas, ProgressoNivel, ResultadoDoEnvio } from '@/api/tipos'
+import type { LixeiraSimulavel, LixeiraSimulavelDetalhe, ResultadoDoEnvio, SituacaoAlertas, SituacaoNivel } from '@/api/tipos'
 import { USUARIOS, renderizar, simularRede, type RequisicaoVista } from '@/test/ambiente'
 import { erroApi, resposta } from '@/test/fabricas'
 import { SimulacaoPage } from './SimulacaoPage'
@@ -10,11 +10,9 @@ import { SimulacaoPage } from './SimulacaoPage'
  * gravação no banco (o backend tem a suíte própria, em renvia_test).
  */
 
-const nivel = (abre: number, fecha: number, extra: Partial<ProgressoNivel> = {}): ProgressoNivel => ({
-  aberto: false, limiar_abre: abre, limiar_fecha: fecha, seguidas_acima: 0, seguidas_abaixo: 0, faltam_para_abrir: 3, faltam_para_fechar: null, ...extra,
-})
-const progresso = (extra: Partial<ProgressoAlertas> = {}): ProgressoAlertas => ({
-  debounce_n: 3, estado: 'normal', nivel_atencao: nivel(70, 65), nivel_critico: nivel(90, 85), ...extra,
+const nivel = (abre: number, fecha: number, extra: Partial<SituacaoNivel> = {}): SituacaoNivel => ({ aberto: false, limiar_abre: abre, limiar_fecha: fecha, ...extra })
+const situacao = (extra: Partial<SituacaoAlertas> = {}): SituacaoAlertas => ({
+  estado: 'normal', nivel_atencao: nivel(70, 65), nivel_critico: nivel(90, 85), ...extra,
 })
 
 const item = (extra: Partial<LixeiraSimulavel> = {}): LixeiraSimulavel => ({
@@ -28,12 +26,13 @@ const item = (extra: Partial<LixeiraSimulavel> = {}): LixeiraSimulavel => ({
   intervalo_envio_s: 900,
   dispositivo: { id: 22, codigo: 'SIM-022', tipo: 'simulado' },
   ultima_leitura: null,
+  ocupacao_operacional: { valor_pct: null, base: 'sem_leitura', referencia_em: null },
   historico: { total_leituras: 0, primeira_leitura_em: null },
   ...extra,
 })
-const detalhe = (extra: Partial<LixeiraSimulavelDetalhe> = {}): LixeiraSimulavelDetalhe => ({ ...item(), alertas: progresso(), ...extra })
+const detalhe = (extra: Partial<LixeiraSimulavelDetalhe> = {}): LixeiraSimulavelDetalhe => ({ ...item(), alertas: situacao(), ...extra })
 
-const enviado = (extra: Partial<ResultadoDoEnvio['leitura']> = {}, alertas: ProgressoAlertas = progresso()): ResultadoDoEnvio => ({
+const enviado = (extra: Partial<ResultadoDoEnvio['leitura']> = {}, alertas: SituacaoAlertas = situacao()): ResultadoDoEnvio => ({
   leitura: { id: 900, boot_count: 2_000_000_000, sequencia: 0, medido_em: '2026-11-16T18:00:00.123Z', distancia_mm: 32, ocupacao_pedida: 95, ocupacao_gravada: 95, exata: true, ...extra },
   alertas,
 })
@@ -51,7 +50,7 @@ function rede({ lista = [item()], detalhes = {}, aoEnviar }: Cenario = {}) {
     (r) => {
       const m = r.metodo === 'GET' && /^\/api\/v1\/simulacao\/lixeiras\/(\d+)$/.exec(r.url)
       if (!m) return undefined
-      const d = detalhes[Number(m[1])] ?? { ...(lista.find((l) => l.id === Number(m[1])) ?? item()), alertas: progresso() }
+      const d = detalhes[Number(m[1])] ?? { ...(lista.find((l) => l.id === Number(m[1])) ?? item()), alertas: situacao() }
       return resposta(200, { lixeira: d })
     },
     (r) => (r.metodo === 'POST' && /\/leituras$/.test(r.url) ? (aoEnviar?.(r) ?? resposta(201, enviado())) : undefined),
@@ -120,7 +119,7 @@ describe('estados da página', () => {
 })
 
 describe('a lixeira escolhida', () => {
-  it('mostra o dispositivo SIMULADO, a geometria, a última leitura e o progresso inicial', async () => {
+  it('mostra o dispositivo SIMULADO, a geometria, a última leitura e a situação inicial dos alertas', async () => {
     await abrirEEscolher({ detalhes: { 21: detalhe({ ultima_leitura: { ocupacao_pct: 40, distancia_mm: 164, medido_em: '2026-11-16T17:00:00.000Z' }, historico: { total_leituras: 12, primeira_leitura_em: '2026-11-16T10:00:00.000Z' } }) } })
     const regiao = within(screen.getByRole('region', { name: 'Lixeira escolhida' }))
     expect(regiao.getByText('REN-021')).toBeTruthy()
@@ -132,7 +131,37 @@ describe('a lixeira escolhida', () => {
     expect(regiao.getByText(/^40 %/)).toBeTruthy()
     expect(regiao.getByText('12 leituras')).toBeTruthy()
     expect(screen.getByText('Dados simulados.')).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Progresso dos alertas' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Situação dos alertas' })).toBeTruthy()
+  })
+
+  it('mostra a ocupação OPERACIONAL ao lado da última leitura: 0 % depois de coleta simulada, sem apagar a medição', async () => {
+    await abrirEEscolher({
+      detalhes: {
+        21: detalhe({
+          ultima_leitura: { ocupacao_pct: 95, distancia_mm: 32, medido_em: '2026-11-16T17:00:00.000Z' },
+          ocupacao_operacional: { valor_pct: 0, base: 'coleta_simulada', referencia_em: '2026-11-16T17:10:00.000Z' },
+        }),
+      },
+    })
+    const regiao = within(screen.getByRole('region', { name: 'Lixeira escolhida' }))
+    expect(regiao.getByText('0 % · esvaziada por coleta simulada')).toBeTruthy()
+    expect(regiao.getByText(/^95 %/)).toBeTruthy() // a última leitura continua sendo a medição
+  })
+
+  it.each([
+    [{ valor_pct: 40, base: 'medicao' as const, referencia_em: '2026-11-16T17:00:00.000Z' }, '40 %'],
+    [{ valor_pct: null, base: 'sem_leitura' as const, referencia_em: null }, 'sem leitura'],
+  ])('ocupação operacional fora de coleta: %o', async (operacional, texto) => {
+    await abrirEEscolher({ detalhes: { 21: detalhe({ ocupacao_operacional: operacional }) } })
+    const regiao = within(screen.getByRole('region', { name: 'Lixeira escolhida' }))
+    expect(regiao.getByText('Ocupação operacional').nextElementSibling?.textContent).toBe(texto)
+  })
+
+  it('oferece o caminho existente para registrar a coleta (a tela da lixeira), sem criar outro fluxo', async () => {
+    await abrirEEscolher()
+    const link = screen.getByRole('link', { name: 'Registrar coleta desta lixeira' })
+    expect(link.getAttribute('href')).toBe('/lixeiras/21')
+    expect(screen.queryByRole('button', { name: /coleta/i })).toBeNull()
   })
 
   it('o histórico respeita o singular ("1 leitura") e o plural', async () => {
@@ -191,36 +220,53 @@ describe('enviar uma leitura', () => {
     expect(resultado.getByText(/gravou 49 %/)).toBeTruthy()
   })
 
-  it('o progresso mostra o debounce em linguagem de regra: "Faltam 2 leituras..."', async () => {
-    const alertas = progresso({ nivel_critico: nivel(90, 85, { seguidas_acima: 1, faltam_para_abrir: 2 }), nivel_atencao: nivel(70, 65, { seguidas_acima: 1, faltam_para_abrir: 2 }) })
-    await abrirEEscolher({ aoEnviar: () => resposta(201, enviado({}, alertas)) })
-    fireEvent.change(campo(), { target: { value: '95' } })
-    fireEvent.click(botaoEnviar())
+  it('explica estados e limites: uma leitura abre ou fecha na hora, com histerese (sem "faltam N leituras")', async () => {
+    await abrirEEscolher()
 
-    const painel = within(screen.getByRole('region', { name: 'Progresso dos alertas' }))
-    expect(await painel.findByText('Faltam 2 leituras seguidas a partir de 90 % para abrir (1 de 3).')).toBeTruthy()
-    expect(painel.getByText('Faltam 2 leituras seguidas a partir de 70 % para abrir (1 de 3).')).toBeTruthy()
-    expect(painel.getByLabelText('1 de 3 leituras seguidas a partir de 90 % (abrir)')).toBeTruthy()
-    expect(painel.getByText(/não abre alerta: é o debounce/)).toBeTruthy()
+    const painel = within(screen.getByRole('region', { name: 'Situação dos alertas' }))
+    // Limites de abertura e de fechamento de cada nível, vindos da configuração da lixeira.
+    expect(painel.getAllByText('a partir de 90 %').length).toBe(1)
+    expect(painel.getAllByText('abaixo de 85 %').length).toBe(1)
+    expect(painel.getAllByText('a partir de 70 %').length).toBe(1)
+    expect(painel.getAllByText('abaixo de 65 %').length).toBe(1)
+    expect(painel.getByText(/Normal:/)).toBeTruthy()
+    expect(painel.getByText(/Uma única leitura válida já pode abrir ou fechar um alerta/)).toBeTruthy()
+    expect(painel.getByText(/Histerese: depois de aberto/)).toBeTruthy()
+    // O vocabulário do debounce acabou.
+    expect(document.body.textContent).not.toMatch(/faltam|falta [0-9]|leituras seguidas|debounce|[0-9] de 3/i)
   })
 
-  it('o ESTADO mostrado é o dos alertas do Laravel, nunca a ocupação pedida', async () => {
-    await abrirEEscolher({ aoEnviar: () => resposta(201, enviado({}, progresso({ estado: 'normal', nivel_critico: nivel(90, 85, { seguidas_acima: 1, faltam_para_abrir: 2 }) }))) })
+  it('o ESTADO e o Aberto/Fechado são os do Laravel, nunca a ocupação pedida', async () => {
+    // Pediu 100 %, mas o Laravel respondeu estado normal (nenhum alerta aberto): a tela mostra o que veio.
+    await abrirEEscolher({ aoEnviar: () => resposta(201, enviado({}, situacao({ estado: 'normal' }))) })
     fireEvent.change(campo(), { target: { value: '100' } })
     fireEvent.click(botaoEnviar())
 
-    const painel = within(await screen.findByRole('region', { name: 'Progresso dos alertas' }))
-    await waitFor(() => expect(painel.getByText('Normal')).toBeTruthy()) // pediu 100 %, e o estado segue Normal até o debounce
-    expect(painel.queryByText('Crítico', { selector: 'span.inline-flex' })).toBeNull()
+    const painel = within(await screen.findByRole('region', { name: 'Situação dos alertas' }))
+    await waitFor(() => expect(painel.getAllByText('Fechado').length).toBe(2))
+    expect(painel.getByText('Normal', { selector: 'span.inline-flex' })).toBeTruthy()
+    expect(painel.queryByText('Aberto')).toBeNull()
   })
 
-  it('alerta aberto: o progresso fala em FECHAR, com o limiar de histerese', async () => {
-    const alertas = progresso({ estado: 'critico', nivel_critico: nivel(90, 85, { aberto: true, faltam_para_abrir: null, faltam_para_fechar: 3 }), nivel_atencao: nivel(70, 65, { aberto: true, faltam_para_abrir: null, faltam_para_fechar: 3 }) })
+  it('alerta aberto: a resposta do envio mostra o estado e os níveis abertos na hora', async () => {
+    const alertas = situacao({ estado: 'critico', nivel_critico: nivel(90, 85, { aberto: true }), nivel_atencao: nivel(70, 65, { aberto: true }) })
     await abrirEEscolher({ aoEnviar: () => resposta(201, enviado({}, alertas)) })
     fireEvent.click(botaoEnviar())
 
-    const painel = within(await screen.findByRole('region', { name: 'Progresso dos alertas' }))
-    expect(await painel.findByText('Alerta aberto. Faltam 3 leituras seguidas abaixo de 85 % para fechar.')).toBeTruthy()
+    const painel = within(await screen.findByRole('region', { name: 'Situação dos alertas' }))
+    await waitFor(() => expect(painel.getAllByText('Aberto').length).toBe(2))
+    expect(painel.getByText('Crítico', { selector: 'span.inline-flex' })).toBeTruthy()
+  })
+
+  it('a faixa de histerese: o nível aberto continua Aberto e o fechado continua Fechado (o Laravel decide)', async () => {
+    // Depois de 95 → 87: crítico segue aberto (87 >= 85). A tela mostra o que o servidor devolveu.
+    const alertas = situacao({ estado: 'critico', nivel_critico: nivel(90, 85, { aberto: true }), nivel_atencao: nivel(70, 65, { aberto: true }) })
+    await abrirEEscolher({ aoEnviar: () => resposta(201, enviado({ ocupacao_pedida: 87, ocupacao_gravada: 87 }, alertas)) })
+    fireEvent.change(campo(), { target: { value: '87' } })
+    fireEvent.click(botaoEnviar())
+
+    const painel = within(await screen.findByRole('region', { name: 'Situação dos alertas' }))
+    await waitFor(() => expect(painel.getAllByText('Aberto').length).toBe(2))
   })
 
   it('o envio invalida o dashboard (lixeiras e alertas) para a leitura aparecer lá', async () => {

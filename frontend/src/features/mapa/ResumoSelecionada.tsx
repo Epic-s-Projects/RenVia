@@ -4,11 +4,13 @@ import type { LixeiraResumo } from '@/api/tipos'
 import { BarraOcupacao, IndicadorConectividade, SeloEstado, SeloOrigem, TempoRelativo } from '@/components/dominio/indicadores'
 import { Button } from '@/components/ui/button'
 import { type Coordenadas, formatarCoordenadas, temLocalizacao } from './localizacao'
+import { RotuloOcupacao } from '@/features/lixeiras/componentes/OcupacaoOperacional'
+import { TEXTO_AGUARDANDO, valorOperacional, visaoOcupacao } from '@/features/lixeiras/ocupacao'
 import type { SituacaoLocal } from './pontos'
 
 /**
  * Resumo da lixeira selecionada no mapa, com SÓ dados que a API já entrega (listagem + coordenadas):
- * código, origem, estado, ocupação da última medição, conectividade, instante da medição e localização.
+ * código, origem, estado, ocupação operacional (e a última medição), conectividade, instante da medição e localização.
  * A organização não aparece: o mapa só mostra a do próprio usuário, e ela já está no cabeçalho.
  *
  * Sem leitura é "Sem leitura", nunca 0 %. A medição usa `medido_em` (o relógio do dispositivo) e a
@@ -34,6 +36,8 @@ export function ResumoSelecionada({
   className?: string
 }) {
   const leitura = lixeira.ultima_leitura
+  const visao = visaoOcupacao(lixeira)
+  const operacional = valorOperacional(visao)
   const localizada = situacao === 'localizada' && temLocalizacao(coordenadas)
 
   return (
@@ -66,20 +70,30 @@ export function ResumoSelecionada({
             </dd>
           </div>
           <div className="col-span-2">
-            <dt className="text-xs text-muted-foreground">Ocupação (última medição)</dt>
+            <dt className="text-xs text-muted-foreground">Ocupação</dt>
             <dd className="mt-1.5 flex items-center gap-3">
-              {leitura ? (
+              {operacional !== null ? (
                 <>
                   <span className="w-14 shrink-0 text-xl leading-none font-semibold text-forte tabular-nums">
-                    {leitura.ocupacao_pct}
+                    {operacional}
                     <span className="ml-0.5 text-sm font-medium text-muted-foreground">%</span>
                   </span>
-                  <BarraOcupacao valor={leitura.ocupacao_pct} estado={lixeira.estado} className="flex-1" />
+                  <BarraOcupacao valor={operacional} estado={lixeira.estado} className="flex-1" />
                 </>
+              ) : visao.tipo === 'aguardando' ? (
+                <span className="text-sm font-medium text-marca-suave" data-testid="ocupacao-aguardando">
+                  {TEXTO_AGUARDANDO}
+                </span>
               ) : (
                 <span className="text-sm font-medium text-muted-foreground">Sem leitura</span>
               )}
             </dd>
+            <dd className="mt-1">
+              <RotuloOcupacao visao={visao} />
+            </dd>
+            {visao.tipo === 'aguardando' && lixeira.estado === 'normal' && (
+              <dd className="mt-1 text-[11px] leading-snug text-muted-foreground">Normal = sem alertas abertos; o esvaziamento ainda não foi confirmado.</dd>
+            )}
           </div>
           <div className="col-span-2">
             <dt className="text-xs text-muted-foreground">Última medição</dt>

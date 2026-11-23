@@ -65,7 +65,7 @@ class LixeirasListagemTest extends TestCase
         $item = $resposta->json('lixeiras.0');
         $this->assertSame([
             'id', 'codigo', 'descricao', 'ativo', 'organizacao', 'latitude', 'longitude', 'origem', 'dispositivo',
-            'ultima_leitura', 'estado', 'alertas_abertos',
+            'ultima_leitura', 'ultima_coleta_em', 'ocupacao_operacional', 'estado', 'alertas_abertos',
         ], array_keys($item));
         $this->assertSame('REN-001', $item['codigo']);
         $this->assertTrue($item['ativo']);
@@ -464,7 +464,7 @@ class LixeirasListagemTest extends TestCase
 
     /**
      * O número de consultas NÃO depende de quantas lixeiras a página tem: instalações, últimas
-     * leituras e alertas abertos vêm em lote (3 consultas), não uma vez por lixeira. A versão
+     * leituras, alertas abertos e últimas coletas vêm em lote (4 consultas), não uma vez por lixeira. A versão
      * ingênua faria 2 + 20 x 5 = 102. Com a autenticação por sessão real são +2 (usuário e
      * organização), medidas à parte: aqui o usuário é injetado por actingAs.
      */
@@ -497,8 +497,8 @@ class LixeirasListagemTest extends TestCase
 ".implode("
 ", $comVinte),
         );
-        // count + página + organizações + instalações + últimas leituras + alertas abertos.
-        // Com a sessão real, a autenticação soma 2 (usuário e organização): 8 no total.
-        $this->assertCount(6, $comVinte);
+        // count + página + organizações + instalações + últimas leituras + alertas abertos + últimas coletas.
+        // Com a sessão real, a autenticação soma 2 (usuário e organização): 9 no total.
+        $this->assertCount(7, $comVinte);
     }
 }

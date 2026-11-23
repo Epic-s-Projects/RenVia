@@ -18,7 +18,7 @@ export function useLixeirasSimulaveis() {
   })
 }
 
-/** Uma lixeira elegível, com o progresso do debounce ANTES de enviar. */
+/** Uma lixeira elegível, com a situação dos alertas ANTES de enviar. */
 export function useLixeiraSimulavel(id: number | null) {
   return useQuery({
     queryKey: [...CHAVE_SIMULACAO, 'lixeira', id],

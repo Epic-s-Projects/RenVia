@@ -6,7 +6,7 @@ import { type ConectividadeOuSem, ROTULO_CONECTIVIDADE, ROTULO_ESTADO, ROTULO_OR
  * Marcador do mapa. TRÊS dimensões independentes, cada uma numa linguagem visual própria (nunca só cor):
  *  - ESTADO (alertas abertos): forma + cor de preenchimento. normal = círculo verde, atenção = quadrado
  *    arredondado âmbar, crítico = octógono vermelho (as mesmas formas dos ícones CircleCheck /
- *    TriangleAlert / OctagonAlert usados nos selos). O número dentro é a ocupação da última medição.
+ *    TriangleAlert / OctagonAlert usados nos selos). O número dentro é a ocupação OPERACIONAL (Etapa 35): a última medição, 0 depois de coleta simulada, "?" aguardando confirmação.
  *  - CONECTIVIDADE: o selinho no canto. online = ponto verde; offline = anel cinza cortado; nunca
  *    comunicou = anel tracejado; sem dispositivo = quadrado cinza.
  *  - ORIGEM: o anel em volta. real = anel sólido escuro; simulado = anel segmentado (tracejado).
@@ -23,8 +23,10 @@ export interface DadosPino {
   estado: EstadoLixeira
   conectividade: ConectividadeOuSem
   origem: Origem
-  /** Ocupação da última medição. `null` = sem leitura. */
+  /** Ocupação OPERACIONAL (Etapa 35). `null` = sem leitura, ou aguardando confirmação (nunca o valor antigo). */
   ocupacao: number | null
+  /** De onde vem `ocupacao`: define o texto acessível e o símbolo do pino (0 % derivado da coleta; "?" aguardando). */
+  situacaoOcupacao?: 'medida' | 'esvaziada' | 'aguardando' | 'sem_leitura'
   selecionado: boolean
 }
 
@@ -38,7 +40,14 @@ function escaparHtml(texto: string): string {
 
 /** O texto que descreve o pino inteiro, para leitor de tela e tooltip nativo. */
 export function rotuloDoPino(d: Omit<DadosPino, 'selecionado'>): string {
-  const ocupacao = d.ocupacao === null ? 'sem leitura' : `${d.ocupacao} %`
+  const ocupacao =
+    d.situacaoOcupacao === 'esvaziada'
+      ? '0 % (esvaziada por coleta simulada)'
+      : d.situacaoOcupacao === 'aguardando'
+        ? 'ocupação aguardando confirmação'
+        : d.ocupacao === null
+          ? 'sem leitura'
+          : `${d.ocupacao} %`
   return [d.codigo, ROTULO_ESTADO[d.estado], ocupacao, ROTULO_CONECTIVIDADE[d.conectividade], ROTULO_ORIGEM[d.origem]].join(' · ')
 }
 
@@ -46,7 +55,7 @@ export function htmlDoPino(d: DadosPino): string {
   const classes = ['pino', `pino--${d.estado}`, `pino--${d.origem}`, `pino--${d.conectividade}`, d.selecionado ? 'pino--selecionado' : '']
     .filter(Boolean)
     .join(' ')
-  const valor = d.ocupacao === null ? '–' : String(d.ocupacao)
+  const valor = d.situacaoOcupacao === 'aguardando' ? '?' : d.ocupacao === null ? '–' : String(d.ocupacao)
   return (
     `<span class="${classes}" data-estado="${d.estado}" data-origem="${d.origem}" data-conectividade="${d.conectividade}">` +
     `<span class="pino__aura" aria-hidden="true"></span>` +

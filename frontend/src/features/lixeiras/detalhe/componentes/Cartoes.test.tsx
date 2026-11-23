@@ -90,3 +90,22 @@ describe('geometria e limiares', () => {
     expect(screen.getByText('Sem coordenadas cadastradas')).toBeTruthy()
   })
 })
+
+describe('última leitura depois de uma coleta (Etapa 35)', () => {
+  const COLETA = '2026-11-03T13:00:00.000Z'
+
+  it.each([
+    ['simulado', { valor_pct: 0, base: 'coleta_simulada' as const, referencia_em: COLETA }],
+    ['real', { valor_pct: null, base: 'anterior_a_coleta' as const, referencia_em: COLETA }],
+  ] as const)('lixeira %s: o cartão avisa que é a medição de ANTES da coleta, preservada, e continua mostrando os valores medidos', (_tipo, operacional) => {
+    renderizar(<CartaoUltimaLeitura lixeira={lixeiraDetalhe({ ocupacao_operacional: operacional })} />)
+    expect(screen.getByTestId('ultima-leitura-anterior-a-coleta').textContent).toMatch(/última medição do sensor, feita antes da coleta.*não é a ocupação operacional atual/s)
+    expect(screen.getByText('Medido pelo sensor')).toBeTruthy()
+  })
+
+  it('sem coleta posterior, o cartão não muda', () => {
+    renderizar(<CartaoUltimaLeitura lixeira={lixeiraDetalhe()} />)
+    expect(screen.queryByTestId('ultima-leitura-anterior-a-coleta')).toBeNull()
+  })
+})
+

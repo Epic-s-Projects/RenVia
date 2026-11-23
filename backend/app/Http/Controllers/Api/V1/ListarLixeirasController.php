@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
  * (CLAUDE.md §7).
  *
  * Consultas por requisição, independente de quantas lixeiras há na página: count, página,
- * organizações, instalações+dispositivos, últimas leituras e alertas abertos (6), fora a autenticação.
+ * organizações, instalações+dispositivos, últimas leituras, últimas coletas e alertas abertos (7), fora a autenticação.
  */
 class ListarLixeirasController extends Controller
 {
@@ -62,6 +62,7 @@ class ListarLixeirasController extends Controller
         $instalacoes = $consulta->instalacoes($ids, true);
         $ultimas = $consulta->ultimasLeituras($ids);
         $abertos = $consulta->alertasAbertos($ids);
+        $coletas = $consulta->ultimasColetas($ids);
 
         $itens = $pagina->getCollection()->map(fn (Lixeira $lixeira) => LixeiraJson::resumo(
             $lixeira,
@@ -69,6 +70,7 @@ class ListarLixeirasController extends Controller
             $ultimas->get($lixeira->id),
             $abertos->get($lixeira->id, collect()),
             $agora,
+            $coletas->get($lixeira->id),
         ))->all();
 
         return response()->json(

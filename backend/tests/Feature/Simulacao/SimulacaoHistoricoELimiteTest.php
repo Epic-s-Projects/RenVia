@@ -106,7 +106,13 @@ class SimulacaoHistoricoELimiteTest extends TestCase
         $leiturasDepois = DB::table('leituras')->orderBy('id')->get()->map(fn ($l) => (array) $l)->all();
         $this->assertCount(151, $leiturasDepois);
         $this->assertSame($leiturasAntes, array_slice($leiturasDepois, 0, 150), 'as 150 leituras antigas seguem idênticas');
-        $this->assertSame($alertasAntes, DB::table('alertas')->orderBy('id')->get()->map(fn ($a) => (array) $a)->all(), 'o alerta resolvido não foi tocado');
+        // Etapa 34: 80 % abre a atenção NA HORA (uma leitura basta), e isso acrescenta UM alerta novo. O alerta
+        // antigo, já resolvido, segue idêntico: o histórico não é reinterpretado nem reprocessado.
+        $alertasDepois = DB::table('alertas')->orderBy('id')->get()->map(fn ($a) => (array) $a)->all();
+        $this->assertCount(2, $alertasDepois);
+        $this->assertSame($alertasAntes, array_slice($alertasDepois, 0, 1), 'o alerta resolvido não foi tocado');
+        $this->assertSame('nivel_atencao', $alertasDepois[1]['tipo']);
+        $this->assertNull($alertasDepois[1]['resolvido_em']);
         // A nova entra no namespace da simulação manual, sem colidir com o histórico (boot_count 27 milhões).
         $nova = $leiturasDepois[150];
         $this->assertSame(2_000_000_000, (int) $nova['boot_count']);

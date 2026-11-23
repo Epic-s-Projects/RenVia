@@ -49,7 +49,11 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-N = 3  # espelha AlertaService::N (CLAUDE.md §12.1)
+# ATENÇÃO (Etapa 34): este valor espelha a regra ANTIGA (debounce de 3 leituras seguidas), que o AlertaService
+# deixou de usar: desde a Etapa 34 UMA leitura abre e UMA fecha, e a constante AlertaService::N não existe mais.
+# Este script só audita corretamente alertas gravados ANTES da Etapa 34; para dados novos ele aponta diferenças
+# esperadas (a abertura vem da 1ª leitura, não da 3ª). Não foi adaptado de propósito (fora do escopo da Etapa 34).
+N = 3  # regra até a Etapa 33 (CLAUDE.md §12.1, histórico)
 EXPORT_PADRAO = Path(__file__).resolve().parents[2] / "storage" / "app" / "private" / "export-alertas.json"
 CAMPOS = ("aberto_em", "resolvido_em", "valor_disparo", "leitura_abertura_id")
 TIPOS = (("nivel_atencao", "la"), ("nivel_critico", "lc"))

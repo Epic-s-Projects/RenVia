@@ -32,6 +32,14 @@ class ColetaController extends Controller
 
         $resultado = $coletas->registrarManual($request->user(), $lixeira, $request->ocorridaEm());
 
+        if (($resultado['erro'] ?? null) === 'sem_medicao_apos_coleta') {
+            return ErroApi::resposta(
+                422,
+                'sem_medicao_apos_coleta',
+                'Esta lixeira real já tem uma coleta registrada depois da última medição. Para registrar outra coleta, é necessária uma nova medição do dispositivo após a coleta anterior.',
+            );
+        }
+
         if (isset($resultado['erro'])) {
             return ErroApi::resposta(
                 422,

@@ -25,6 +25,8 @@ import { cn } from '@/lib/utils'
 import { PainelHistorico } from '../historico/PainelHistorico'
 import { ehPeriodo, type PeriodoGrafico } from '../historico/periodos'
 import { CartaoLocalizacao } from '@/features/mapa/CartaoLocalizacao'
+import { AvisoOcupacao } from '../componentes/OcupacaoOperacional'
+import { visaoOcupacao } from '../ocupacao'
 import { CartaoGeometria, CartaoInstalacao, CartaoUltimaLeitura, Secao } from './componentes/Cartoes'
 import { MedidorOcupacao } from './componentes/MedidorOcupacao'
 import { VisualizacaoLixeira } from './componentes/VisualizacaoLixeira'
@@ -172,6 +174,10 @@ function ConteudoDetalhe({
   const dispositivo = lixeira.instalacao_ativa?.dispositivo ?? null
   const semComunicacao = dispositivo === null || dispositivo.conectividade !== 'online'
   const alertaSemComunicacao = lixeira.estado !== 'normal' && semComunicacao
+  // Etapa 35: a ocupação OPERACIONAL vem calculada do Laravel (0 % derivado de coleta simulada, ou aguardando
+  // confirmação depois de coleta real). A última medição (`leitura`) segue disponível, como histórico.
+  const visao = visaoOcupacao(lixeira)
+  const aguardando = visao.tipo === 'aguardando'
 
   return (
     <div className="space-y-6">
@@ -222,7 +228,7 @@ function ConteudoDetalhe({
           alertaSemComunicacao ? 'border-barra-critico/60 ring-2 ring-status-critico/35' : 'border-border',
         )}
       >
-        <MedidorOcupacao valor={leitura?.derivado.ocupacao_pct ?? null} estado={lixeira.estado} limiares={lixeira.limiares} />
+        <MedidorOcupacao visao={visao} estado={lixeira.estado} limiares={lixeira.limiares} />
 
         <dl className="grid content-start gap-x-6 gap-y-4 sm:grid-cols-2">
           <div>
@@ -237,7 +243,11 @@ function ConteudoDetalhe({
                 </span>
               )}
             </dd>
-            <dd className="mt-1 text-xs text-muted-foreground">Calculado pelos alertas abertos.</dd>
+            <dd className="mt-1 text-xs text-muted-foreground">
+              {aguardando && lixeira.estado === 'normal'
+                ? 'Normal significa que não há alertas abertos; a ocupação atual ainda não foi confirmada.'
+                : 'Calculado pelos alertas abertos.'}
+            </dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Conectividade</dt>
@@ -247,12 +257,14 @@ function ConteudoDetalhe({
             <dd className="mt-1 text-xs text-muted-foreground">É independente do estado.</dd>
           </div>
           <div className="sm:col-span-2">
-            <dt className="text-xs text-muted-foreground">Última medição</dt>
+            <dt className="text-xs text-muted-foreground">Última medição do sensor</dt>
             <dd className="mt-1 text-sm font-medium">
               {leitura ? <TempoRelativo iso={leitura.medido_em} detalhe={`por ${leitura.dispositivo.codigo}`} /> : <span className="text-muted-foreground">Nenhuma leitura</span>}
             </dd>
           </div>
         </dl>
+
+        <AvisoOcupacao className="lg:col-span-2" visao={visao} />
 
         {alertaSemComunicacao && (
           <p className="flex items-start gap-1.5 rounded-md bg-status-critico/15 px-3 py-2 text-[13px] leading-snug font-medium text-critico-fg lg:col-span-2">

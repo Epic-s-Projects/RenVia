@@ -13,7 +13,7 @@ describe('central de alertas: estados vazios explicam o que acontece', () => {
     simularRede([(r) => (r.url.startsWith('/api/v1/alertas') ? lista() : r.url.startsWith('/api/v1/lixeiras') ? resposta(200, { lixeiras: [], paginacao: paginacao(0) }) : undefined)])
     renderizar(<AlertasPage />, '/alertas')
     expect((await screen.findAllByText('Nenhum alerta aberto')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/3 leituras seguidas/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Um alerta abre quando uma leitura atinge o limiar/).length).toBeGreaterThan(0)
   })
 
   it('só histórico: episódios resolvidos aparecem com duração, motivo e SEM botão de reconhecer', async () => {
@@ -104,5 +104,17 @@ describe('reconhecer NÃO resolve', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Reconhecer/ }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /Reconhecer/ })).toBeNull())
     expect(await screen.findByText('Resolvido')).toBeTruthy()
+  })
+
+  it('alerta regularizado por manutenção (motivo manual) aparece no histórico com texto claro, sem botão de reconhecer', async () => {
+    const regularizado = alerta({ id: 8, estado: 'resolvido', resolvido_em: '2026-11-23T18:46:33.534Z', motivo_resolucao: 'manual', duracao_s: 604_000 })
+    simularRede([
+      (r) => (r.url.startsWith('/api/v1/alertas') ? lista(regularizado) : undefined),
+      (r) => (r.url.startsWith('/api/v1/lixeiras') ? resposta(200, { lixeiras: [], paginacao: paginacao(0) }) : undefined),
+    ])
+    renderizar(<AlertasPage />, '/alertas?situacao=resolvido')
+    expect(await screen.findByText(/Regularizado por manutenção, sem nova medição nem coleta/)).toBeTruthy()
+    expect(screen.queryByText(/manualmente/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Reconhecer/ })).toBeNull()
   })
 })

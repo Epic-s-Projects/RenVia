@@ -28,7 +28,7 @@ Todas: `auth:sanctum` + `usuario.ativo` + `senha.definida` + `papel.organizacion
 | Rota | Função |
 |---|---|
 | `GET /api/v1/simulacao/lixeiras` | Lixeiras elegíveis agora. `200 {"lixeiras": [...]}`. |
-| `GET /api/v1/simulacao/lixeiras/{id}` | Uma elegível, com o progresso do debounce (`alertas`). Mesmas recusas do envio. |
+| `GET /api/v1/simulacao/lixeiras/{id}` | Uma elegível, com a situação dos alertas (`alertas`: estado e limites). Mesmas recusas do envio. |
 | `POST /api/v1/simulacao/lixeiras/{id}/leituras` | Envia UMA leitura. Limitada a **20 por minuto por usuário** (`throttle:simulacao`). |
 
 ### 3.1 Item da lixeira
@@ -40,8 +40,11 @@ Todas: `auth:sanctum` + `usuario.ativo` + `senha.definida` + `papel.organizacion
   "limiares": {"atencao": 70, "critico": 90, "histerese_pct": 5}, "intervalo_envio_s": 900,
   "dispositivo": {"id": 22, "codigo": "SIM-022", "tipo": "simulado"},
   "ultima_leitura": {"ocupacao_pct": 40, "distancia_mm": 164, "medido_em": "2026-11-16T17:00:00.000Z"},
+  "ocupacao_operacional": {"valor_pct": 40, "base": "medicao", "referencia_em": "2026-11-16T17:00:00.000Z"},
   "historico": {"total_leituras": 12, "primeira_leitura_em": "2026-11-16T10:00:00.000Z"} }
 ```
+
+`ocupacao_operacional` (**Etapa 35**, o mesmo objeto de `contrato-consultas.md` §3; aqui a origem é sempre simulada): depois de uma **coleta** posterior à última leitura vira `{"valor_pct": 0, "base": "coleta_simulada"}`, e uma nova leitura enviada pelo simulador volta a determinar a ocupação. A `ultima_leitura` segue sendo a medição. O simulador **continua aceitando leituras** depois da coleta (e recusa, 409 `leitura_anterior_a_mais_recente`, enquanto o relógio não passar da coleta). O caminho para demonstrar a coleta é a tela da lixeira (`POST /lixeiras/{id}/coletas`), sem fluxo novo.
 
 `resolucao_pct` = 100 / (altura útil − zona morta), em pontos por milímetro. Acima de 1,00, nem todo percentual existe (§5). Nunca há token nem `token_hash`.
 
@@ -54,17 +57,18 @@ Corpo, **só isto**: `{"ocupacao_pct": 95}` (inteiro de 0 a 100, número JSON). 
 ```json
 { "leitura": {"id": 900, "boot_count": 2000000000, "sequencia": 0, "medido_em": "2026-11-16T18:00:00.123Z",
               "distancia_mm": 32, "ocupacao_pedida": 95, "ocupacao_gravada": 95, "exata": true},
-  "alertas": { "debounce_n": 3, "estado": "normal",
-    "nivel_critico": {"aberto": false, "limiar_abre": 90, "limiar_fecha": 85, "seguidas_acima": 1, "seguidas_abaixo": 0,
-                      "faltam_para_abrir": 2, "faltam_para_fechar": null},
-    "nivel_atencao": {"...": "..."} } }
+  "alertas": { "estado": "critico",
+    "nivel_critico": {"aberto": true, "limiar_abre": 90, "limiar_fecha": 85},
+    "nivel_atencao": {"aberto": true, "limiar_abre": 70, "limiar_fecha": 65} } }
 ```
 
-`estado` é o **derivado dos alertas abertos** (a regra de sempre), nunca a ocupação pedida. `exata = false` quando a geometria não permite o percentual: o servidor grava o mais próximo (§5) e a interface diz "aproximada".
+`estado` é o **derivado dos alertas abertos** (a regra de sempre), nunca a ocupação pedida. Desde a Etapa 34 **uma leitura válida abre ou fecha o alerta na hora**: a resposta já traz o estado resultante. `exata = false` quando a geometria não permite o percentual: o servidor grava o mais próximo (§5) e a interface diz "aproximada".
 
-### 3.3 Progresso do debounce (`alertas`)
+### 3.3 Situação dos alertas (`alertas`)
 
-Calculado por `AlertaService::progresso()` (**só leitura**, com os mesmos limiares e predicados da abertura e do fechamento) sobre as **N = 3** leituras mais recentes da lixeira. `seguidas_acima`: seguidas `>= limiar_abre`; `seguidas_abaixo`: seguidas `< limiar_fecha`. `faltam_para_abrir` é `null` com o alerta aberto; `faltam_para_fechar` é `null` com ele fechado. É o que transforma "enviei 95 % e nada aconteceu" na regra de debounce funcionando.
+Calculada por `AlertaService::situacao()` (**só leitura**): `estado` (derivado dos alertas abertos no banco) e, para `nivel_atencao` e `nivel_critico`, `aberto` (há alerta aberto desse tipo) e os limites da lixeira, `limiar_abre` (abre com UMA leitura `>=`) e `limiar_fecha` (fecha com UMA leitura `<`, a histerese). Entre os dois limites a leitura não muda nada.
+
+**Mudança de contrato (Etapa 34).** Até a Etapa 33 esta seção era "Progresso do debounce" e trazia `debounce_n`, `seguidas_acima`, `seguidas_abaixo`, `faltam_para_abrir` e `faltam_para_fechar` (abertura e fechamento exigiam 3 leituras seguidas). Esses campos **deixaram de existir**: a regra é de uma leitura (CLAUDE.md §12.1) e a interface mostra estados, limites e histerese.
 
 ## 4. Erros
 
@@ -77,7 +81,7 @@ Calculado por `AlertaService::progresso()` (**só leitura**, com os mesmos limia
 | 409 | `lixeira_nao_simulada` | O dispositivo instalado é **real**. |
 | 409 | `sem_instalacao_ativa` | Sem instalação ativa (ou encerrada durante o envio). |
 | 409 | `dispositivo_inativo` | Dispositivo simulado desativado. |
-| 409 | `leitura_anterior_a_mais_recente` | O relógio do servidor não passa da leitura mais recente da lixeira (`detalhes.leitura_mais_recente_em`). Sem isso a leitura seria "retroativa" para o `AlertaService` e gravada sem poder abrir nem fechar alerta, em silêncio. |
+| 409 | `leitura_anterior_a_mais_recente` | O relógio do servidor não passa da leitura **ou da coleta** mais recente da lixeira (`detalhes.leitura_mais_recente_em`). Sem isso a leitura seria "retroativa" para a fronteira do `AlertaService` (que inclui as coletas, Etapa 34) e gravada sem poder abrir nem fechar alerta, em silêncio. A coleta manual aceita `ocorrida_em` até 5 min à frente, e é esse o caso que isto cobre. |
 | 409 | `colisao_de_idempotencia` | O serviço respondeu "duplicada" (não deveria acontecer). Nunca finge sucesso; registra erro. |
 | 422 | `validacao_falhou` | Corpo inválido, campo proibido, ou distância acima de 10.000 mm. |
 | 429 | `limite_excedido` | Mais de 20 envios por minuto pelo usuário (`Retry-After`). |

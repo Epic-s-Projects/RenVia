@@ -5,6 +5,8 @@ import type { LixeiraResumo } from '@/api/tipos'
 import { BarraOcupacao, IndicadorConectividade, SeloEstado, SeloOrigem, TempoRelativo } from '@/components/dominio/indicadores'
 import { cn } from '@/lib/utils'
 import { emAlertaSemComunicacao } from '../apresentacao'
+import { TEXTO_AGUARDANDO, valorOperacional, visaoOcupacao } from '../ocupacao'
+import { RotuloOcupacao } from './OcupacaoOperacional'
 
 /** Visão em lista (densa), para telas largas. No celular a página usa sempre os cartões. */
 export function TabelaLixeiras({ lixeiras, mostrarOrganizacao }: { lixeiras: LixeiraResumo[]; mostrarOrganizacao: boolean }) {
@@ -33,6 +35,8 @@ export function TabelaLixeiras({ lixeiras, mostrarOrganizacao }: { lixeiras: Lix
 
 const Linha = memo(function Linha({ lixeira: l, mostrarOrganizacao }: { lixeira: LixeiraResumo; mostrarOrganizacao: boolean }) {
   const alerta = emAlertaSemComunicacao(l)
+  const visao = visaoOcupacao(l)
+  const operacional = valorOperacional(visao)
   return (
     <tr className={cn('border-b border-border/70 transition-colors last:border-0 hover:bg-tinta-fraca/80', !l.ativo && 'text-muted-foreground', alerta && 'bg-status-critico/[0.07]')}>
       <td className="py-3 pr-3 pl-5">
@@ -51,11 +55,21 @@ const Linha = memo(function Linha({ lixeira: l, mostrarOrganizacao }: { lixeira:
         {mostrarOrganizacao && <p className="text-[11px] text-muted-foreground">{l.organizacao.nome}</p>}
       </td>
       <td className="px-3">
-        {l.ultima_leitura ? (
-          <div className="flex items-center gap-3">
-            <span className="w-11 text-right text-[15px] font-semibold text-forte tabular-nums">{l.ultima_leitura.ocupacao_pct}%</span>
-            <BarraOcupacao className="flex-1" valor={l.ultima_leitura.ocupacao_pct} estado={l.estado} />
-          </div>
+        {operacional !== null ? (
+          <>
+            <div className="flex items-center gap-3">
+              <span className="w-11 text-right text-[15px] font-semibold text-forte tabular-nums">{operacional}%</span>
+              <BarraOcupacao className="flex-1" valor={operacional} estado={l.estado} />
+            </div>
+            <RotuloOcupacao visao={visao} className="mt-0.5 pl-14" />
+          </>
+        ) : visao.tipo === 'aguardando' ? (
+          <>
+            <span className="text-[13px] font-medium text-marca-suave" data-testid="ocupacao-aguardando">
+              {TEXTO_AGUARDANDO}
+            </span>
+            <RotuloOcupacao visao={visao} className="mt-0.5" />
+          </>
         ) : (
           <span className="text-[13px] font-medium text-marca-suave">Sem leitura</span>
         )}

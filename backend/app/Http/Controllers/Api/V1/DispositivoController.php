@@ -7,7 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * GET /api/v1/dispositivo: diagnóstico para quem monta o hardware ou o simulador.
+ * GET /api/v1/dispositivo: diagnóstico para quem monta o hardware (ESP32).
  * Responde "o token funciona E o dispositivo está vinculado a tal lixeira".
  * A autenticação e a resolução da instalação ficam no middleware AutenticarDispositivo.
  */

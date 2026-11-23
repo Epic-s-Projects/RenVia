@@ -118,10 +118,10 @@ class DispositivosAdminTest extends TestCase
         $this->assertStringContainsString('no-store', (string) $resposta->headers->get('Cache-Control'));
     }
 
-    /** O token do simulador Python só nasce quando o admin o pede (rotação) e então funciona como o de qualquer dispositivo. */
-    public function test_token_do_simulador_python_so_existe_apos_a_rotacao_explicita(): void
+    /** Um dispositivo simulado nasce sem credencial utilizável; só a rotação explícita emite um token, que funciona como o de qualquer dispositivo. */
+    public function test_token_de_dispositivo_simulado_so_existe_apos_a_rotacao_explicita(): void
     {
-        $id = $this->criar($this->adminA, ['codigo' => 'SIM-PY', 'tipo' => 'simulado'])->json('dispositivo.id');
+        $id = $this->criar($this->adminA, ['codigo' => 'SIM-ROT', 'tipo' => 'simulado'])->json('dispositivo.id');
         $hashInicial = Dispositivo::findOrFail($id)->token_hash;
 
         $rotacao = $this->como($this->adminA)->postJson("/api/v1/dispositivos/{$id}/token")->assertOk();

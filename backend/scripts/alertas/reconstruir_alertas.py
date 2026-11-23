@@ -29,15 +29,16 @@ O QUE NÃO PROVA
     como prova de desempenho nem de concorrência.
 
 QUANDO A COMPARAÇÃO VALE
-    Só para histórico enviado em UMA passada cronológica (README do simulador, "Regenerar o histórico com
-    alertas"). O AlertaService não avalia leitura com medido_em anterior ao maior já gravado da lixeira
+    Só para histórico enviado em UMA passada cronológica (como o histórico simulado de 30 dias, gerado
+    pelo simulador Python já removido do projeto). O AlertaService não avalia leitura com medido_em anterior ao maior já gravado da lixeira
     (contrato §5.4, regra c), então um histórico enviado fora de ordem diverge POR DESIGN, e isso não é
     bug. Também não há modelo de reconhecimento nem de coleta: um alerta reconhecido antes de a fila
     retroativa fechá-lo (resolvido_em = GREATEST(medido_em, reconhecido_em)) ou resolvido por coleta
     aparece como campo divergente em resolvido_em. A constante N abaixo espelha AlertaService::N
     (CLAUDE.md §12.1); se uma mudar, mude a outra.
 
---log (opcional): o log do simulador (python -m renvia_sim historico ... > historico.log 2>&1). Lista os
+--log (opcional): log de envio no formato do simulador Python, já removido do projeto (só serve para um
+log antigo guardado; sem ele o resto da comparação funciona igual). Lista os
 lotes que voltaram `duplicada` e se algum tinha transição esperada dentro do intervalo de medido_em deles.
 """
 
@@ -134,7 +135,7 @@ def comparar(dados):
 
 def lotes_duplicados(caminho_log):
     """(dispositivo, boot_count, seq_ini, seq_fim) dos lotes que voltaram com duplicadas > 0, e os
-    dispositivos que tiveram 'sem resposta' (timeout) no log do simulador."""
+    dispositivos que tiveram 'sem resposta' (timeout) no log de envio (formato do simulador Python removido)."""
     lote = re.compile(r"(SIM-\d+): lote boot_count=(\d+) sequencia (\d+)\.\.(\d+): \d+ itens, aceitas=\d+ duplicadas=(\d+)")
     sem_resposta = re.compile(r"WARNING (SIM-\d+): sem resposta")
     duplicados, timeouts = [], set()
@@ -192,7 +193,7 @@ def main():
 
     parser = argparse.ArgumentParser(description="Reconstrói os alertas de nível a partir das leituras e compara com os persistidos.")
     parser.add_argument("--export", type=Path, default=EXPORT_PADRAO, help=f"JSON do exportador (padrão: {EXPORT_PADRAO})")
-    parser.add_argument("--log", type=Path, help="log do simulador, para relatar os lotes com timeout/retentativa")
+    parser.add_argument("--log", type=Path, help="log de envio antigo (formato do simulador Python removido), para relatar os lotes com timeout/retentativa")
     argumentos = parser.parse_args()
 
     for caminho in (argumentos.export, argumentos.log):

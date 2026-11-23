@@ -39,7 +39,6 @@ export function DispositivoSimuladoCriado({
                   Abra o <strong className="font-medium text-foreground">Simulador manual</strong> e envie leituras.
                 </li>
               </ol>
-              <p>Só o simulador Python precisa de token: gere um quando for usá-lo, no menu de ações do dispositivo.</p>
             </DialogBody>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={aoFechar}>

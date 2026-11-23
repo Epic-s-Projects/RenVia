@@ -42,11 +42,11 @@ class SimulacaoManual
     /**
      * Namespace de idempotência reservado à simulação MANUAL. CONVENÇÃO PROVISÓRIA (Etapa 30).
      *
-     * A chave única é (instalacao_id, boot_count, sequencia). O simulador Python usa
-     * max(último + 1, segundos desde 2026-01-01) por campanha: em 16/11/2026 isso é ~27,2 milhões
-     * (verificado no banco: máximo de 27.200.437 e nenhuma leitura >= 2 bilhões) e só chegaria a 2 bilhões
-     * por volta de 2089 (o próprio simulador recusa passar de 2.147.483.647, o INTEGER). Os dois espaços
-     * não se encontram. Nenhum ESP32 real chega perto (a contagem dele cresce de 1 em 1 a cada boot).
+     * A chave única é (instalacao_id, boot_count, sequencia). O histórico simulado anterior, gerado pelo
+     * simulador Python já removido do projeto, usou max(último + 1, segundos desde 2026-01-01) por
+     * campanha: em 16/11/2026 isso era ~27,2 milhões (verificado no banco: máximo de 27.200.437 e nenhuma
+     * leitura >= 2 bilhões). Os dois espaços não se encontram, e as leituras antigas continuam gravadas
+     * com os valores originais. Nenhum ESP32 real chega perto (a contagem dele cresce de 1 em 1 a cada boot).
      *
      * Serve também para DISTINGUIR a origem sem mudar o schema: boot_count >= BOOT_COUNT = leitura da
      * simulação manual (a análise que precisar excluí-las usa `boot_count < 2000000000`). Se a análise

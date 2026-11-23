@@ -25,7 +25,7 @@ use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 Route::prefix('v1')->group(function () {
     Route::get('/health', HealthController::class);
 
-    // Rotas de dispositivo (ESP32/simulador): token próprio, contrato §2.
+    // Rotas de dispositivo (ESP32): token próprio, contrato §2.
     // O throttle vem DEPOIS de "dispositivo": o limite é por dispositivo_id (§4.3), e um
     // único balde de 10/min vale para todas as rotas do grupo.
     // Este grupo NÃO passa por sessão, cookie nem CSRF (Etapa 18): o stateful do Sanctum é aplicado

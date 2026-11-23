@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Hash;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Autenticação do ESP32/simulador (contrato §2 e §3). NÃO é autenticação de usuário.
+ * Autenticação do dispositivo, o ESP32 (contrato §2 e §3). NÃO é autenticação de usuário.
  *
  * Cabeçalho: "Authorization: Bearer <dispositivo_id>.<segredo>".
  * Em caso de sucesso, deixa disponíveis para o controller:

@@ -355,8 +355,8 @@ export interface RespostaTokenEmitido {
 }
 
 /**
- * Resposta de CRIAR dispositivo. REAL: traz o token (exibido uma vez). SIMULADO: NÃO traz token; o admin
- * o pede depois, explicitamente, se for usar o simulador Python.
+ * Resposta de CRIAR dispositivo. REAL: traz o token (exibido uma vez). SIMULADO: NÃO traz token (o
+ * Simulador manual do dashboard usa a sessão do admin).
  */
 export interface RespostaCriacaoDispositivo {
   dispositivo: DispositivoAdm

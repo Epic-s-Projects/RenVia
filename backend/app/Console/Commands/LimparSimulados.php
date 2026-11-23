@@ -108,7 +108,6 @@ class LimparSimulados extends Command
         $this->info("Leituras excluídas: {$leiturasApagadas}");
         $this->info("Alertas excluídos: {$alertasApagados}");
         $this->info("Leituras de dispositivos reais (intactas): {$reais}");
-        $this->warn('O estado do simulador ficou desatualizado: rode "python -m renvia_sim resetar-estado" antes de gerar de novo.');
 
         return self::SUCCESS;
     }

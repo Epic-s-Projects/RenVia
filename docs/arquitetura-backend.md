@@ -20,15 +20,15 @@ Guia para quem vai estudar, manter ou **defender** o backend (`RenVia/backend/`)
 - `docs/api/contrato-usuarios.md`, `contrato-consultas.md`, `contrato-administracao.md` e `contrato-simulacao.md`: o formato das rotas de usuário, das consultas do dashboard, das rotas administrativas e do simulador manual.
 - `CLAUDE.md` (raiz): as regras do projeto e as decisões já tomadas.
 - `database/*.sql` (raiz do repositório): os scripts SQL, **fonte de verdade** da modelagem.
-- `docs/arquitetura-simulador-python.md` e `docs/arquitetura-frontend.md`: as outras duas partes do sistema (simulador Python e React), documentadas à parte.
+- `docs/arquitetura-frontend.md`: a outra parte do sistema (React), documentada à parte.
 
-**Estado do documento.** Escrito na Etapa 15 e revisado por completo na **Etapa 31, em 2026-11-19**, conferido contra o código do `main` nessa data. Descreve o backend com: telemetria e eventos de dispositivo; alertas de nível (`nivel_atencao` e `nivel_critico`); coletas manuais; consultas do dashboard; APIs administrativas (lixeiras, dispositivos, instalações, usuários, organizações); autenticação de usuários por sessão (Sanctum SPA); superadmin institucional e primeiro acesso seguro (Etapas 24 e 27); simulador manual do dashboard (Etapa 30). Não existem no código: os alertas `temperatura_anomala` e `dispositivo_silencioso` (o banco já aceita os tipos, nenhum código os gera), coletas das origens `rfid` e `inferida`, e qualquer rota que apague registros. A Etapa 31 (prioridades e ligação indicativa no mapa) é **só frontend** e não alterou o backend. Onde um conceito é descrito mas ainda não existe, o texto avisa. O simulador Python e o frontend não são descritos aqui: ver os dois documentos citados acima.
+**Estado do documento.** Escrito na Etapa 15 e revisado por completo na **Etapa 31, em 2026-11-19**, conferido contra o código do `main` nessa data. Descreve o backend com: telemetria e eventos de dispositivo; alertas de nível (`nivel_atencao` e `nivel_critico`); coletas manuais; consultas do dashboard; APIs administrativas (lixeiras, dispositivos, instalações, usuários, organizações); autenticação de usuários por sessão (Sanctum SPA); superadmin institucional e primeiro acesso seguro (Etapas 24 e 27); simulador manual do dashboard (Etapa 30). Não existem no código: os alertas `temperatura_anomala` e `dispositivo_silencioso` (o banco já aceita os tipos, nenhum código os gera), coletas das origens `rfid` e `inferida`, e qualquer rota que apague registros. A Etapa 31 (prioridades e ligação indicativa no mapa) é **só frontend** e não alterou o backend. A **Etapa 32** removeu o simulador externo em Python e o comando `renvia:provisionar-simulados` (ver `CLAUDE.md` §10.1): o que ficou foi o simulador manual do dashboard. Onde um conceito é descrito mas ainda não existe, o texto avisa. O frontend não é descrito aqui: ver o documento citado acima.
 
 **Estado do hardware e do firmware (leia antes dos fluxos).**
 
 | Situação | O que existe hoje |
 |---|---|
-| **Implementado** | A API de telemetria, os alertas, o dashboard e os dois simuladores (Python e manual do dashboard). |
+| **Implementado** | A API de telemetria, os alertas, o dashboard e o simulador manual do dashboard. O simulador externo em Python foi removido (Etapa 32). |
 | **Firmware real** | `firmware/src/main.cpp` (156 linhas): conecta ao Wi-Fi, mede a distância com o HC-SR04 a cada segundo e mostra o valor no display OLED. **Ainda não envia nada à API:** não monta JSON, não usa HTTP, não guarda `boot_count` na NVS e não mantém fila de reenvio. |
 | **Simulado** | Tudo o que hoje chega à API vem dos simuladores. Leituras simuladas são sintéticas, não medições físicas. |
 | **Futuro** | A integração ESP32 → HTTP/JSON descrita no contrato de telemetria (comportamento esperado do firmware: NVS, fila, reenvio) é **especificação**, ainda sem implementação em firmware. |
@@ -103,7 +103,7 @@ Sensor HC-SR04 → ESP32 → Wi-Fi → HTTP/JSON → Laravel REST API → Postgr
 Uma requisição atravessa camadas com responsabilidades separadas. A regra de ouro: **cada camada faz uma coisa**, e a regra de negócio mora na penúltima.
 
 ```
-  Cliente (ESP32, simulador Python ou navegador React)
+  Cliente (ESP32 ou navegador React)
         │  HTTP/JSON
         ▼
   routes/api.php            decide QUAL controller atende e QUAIS middlewares vêm antes
@@ -127,7 +127,7 @@ Dois elementos "transversais": a **Policy** (pergunta "este usuário pode fazer 
 
 **Implementado** (`routes/api.php`, `app/Providers/AppServiceProvider.php`):
 
-| | Dispositivos (ESP32, simulador Python) | Usuários (dashboard React) |
+| | Dispositivos (ESP32) | Usuários (dashboard React) |
 |---|---|---|
 | Credencial | Token `Bearer <id>.<segredo>`; o banco guarda só o hash bcrypt | Sessão por cookie `HttpOnly`, criada no login |
 | Quem confere | Middleware próprio `AutenticarDispositivo` (alias `dispositivo`) | `auth:sanctum` do Laravel Sanctum, no modo SPA |
@@ -138,7 +138,7 @@ O Sanctum **não** é usado no modo token: não existe a tabela `personal_access
 
 ### O que está fora do backend
 
-- `RenVia/simulador/` (Python, sem dependências): gera leituras sintéticas e as envia por **esta mesma API pública**, como o ESP32 enviará. Não acessa o banco. Ver `docs/arquitetura-simulador-python.md`. O backend tem comandos para prepará-lo (seção [`app/Console/Commands/`](#appconsolecommands)).
+- **Simulador externo em Python: removido (Etapa 32).** Existiu em `RenVia/simulador/` e enviava leituras sintéticas por **esta mesma API pública**. O código continua no histórico do Git, e os dados que ele gerou permanecem no banco como leituras de dispositivos `simulado` (`CLAUDE.md` §10.1). Para testar sem hardware, use o simulador manual do dashboard (seção 13).
 - `RenVia/frontend/` (React + Vite + TypeScript): o dashboard. Ver `docs/arquitetura-frontend.md`.
 - `RenVia/firmware/`: código do ESP32 (PlatformIO). Fora do escopo deste documento.
 
@@ -192,7 +192,6 @@ RenVia/
 ├── docs/                     documentação (esta, contratos em docs/api/)
 ├── firmware/                 ESP32
 ├── frontend/                 React
-├── simulador/                simulador Python
 └── CLAUDE.md                 contexto e decisões do projeto
 ```
 
@@ -459,7 +458,6 @@ A descrição passo a passo de cada Service está nas seções 8 a 13.
 
 | Comando | O que faz | Travas |
 |---|---|---|
-| `php artisan renvia:provisionar-simulados --ate=N` | Cria as lixeiras `REN-002..REN-N` e os dispositivos `SIM-002..SIM-N` (`tipo = 'simulado'`) com instalação ativa, e grava os tokens em `storage/app/private/simulador-credenciais.json` (ignorado pelo Git; **não** impressos no terminal). Idempotente; valida organização igual; `--rotacionar=SIM-007` emite novo token. Lixeiras marcadas `[SIMULADA]` na descrição. | Recusa tocar em dispositivo `real`; só roda em `local`/`testing` (`--force` para sair disso). |
 | `php artisan renvia:limpar-simulados` | Apaga as **leituras** dos dispositivos simulados para o histórico sintético poder ser refeito. Sem `--confirmar` só mostra o que apagaria. `--incluir-alertas` apaga também os alertas abertos por essas leituras (a FK `RESTRICT` de `alertas.leitura_abertura_id` impede apagar a leitura). | Só `simulado`; só `local`/`testing`, **sem** `--force`; confere se o que não era alvo ficou intacto. |
 | `php artisan renvia:recuperar-acesso-admin {organizacao} {email} --motivo=...` | **Recuperação excepcional** (Etapa 24): nenhum admin consegue entrar. Gera senha temporária para um admin **existente** da organização, mostra uma vez no terminal. | `--motivo` (≥ 10 caracteres, vai para o log), confirmação, `--reativar` explícito, nunca cria conta, senha **não** vai a arquivo nem a log. |
 
@@ -605,9 +603,8 @@ Content-Type: application/json
 | Admin cria dispositivo **real** | `POST /dispositivos` | Sim, uma única vez, com `Cache-Control: no-store`. |
 | Admin cria dispositivo **simulado** | `POST /dispositivos` | **Não.** O hash de um segredo gerado e descartado na hora é gravado (`token_hash` é NOT NULL); nenhuma credencial utilizável existe até a rotação. |
 | Admin rotaciona | `POST /dispositivos/{id}/token` | Sim, uma única vez; o token anterior **para de valer na hora**. |
-| Comando `renvia:provisionar-simulados` | terminal | Gravado em `storage/app/private/simulador-credenciais.json`, **não** impresso. |
 
-**Por que o token simulado só nasce quando pedido** (**Decisão documentada**, `CLAUDE.md` §13): o simulador **manual** do dashboard usa a sessão do admin e nunca precisa de token; só o simulador Python (`POST /telemetria`) precisa.
+**Por que o token simulado só nasce quando pedido** (**Decisão documentada**, `CLAUDE.md` §13): o simulador **manual** do dashboard usa a sessão do admin e nunca precisa de token. O simulador Python, único cliente que usava um token de dispositivo simulado, foi removido (Etapa 32). **Limitação conhecida:** os tokens que os dispositivos SIM-002 a SIM-020 receberam do comando removido continuam válidos no banco e podem autenticar `POST /telemetria` até serem revogados (decisão pendente); o dashboard só oferece rotação para dispositivo real, e a rota `POST /dispositivos/{id}/token` continua aceitando um simulado.
 
 **O que o middleware faz, em ordem:** ver [`app/Http/Middleware/`](#apphttpmiddleware). Resumo dos códigos: 401 `nao_autenticado` (as quatro causas dão resposta idêntica), 403 `dispositivo_inativo`, 409 `sem_instalacao_ativa`. Depois vêm `throttle:dispositivo` (429) e, nos `POST`, `corpo.json` (415/413/400).
 
@@ -1034,7 +1031,7 @@ Roda **depois do INSERT e dentro da mesma transação**, só com as leituras `ac
 
 **Implementado** (Etapa 20; `EventoController`, `EventoRequest`, `EventoService`): eventos pontuais do dispositivo, **um por requisição**, no mesmo grupo de rotas (mesma autenticação, mesmo balde de 10/min, `corpo.json`). Tipos aceitos (CHECK `chk_eventos_tipo`): `boot`, `rfid_lido`, `aproximacao_pir`, `tampa_aberta`, `erro_sensor`, `wifi_reconectado`. O tempo vem em modo A (`ocorrido_em`) ou B (`uptime_ms`), pela **mesma `RegraDeTempo`** da telemetria. Resposta 201; horário fora da faixa: 422 `tempo_invalido`.
 
-O que o `EventoService` **não** faz, por decisão (`docs/api/contrato-telemetria.md` §6): o evento `boot` **não** atualiza `dispositivos.firmware` (a telemetria é a única fonte); `rfid_lido` **só é registrado**, sem criar coleta (RFID fora do MVP; nada se perde, porque um backfill futuro pode criar as coletas a partir dos eventos); **não há idempotência** (eventos não têm chave única). **Limitação conhecida:** o simulador Python ainda não envia `boot`/`erro_sensor` (desvio D13 em `simulador/README.md`).
+O que o `EventoService` **não** faz, por decisão (`docs/api/contrato-telemetria.md` §6): o evento `boot` **não** atualiza `dispositivos.firmware` (a telemetria é a única fonte); `rfid_lido` **só é registrado**, sem criar coleta (RFID fora do MVP; nada se perde, porque um backfill futuro pode criar as coletas a partir dos eventos); **não há idempotência** (eventos não têm chave única). **Limitação conhecida:** o simulador Python (removido na Etapa 32) nunca enviou `boot`/`erro_sensor`; hoje só o futuro firmware os enviará.
 
 ### O que acontece se o ESP32 ficar offline
 
@@ -1134,7 +1131,7 @@ Sozinha, a `sequencia` repetiria depois de um reinício. O banco tem `UNIQUE (in
 | `dispositivos.tipo` | O que `boot_count` é |
 |---|---|
 | `real` | Contagem de inicializações do ESP32 (NVS), +1 a cada boot. |
-| `simulado` | Um **namespace de idempotência**, não uma contagem de boot. O simulador Python usa `max(último + 1, segundos desde 2026-01-01)` por campanha; o simulador manual do dashboard usa o valor reservado `2.000.000.000`. |
+| `simulado` | Um **namespace de idempotência**, não uma contagem de boot. O histórico gerado pelo simulador Python (removido) usou `max(último + 1, segundos desde 2026-01-01)` por campanha; o simulador manual do dashboard usa o valor reservado `2.000.000.000`. |
 
 **Consequência:** um futuro alerta de "dispositivo instável" derivado de aumentos de `boot_count` **não pode** tratar o aumento de um dispositivo `simulado` como reinício físico. Não decidido.
 
@@ -1277,18 +1274,20 @@ Duas dimensões **independentes**, ambas **derivadas** (sem coluna) em `Consulta
 
 ## 13. Simulador manual e dispositivos simulados
 
-### Dois simuladores diferentes
+### O simulador manual e o simulador Python removido
 
-| | Simulador **Python** (`simulador/`) | Simulador **manual do dashboard** (Etapa 30) |
+O RenVia teve dois simuladores. O **Python** (programa externo que enviava lotes pela API pública com token de dispositivo) foi removido na Etapa 32; a tabela abaixo fica como registro de por que o manual existe e de como as duas origens se distinguem nos dados.
+
+| | Simulador **Python** (removido, Etapa 32) | Simulador **manual do dashboard** (Etapa 30, em uso) |
 |---|---|---|
 | O que é | Programa em Python que gera leituras sintéticas realistas (ciclos de enchimento, rondas de coleta) | Tela do dashboard em que o admin escolhe uma ocupação e envia **uma** leitura |
 | Autenticação | Token Bearer `id.segredo` do dispositivo simulado | **Sessão** do admin (cookie), como qualquer usuário |
 | Entrada no backend | `POST /api/v1/telemetria` (API **pública**, igual à do ESP32) | `POST /api/v1/simulacao/lixeiras/{id}/leituras` → `SimulacaoManual` → **`TelemetriaService::processar()`** |
 | Quantas leituras | Lotes, campanhas, histórico de dias | **Uma** por envio (limite 20/min por usuário) |
-| `boot_count` | `max(último + 1, segundos desde 2026-01-01)` por campanha (estado local em `simulador/estado/`) | Reservado: `2.000.000.000` (`SimulacaoManual::BOOT_COUNT`); `sequencia = MAX + 1` sob lock |
-| Documentação | `docs/arquitetura-simulador-python.md`, `simulador/README.md` | `docs/api/contrato-simulacao.md` |
+| `boot_count` | `max(último + 1, segundos desde 2026-01-01)` por campanha (histórico já gravado no banco) | Reservado: `2.000.000.000` (`SimulacaoManual::BOOT_COUNT`); `sequencia = MAX + 1` sob lock |
+| Documentação | No histórico do Git (removida) | `docs/api/contrato-simulacao.md` |
 
-**O que os dois têm em comum:** os dados passam pela **mesma validação, plausibilidade temporal, derivação, idempotência, lock e avaliação de alertas** do `TelemetriaService`. Não existe "atalho" que grave direto em `leituras` ou `alertas`: `SimulacaoManualTest` varre o código-fonte atrás de `DB::table('leituras'|'alertas')` fora do serviço (**Decisão documentada**, `CLAUDE.md` §13 e §14).
+**O que os dois tinham em comum:** os dados passam pela **mesma validação, plausibilidade temporal, derivação, idempotência, lock e avaliação de alertas** do `TelemetriaService`. Não existe "atalho" que grave direto em `leituras` ou `alertas`: `SimulacaoManualTest` varre o código-fonte atrás de `DB::table('leituras'|'alertas')` fora do serviço (**Decisão documentada**, `CLAUDE.md` §13 e §14).
 
 ### Como o `SimulacaoManual` funciona
 
@@ -1300,18 +1299,18 @@ Duas dimensões **independentes**, ambas **derivadas** (sem coluna) em `Consulta
 - **Conversão:** `Lixeira::distanciaPara()` (inversa de `ocupacaoPara`) escolhe a distância em mm. É exata se o curso útil (`altura_util − zona_morta`) for ≥ 100 mm; abaixo disso nem todo percentual existe, e a resposta traz `exata: false`. **Quem decide a ocupação gravada continua sendo `ocupacaoPara()`**.
 - **Envio** (`enviar()`), na ordem: `resolver()` (lixeira pelo scope → 404 se de outra organização; instalação ativa; dispositivo simulado e ativo) → `distanciaPara()` → `registrarContato()` (como o middleware faria) → **transação**: `FOR UPDATE` no dispositivo; **reconfere** instalação e dispositivo sob a trava; recusa se `agora` não for estritamente posterior à leitura mais recente da lixeira (409 `leitura_anterior_a_mais_recente`: senão a leitura viraria "retroativa" e o `AlertaService` **não** a avaliaria, em silêncio); `sequencia = MAX(sequencia) + 1` no namespace; chama `TelemetriaService::processar()` em **modo B** com `uptime_ms = uptime_envio_ms = 1000` (atraso zero: `medido_em = recebido_em`); trata `duplicada` (409 `colisao_de_idempotencia`) e `rejeitada` (422/500); devolve a leitura gravada e o `AlertaService::progresso()`.
 - **Respostas de erro** de negócio: `ErroDeSimulacao` (409 `sem_instalacao_ativa`, `lixeira_nao_simulada`, `dispositivo_inativo`, `leitura_anterior_a_mais_recente`, `colisao_de_idempotencia`; 422 `validacao_falhou`; 500 `erro_persistencia`).
-- **`BOOT_COUNT` é uma convenção provisória** (`CLAUDE.md` §11.2): `boot_count >= 2.000.000.000` = leitura da simulação manual. Não colide com o Python (que fica em ~27 milhões em 16/11/2026) nem com ESP32 real; distingue a origem **sem mudar o schema**. Se a análise passar a depender disso, a saída é uma coluna `origem`, começando pelo script SQL.
+- **`BOOT_COUNT` é uma convenção provisória** (`CLAUDE.md` §11.2): `boot_count >= 2.000.000.000` = leitura da simulação manual. Não colide com o histórico do Python removido (~27 milhões em 16/11/2026) nem com ESP32 real; distingue a origem **sem mudar o schema**. Se a análise passar a depender disso, a saída é uma coluna `origem`, começando pelo script SQL.
 - **A ocupação pedida nunca é apresentada como estado:** o estado e o progresso vêm do backend (`alertas.estado`, "faltam 2 leituras seguidas a partir de 90 % para abrir").
 
 **Alternativa comum e trade-off.** Um endpoint que gravasse direto no banco seria mais simples e rápido, mas **contornaria** a validação, a idempotência, o lock e os alertas, e produziria dados que o sistema real nunca produziria. Entrar pelo `TelemetriaService` mantém o simulador exercitando exatamente o caminho de produção, ao custo de precisar reproduzir o que o middleware fazia (`registrarContato`, instalação ativa) e de gerenciar o horário monotônico. (**Justificativa técnica inferida**.)
 
-### Dispositivos simulados: provisionamento
+### Dispositivos simulados: como são criados
 
-`php artisan renvia:provisionar-simulados --ate=N` cria `REN-002..REN-N` e `SIM-002..SIM-N` com perfis hipotéticos (corredor 260/20 mm, sala de aula 380/20, refeitório 520/20), grava as credenciais em arquivo ignorado pelo Git. `php artisan renvia:limpar-simulados` apaga leituras de simulados. Ver [`app/Console/Commands/`](#appconsolecommands). As coordenadas de seed e a posição das lixeiras simuladas no mapa são cenário **hipotético de demonstração** (`CLAUDE.md` §15, pendências da Etapa 25); os registros continuam marcados `[SIMULADA]` na descrição.
+Lixeiras, dispositivos simulados e instalações são cadastrados pelas telas administrativas (Lixeiras, Dispositivos e Instalações); não há comando de provisionamento (o `renvia:provisionar-simulados` foi removido na Etapa 32). As lixeiras REN-002 a REN-020 existentes foram criadas por esse comando, com perfis hipotéticos (corredor 260/20 mm, sala de aula 380/20, refeitório 520/20), e continuam no banco. `php artisan renvia:limpar-simulados` apaga leituras de simulados. Ver [`app/Console/Commands/`](#appconsolecommands). As coordenadas de seed e a posição das lixeiras simuladas no mapa são cenário **hipotético de demonstração** (`CLAUDE.md` §15, pendências da Etapa 25); os registros continuam marcados `[SIMULADA]` na descrição.
 
 **Como identificar uma lixeira simulada:** o campo `origem` da API (`simulado`), que vem de `dispositivos.tipo` da **instalação ativa**; no dashboard, o selo SIMULADO (tracejado) × REAL (sólido). Não se identifica por prefixo de código.
 
-**Como estudar:** `SimulacaoManual.php` (comentário inicial e `enviar()`), `EnviarLeituraSimuladaRequest.php`, `tests/Feature/Simulacao/SimulacaoManualTest.php`, `tests/Unit/SimulacaoConversaoTest.php`, `scripts/validacao/simulacao_concorrencia.php`. **Para explicar:** a diferença entre os dois simuladores e por que o manual passa pelo `TelemetriaService`.
+**Como estudar:** `SimulacaoManual.php` (comentário inicial e `enviar()`), `EnviarLeituraSimuladaRequest.php`, `tests/Feature/Simulacao/SimulacaoManualTest.php`, `tests/Unit/SimulacaoConversaoTest.php`, `scripts/validacao/simulacao_concorrencia.php`. **Para explicar:** por que o manual passa pelo `TelemetriaService` e o que aconteceu com o simulador Python (removido, Etapa 32).
 
 ---
 
@@ -1524,7 +1523,7 @@ Convenções de tradução (cada uma corrige uma diferença real que a validaç�
 | `Feature/ArquiteturaRotasTest.php` | Regras de arquitetura: toda rota é de dispositivo, pública listada ou protegida; stateful fora do grupo `api`; `personal_access_tokens` não existe; broker de senha `null`; sem rotas `_teste` nem `DELETE`; **inventário exato das 50 rotas**. |
 | **Administração** | |
 | `Feature/Admin/*` (8 arquivos) | `LixeirasAdminTest`, `DispositivosAdminTest`, `InstalacoesAdminTest`, `UsuariosAdminTest`, `OrganizacoesAdminTest`, `AdministradorInicialTest`, `MultiplosSuperadminsTest`, `NenhumaCredencialVazaAdminTest`. |
-| `Feature/Console/*` (3 arquivos) | `ProvisionarSimuladosTest`, `LimparSimuladosTest`, `RecuperarAcessoAdminTest`. |
+| `Feature/Console/*` (2 arquivos) | `LimparSimuladosTest`, `RecuperarAcessoAdminTest`. (O `ProvisionarSimuladosTest` saiu junto com o comando, na Etapa 32.) |
 | **Apoio (não são testes)** | |
 | `Feature/PreparaTelemetria.php`, `PreparaConsultas.php`, `PreparaDuasOrganizacoes.php`, `Api/VerificaErroApi.php` | *Traits* de montagem de cenário (relógio congelado com `travelTo`, instalações, duas organizações e helpers de sessão `login`, `novaRequisicao`, `outroNavegador`, `usarCookieDeSessaoDe`) e a asserção `assertErroApi()` sobre o JSON **bruto** (o `assertJson` aceitaria `"detalhes": []`). |
 | `Feature/ExampleTest.php`, `Unit/ExampleTest.php` | Sobras do scaffold. |
@@ -1549,7 +1548,6 @@ Pastas **nossas**, fora das convenções do Laravel.
 | `validacao/simulacao_concorrencia.php` | N processos PHP reais enviando pelo `SimulacaoManual` ao mesmo tempo; confere sequências distintas e contíguas, horário crescente, contagem exata; apaga o que cria | `renvia_test` |
 | `fumaca/fumaca_sanctum.sh` (+ `roteador.php`, `preparar.php`, `forcar_renvia_test.php`) | Servidor real forçado em `renvia_test` + `curl`: CORS, cookies, CSRF, login, primeiro acesso (24 verificações no cabeçalho do script). **Rodar depois de mexer em sessão, CORS, CSRF, stateful ou rotas de usuário.** | `renvia_test` |
 | `alertas/exportar_leituras_alertas.php` + `reconstruir_alertas.py` | Só leitura: exporta leituras e alertas dos simulados e reconstrói os episódios esperados pela regra do `CLAUDE.md` §12.1 para comparar com os gravados. Confere a implementação **contra a especificação**; **não** é um oráculo independente (é uma segunda implementação da mesma regra) e só vale para histórico enviado numa passada cronológica | `renvia` (leitura) |
-| `demonstracao/registrar_coleta_demo.php` | Registra **uma** coleta manual de demonstração pelo `ColetaService`; recusa banco diferente do informado, qualquer lixeira fora de REN-002..REN-020, dispositivo não simulado e qualquer autor que não seja o operador de demonstração | `renvia` (só quando chamado pela carga de demonstração) |
 
 **Como estudar:** comece por `tests/Feature/Api/TelemetriaApiTest.php` (leitura de ponta a ponta), depois `Unit/AlertaTransicoesTest.php` (a regra mais didática), depois `ArquiteturaRotasTest.php`. **Para explicar:** por que os testes rodam em PostgreSQL, e o que cada tipo de teste prova (unidade × funcionalidade × fumaça).
 
@@ -1649,7 +1647,7 @@ Para cada decisão: **rótulo** (documentada pela equipe, com a fonte, ou justif
 ### 19.2 Laravel Sanctum: sessão-cookie para o dashboard × token Bearer próprio para dispositivos
 
 - **Rótulo:** **decisão documentada** (`CLAUDE.md` §9 e §9.1; `docs/api/contrato-usuarios.md`).
-- **O que é:** usuários do dashboard usam **Sanctum em modo SPA** (sessão por cookie `HttpOnly` + CSRF); dispositivos (ESP32 e simulador Python) usam um **token Bearer próprio** `id.segredo`, com **só o hash bcrypt** no banco, conferido por um middleware nosso. O Sanctum **não** é usado em modo token e **não** autentica dispositivos.
+- **O que é:** usuários do dashboard usam **Sanctum em modo SPA** (sessão por cookie `HttpOnly` + CSRF); dispositivos (ESP32) usam um **token Bearer próprio** `id.segredo`, com **só o hash bcrypt** no banco, conferido por um middleware nosso. O Sanctum **não** é usado em modo token e **não** autentica dispositivos.
 - **Por quê (justificativa técnica inferida):** o cookie `HttpOnly` não é legível por JavaScript (um XSS não rouba a sessão, ao contrário de um token em `localStorage`); a sessão pode ser encerrada no servidor; e o navegador é um cliente natural para cookie + CSRF. Já o ESP32 não tem navegador nem cookie: um token estático por dispositivo, revogável por rotação, é o natural. Dois mecanismos separados evitam tratar o hardware como usuário.
 - **Alternativas comuns:** (a) tokens do Sanctum para o dashboard (JWT ou *personal access token*): exige guardar o token no navegador e a tabela `personal_access_tokens`; (b) um só mecanismo para tudo. **Trade-off da nossa escolha:** dois fluxos para manter e testar (`RegressaoDispositivoTest` prova que um não vaza no outro), e a **armadilha localhost × 127.0.0.1** do cookie `SameSite=Lax`; em troca, sem tokens guardados no navegador.
 - **Cuidado ao afirmar:** *não* é verdade que "tudo é Bearer" nem que "tudo é cookie".
@@ -1687,9 +1685,9 @@ Para cada decisão: **rótulo** (documentada pela equipe, com a fonte, ou justif
 - **Rótulo:** **decisão documentada** (`CLAUDE.md` §7 e §8). **Por quê:** ver [seção 5](#5-autorização-e-isolamento-por-organização). Scope **local** (não global) porque a ingestão roda sem usuário e `DB::table()` não herda scope global. **404** para outra organização para não revelar que o id existe. **Policy** como segunda camada. **Superadmin institucional** por **privilégio mínimo**: ele cadastra organizações e designa o primeiro administrador; **não** vê dado operacional nem usuários internos (três camadas, cada uma suficiente).
 - **Alternativas comuns:** Global Scope (mais automático, mas atinge a ingestão); biblioteca de multi-tenancy (proibida pelo projeto); superadmin que vê tudo (mais simples para suporte, mas concentra poder e risco de privacidade). **Trade-off:** o scope explícito pode ser esquecido (mitigado por Policy, `ArquiteturaRotasTest` e o teste "outra organização → 404" por endpoint); sem superadmin "todo-poderoso", o suporte a uma organização que perdeu todos os admins exige o comando de recuperação excepcional no servidor.
 
-### 19.10 Simulação: real × simulado; simulador Python pela API pública; simulador manual pela sessão
+### 19.10 Simulação: real × simulado; simulador manual pela sessão
 
-- **Rótulo:** **decisão documentada** (`CLAUDE.md` §10.1 e §13, Etapas 16 e 30). **Por quê:** o simulador usa a **mesma API** do ESP32, sem arquitetura paralela, então exercita o caminho real; o simulador manual entra pelo mesmo `TelemetriaService`, com sessão de admin em vez de token, e **nunca** com dispositivo `real`. **Alternativa:** escrever direto no banco. **Trade-off:** a leitura simulada passa pelas mesmas travas (mais lenta e com regras de horário monotônico), mas os dados são indistinguíveis de uma leitura real quanto às regras. **Limitação:** a origem manual só se distingue pelo `boot_count >= 2.000.000.000` (convenção provisória).
+- **Rótulo:** **decisão documentada** (`CLAUDE.md` §10.1 e §13, Etapas 16 e 30). **Por quê:** a simulação não tem arquitetura paralela: o simulador manual entra pelo mesmo `TelemetriaService` do ESP32, então exercita o caminho real, com sessão de admin em vez de token, e **nunca** com dispositivo `real`. **Alternativa:** escrever direto no banco. **Trade-off:** a leitura simulada passa pelas mesmas travas (mais lenta e com regras de horário monotônico), mas os dados são indistinguíveis de uma leitura real quanto às regras. **Limitação:** a origem manual só se distingue pelo `boot_count >= 2.000.000.000` (convenção provisória).
 
 ### 19.11 Formato único de erro
 
@@ -1768,7 +1766,6 @@ Só arquivos reais (caminhos relativos a `RenVia/backend/`, salvo indicação).
 | `app/Http/Respostas/Tempo.php` | Instantes de saída e de entrada em consultas | Para datas |
 | `app/Rules/Cnpj.php` | Formato do CNPJ (sem dígitos verificadores) | Para a decisão do CNPJ |
 | `app/Exceptions/ErroDeSimulacao.php` | Recusa de negócio do simulador | Para erros do simulador |
-| `app/Console/Commands/ProvisionarSimulados.php` | Cria lixeiras e dispositivos simulados | Para preparar o simulador Python |
 | `app/Console/Commands/RecuperarAcessoAdmin.php` | Recuperação excepcional de admin | Para o caso "ninguém entra" |
 | `config/sanctum.php`, `config/cors.php`, `config/auth.php`, `config/session.php`, `config/database.php` | Sanctum SPA, CORS, guard e broker, sessão em arquivo, fuso UTC | Para sessão e fuso |
 | `database/migrations/` | 10 migrations (9 tabelas + `senha_definida_em`) | Para o schema no Laravel |
@@ -1849,8 +1846,8 @@ Com **histerese** (o alerta abre em 90 % e só fecha abaixo de 85 %) e **debounc
 **7. Como sabemos se uma lixeira é simulada?**
 Pelo dado: `dispositivos.tipo` do dispositivo da **instalação ativa** (`real` ou `simulado`), exposto como `origem` pela API (`ConsultaLixeiras::origem`). Nunca por prefixo de código. O dashboard distingue pela forma (selo sólido × tracejado). Leituras do simulador manual ainda se distinguem pelo `boot_count >= 2.000.000.000` (convenção provisória).
 
-**8. Qual a diferença entre o simulador Python e o simulador web?**
-O Python é um programa externo que gera histórico realista e envia pela **API pública** com o token do dispositivo simulado (`POST /telemetria`). O web é uma tela do dashboard em que o **admin** envia **uma** leitura com a ocupação escolhida, autenticado por **sessão**, pela rota `/simulacao/...`. Os dois acabam no mesmo `TelemetriaService`, então passam pelas mesmas validações, idempotência e alertas.
+**8. O que aconteceu com o simulador Python?**
+Foi um programa externo que gerou o histórico simulado de teste e o enviava pela **API pública** com o token do dispositivo simulado (`POST /telemetria`). Foi substituído pelo simulador web, uma tela do dashboard em que o **admin** envia **uma** leitura com a ocupação escolhida, autenticado por **sessão**, pela rota `/simulacao/...`, e o programa Python foi removido (Etapa 32). Os dados que ele gerou continuam no banco, identificados como de dispositivos `simulado`. Os dois caminhos acabam no mesmo `TelemetriaService`, então passam pelas mesmas validações, idempotência e alertas.
 
 **9. Como a plataforma identifica as prioridades de coleta?**
 Quem monta a fila é o **frontend** (`frontend/src/features/mapa/prioridades.ts`), com dados que o backend fornece: alertas abertos (`GET /alertas`) e, por lixeira, ocupação da última leitura, estado e conectividade (`GET /lixeiras`). A fila tem dois grupos ("precisam de coleta" e "precisam de verificação") e, em cada um, ordena por maior ocupação. O backend não tem endpoint de prioridade nem de rota. Limitação: "online" vem do último contato, não de medição recente.
@@ -1951,7 +1948,7 @@ Divergências, achados e pendências, factuais e **sem alteração de código**.
 ### Duplicações e nomes
 
 10. **Quatro métodos `salvar()` quase idênticos** (savepoint + `UniqueConstraintViolationException` → `ValidationException`): `GestaoDeUsuarios::salvar` (público), e privados em `Admin/DispositivoController`, `Admin/LixeiraController` e `Admin/OrganizacaoController`.
-11. **Limites de tempo duplicados:** o piso `2025-01-01T00:00:00Z` está em `RegraDeTempo::LIMITE_RETROATIVO_SIMULADO` e em `ProvisionarSimulados::PISO_TEMPO`; os limites de 30 dias e 5 minutos estão em `RegraDeTempo` (privados) e em `RegistrarColetaRequest` (constantes próprias).
+11. **Limites de tempo duplicados:** o piso `2025-01-01T00:00:00Z` está em `RegraDeTempo::LIMITE_RETROATIVO_SIMULADO` (a cópia que existia em `ProvisionarSimulados::PISO_TEMPO` saiu com o comando, na Etapa 32); os limites de 30 dias e 5 minutos estão em `RegraDeTempo` (privados) e em `RegistrarColetaRequest` (constantes próprias).
 12. **Dois `DispositivoController`** (`Api/V1/DispositivoController`, o diagnóstico do dispositivo, e `Api/V1/Admin/DispositivoController`, a administração): nomes iguais em namespaces diferentes; o `routes/api.php` os distingue pelo alias `Admin\`.
 13. **Requests de listagem fora do padrão de pasta:** `Admin/ListarDispositivosRequest` e `Admin/ListarUsuariosRequest` estendem `ListarPaginadoRequest` (não `CadastroRequest`), então **não** barram por papel; quem barra é a Policy no controller.
 

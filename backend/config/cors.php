@@ -1,7 +1,7 @@
 <?php
 
 /*
- * CORS (Etapa 18). Só importa para NAVEGADORES: o ESP32 e o simulador não fazem CORS.
+ * CORS (Etapa 18). Só importa para NAVEGADORES: o ESP32 não faz CORS.
  *
  * O React roda em outra origem (porta 5173 do Vite em desenvolvimento) e autentica por COOKIE de
  * sessão (Sanctum em modo SPA, CLAUDE.md §9). Por isso:

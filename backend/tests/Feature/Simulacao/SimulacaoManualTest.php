@@ -302,18 +302,18 @@ class SimulacaoManualTest extends TestCase
         $this->assertCount(5, array_unique($horarios), 'cada leitura tem um instante próprio (microssegundos)');
     }
 
-    /** Leituras "do Python" (boot_count do relógio) e uma sequência já usada no namespace web NÃO colidem. */
-    public function test_nao_colide_com_o_simulador_python_nem_com_envios_anteriores(): void
+    /** Leituras do histórico simulado anterior (boot_count do relógio) e uma sequência já usada no namespace web NÃO colidem. */
+    public function test_nao_colide_com_o_historico_simulado_anterior_nem_com_envios_anteriores(): void
     {
         foreach (range(0, 5) as $s) {
-            $this->leitura($this->instalacaoNova, "2026-11-02T18:0{$s}:00.000000Z", 30, ['boot_count' => 27_200_437, 'sequencia' => $s]); // como o Python
+            $this->leitura($this->instalacaoNova, "2026-11-02T18:0{$s}:00.000000Z", 30, ['boot_count' => 27_200_437, 'sequencia' => $s]); // como o histórico simulado anterior
         }
         $this->leitura($this->instalacaoNova, '2026-11-02T19:00:00.000000Z', 30, ['boot_count' => SimulacaoManual::BOOT_COUNT, 'sequencia' => 7]); // um envio web antigo
 
         $resposta = $this->enviar($this->nova, ['ocupacao_pct' => 50])->assertCreated();
 
         $this->assertSame(8, $resposta->json('leitura.sequencia')); // MAX + 1 no namespace da web
-        $this->assertSame(8, $this->leiturasDa($this->instalacaoNova)->count()); // 6 do Python + 1 antigo + a nova: nada descartado
+        $this->assertSame(8, $this->leiturasDa($this->instalacaoNova)->count()); // 6 do histórico + 1 antigo + a nova: nada descartado
     }
 
     /** O mesmo namespace em INSTALAÇÕES diferentes não interfere (a chave inclui instalacao_id). */
@@ -549,7 +549,7 @@ class SimulacaoManualTest extends TestCase
         $this->assertErroApiSemDetalhes($this->enviar($this->nova, ['ocupacao_pct' => 50]), 500, 'erro_persistencia');
     }
 
-    /** Dispositivos físicos e o simulador Python continuam usando POST /telemetria com token, sem mudança. */
+    /** Dispositivos continuam usando POST /telemetria com token, sem mudança. */
     public function test_a_telemetria_de_dispositivo_continua_funcionando_e_registra_contato(): void
     {
         $segredo = 'segredoDeTesteFicticio_0123456789abcdefghij';

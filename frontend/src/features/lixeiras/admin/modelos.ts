@@ -5,8 +5,8 @@ import type { ValoresLixeira } from './validacao'
  *
  * ATENÇÃO, em tela e no código: 260 / 380 / 520 mm NÃO são medidas padrão de mercado para recipientes
  * de 10, 30 e 50 litros. São as CONFIGURAÇÕES DE REFERÊNCIA adotadas neste projeto: as mesmas dos perfis
- * do simulador (`renvia:provisionar-simulados`, Etapa 16: corredor 260 mm / 10 L, sala de aula 380 mm /
- * 30 L, refeitório 520 mm / 50 L, todos com 20 mm de zona morta). Quem cadastra uma lixeira real precisa
+ * dos perfis hipotéticos usados para criar as lixeiras simuladas (Etapa 16: corredor 260 mm / 10 L, sala
+ * de aula 380 mm / 30 L, refeitório 520 mm / 50 L, todos com 20 mm de zona morta). Quem cadastra uma lixeira real precisa
  * MEDIR o recipiente e a posição do sensor; por isso todo rótulo diz "referência", e "Personalizado" existe.
  *
  * Os três valores pertencem à entidade `lixeiras` (altura_util_mm, zona_morta_mm, volume_util_l), e o

@@ -109,15 +109,15 @@ class SimulacaoConversaoTest extends TestCase
         $this->assertSame(20, $lixeira->distanciaPara(100));
     }
 
-    /** O namespace da simulação manual não se encontra com o boot_count do simulador Python (relógio). */
-    public function test_namespace_de_boot_count_fica_acima_de_qualquer_boot_count_do_python_por_decadas(): void
+    /** O namespace da simulação manual não se encontra com o boot_count do histórico simulado anterior (derivado do relógio, simulador Python removido). */
+    public function test_namespace_de_boot_count_fica_acima_de_qualquer_boot_count_historico_por_decadas(): void
     {
         $epoca = CarbonImmutable::parse('2026-01-01T00:00:00Z')->getTimestamp();
 
         foreach (['2026-11-16', '2030-01-01', '2050-01-01', '2080-01-01'] as $dia) {
-            $python = CarbonImmutable::parse("{$dia}T00:00:00Z")->getTimestamp() - $epoca;
+            $historico = CarbonImmutable::parse("{$dia}T00:00:00Z")->getTimestamp() - $epoca;
 
-            $this->assertLessThan(SimulacaoManual::BOOT_COUNT, $python, "Python em {$dia}");
+            $this->assertLessThan(SimulacaoManual::BOOT_COUNT, $historico, "Histórico em {$dia}");
         }
 
         $this->assertLessThanOrEqual(2_147_483_647, SimulacaoManual::BOOT_COUNT); // cabe no INTEGER da coluna

@@ -2,7 +2,7 @@
 
 Rotas com que o **frontend React** deixa o **admin** enviar, manualmente, UMA leitura de um dispositivo **simulado** e ver o dashboard reagir. Sessão de usuário (`contrato-usuarios.md`), formato único de erro (`contrato-telemetria.md` §4.1) e isolamento por organização (`CLAUDE.md` §7).
 
-> **O que é.** Um caminho de entrada de telemetria autenticado por **sessão de admin** em vez de token de dispositivo. A leitura entra pelo **mesmo `TelemetriaService`** de qualquer dispositivo (validação, plausibilidade temporal, derivados, idempotência, lock, savepoint e alertas). Nada é gravado direto em `leituras` ou `alertas`. **O Laravel não executa Python**: o simulador Python continua independente, como cliente HTTP de `POST /telemetria`, para históricos e simulação contínua.
+> **O que é.** Um caminho de entrada de telemetria autenticado por **sessão de admin** em vez de token de dispositivo. A leitura entra pelo **mesmo `TelemetriaService`** de qualquer dispositivo (validação, plausibilidade temporal, derivados, idempotência, lock, savepoint e alertas). Nada é gravado direto em `leituras` ou `alertas`. **O Laravel não executa programas externos**: o simulador externo em Python, que enviava históricos por `POST /telemetria`, foi removido (Etapa 32); esta é a única forma de simulação do RenVia.
 >
 > **Primeira versão exclusivamente manual:** sem processo em background, agendador, fila nem modo contínuo.
 
@@ -91,7 +91,7 @@ Calculado por `AlertaService::progresso()` (**só leitura**, com os mesmos limia
 
 A chave única é `(instalacao_id, boot_count, sequencia)`. A simulação manual usa o **namespace reservado `boot_count = 2.000.000.000`** (`SimulacaoManual::BOOT_COUNT`):
 
-- **Não colide com o simulador Python**, que usa `max(último + 1, segundos desde 2026-01-01)` por campanha: ~27,2 milhões em 16/11/2026 (verificado no banco: máximo de 27.200.437, nenhuma leitura ≥ 2 bilhões); só chegaria a 2 bilhões por volta de 2089, e o próprio simulador recusa passar de 2.147.483.647. Nenhum ESP32 real chega perto.
+- **Não colide com o histórico do simulador Python removido**, que usou `max(último + 1, segundos desde 2026-01-01)` por campanha: ~27,2 milhões em 16/11/2026 (verificado no banco: máximo de 27.200.437, nenhuma leitura ≥ 2 bilhões). Esses valores continuam gravados nas leituras antigas. Nenhum ESP32 real chega perto.
 - **`sequencia` = `MAX(sequencia) + 1` da instalação nesse namespace**, calculada com a linha do **dispositivo travada** (`FOR UPDATE`), então envios simultâneos nunca escolhem a mesma.
 - **`medido_em`**: relógio do servidor, no **modo B** do contrato com atraso zero (`uptime_ms = uptime_envio_ms` ⇒ `medido_em = recebido_em`, um relógio só), tomado **depois** da trava ⇒ estritamente crescente por lixeira, com microssegundos.
 - **Leituras da simulação manual em qualquer lixeira** (inclusive REN-002 a REN-020) entram nesse namespace, sem tocar o histórico existente, que usa `boot_count` de outra origem.
@@ -101,7 +101,7 @@ Esta convenção é **provisória**, e tem limites declarados:
 
 - **Não é garantia matemática.** Depende de nenhuma outra fonte usar valores a partir de 2 bilhões; se o fizer, a chave `(instalacao_id, boot_count, sequencia)` pode colidir, e a API responde `duplicada` (aqui, 409 `colisao_de_idempotencia`: nunca finge sucesso).
 - **Misturar origens numa análise.** As leituras da simulação manual ficam no mesmo histórico das lixeiras simuladas; uma análise que não deva incluí-las precisa filtrar `boot_count < 2000000000`. Se isso se tornar rotina, o caminho é a coluna `origem`, começando pelo script SQL.
-- **Revisar** se o simulador Python ou uma nova fonte passar a usar valores altos.
+- **Revisar** se uma nova fonte de leituras passar a usar valores altos.
 
 ## 7. Efeitos no dispositivo
 

@@ -34,10 +34,10 @@ use Illuminate\Validation\ValidationException;
  * o devolva de novo.
  *
  * Dispositivo SIMULADO: a criação NÃO devolve token. O simulador manual do dashboard usa a sessão do
- * admin e não precisa dele; só o simulador Python (POST /telemetria) precisa, e o admin o pede
- * explicitamente rotacionando (POST /dispositivos/{id}/token). `token_hash` é NOT NULL, então a criação
- * guarda o hash de um segredo gerado e DESCARTADO na hora: ninguém o conhece, e nenhuma credencial
- * utilizável existe até a rotação. Sem migration.
+ * admin e não precisa dele. `token_hash` é NOT NULL, então a criação guarda o hash de um segredo gerado
+ * e DESCARTADO na hora: ninguém o conhece, e nenhuma credencial utilizável existe. A rotação
+ * (POST /dispositivos/{id}/token) é a mesma para qualquer tipo e continua aceitando um simulado. Sem
+ * migration.
  */
 class DispositivoController extends Controller
 {

@@ -116,7 +116,7 @@ Regras entre campos, as dos CHECKs, com 422 (e os valores atuais numa atualizaç
 | `POST /api/v1/dispositivos` | Criar. Corpo: `codigo` (até 32, único na organização), `tipo` (`real` ou `simulado`). **Real:** emite a credencial (resposta com `token`). **Simulado:** NÃO devolve `token` (ver abaixo). |
 | `PATCH /api/v1/dispositivos/{id}` | Só `codigo`. `tipo` e `organizacao_id` não mudam depois da criação: o tipo define a plausibilidade temporal (`CLAUDE.md` §11.6) e o significado de `boot_count` (§11.2). |
 | `POST /api/v1/dispositivos/{id}/ativar` / `desativar` | Desativado: a API do dispositivo responde **403 `dispositivo_inativo`**. |
-| `POST /api/v1/dispositivos/{id}/token` | **Rotacionar** (real) ou **gerar** (simulado, para o simulador Python). O token anterior, se houver, para de valer **na hora**. |
+| `POST /api/v1/dispositivos/{id}/token` | **Rotacionar** o token (a mesma ação para qualquer tipo; o dashboard só a oferece para dispositivo real). O token anterior, se houver, para de valer **na hora**. |
 
 ```json
 {"dispositivo": {
@@ -129,8 +129,8 @@ Regras entre campos, as dos CHECKs, com 422 (e os valores atuais numa atualizaç
  "token": "7.Qm9hX2RlbW9uc3RyYWNhb19maWN0aWNpYV8xMjM0NTY3OA"}
 ```
 
-- **O `token` em claro só existe na resposta de criar (dispositivo REAL) e de rotacionar**, com `Cache-Control: no-store`. Copie-o na hora para o firmware ou o simulador Python: não há rota que o devolva de novo. O banco guarda só o bcrypt do segredo (contrato de telemetria §2.3).
-- **Dispositivo SIMULADO: a criação não devolve token.** O Simulador manual do dashboard usa a sessão do admin e não precisa dele. Só o simulador Python (que usa `POST /telemetria`) precisa, e o admin o pede explicitamente com `POST /dispositivos/{id}/token`. Como `token_hash` é `NOT NULL`, a criação grava o hash de um segredo gerado e **descartado** na hora (nunca devolvido, gravado em claro nem logado): ninguém o conhece, então nenhuma credencial utilizável existe até a rotação. Sem migration. A autenticação do dispositivo (`AutenticarDispositivo`) não mudou.
+- **O `token` em claro só existe na resposta de criar (dispositivo REAL) e de rotacionar**, com `Cache-Control: no-store`. Copie-o na hora para o firmware: não há rota que o devolva de novo. O banco guarda só o bcrypt do segredo (contrato de telemetria §2.3).
+- **Dispositivo SIMULADO: a criação não devolve token.** O Simulador manual do dashboard usa a sessão do admin e não precisa dele. O simulador Python, que era o único cliente de `POST /telemetria` com token de dispositivo simulado, foi removido (Etapa 32). Como `token_hash` é `NOT NULL`, a criação grava o hash de um segredo gerado e **descartado** na hora (nunca devolvido, gravado em claro nem logado): ninguém o conhece, então nenhuma credencial utilizável existe (a rota de rotação continua aceitando um simulado, se um dia for preciso emitir um token). Dispositivos simulados criados antes, pelo comando removido, podem ter tokens ainda válidos até serem revogados. Sem migration. A autenticação do dispositivo (`AutenticarDispositivo`) não mudou.
 - `firmware`, `rssi` e `ultimo_contato_em` são reportados pelo dispositivo e não são editáveis. A conectividade (online/offline) aparece nas consultas de lixeiras.
 
 ---

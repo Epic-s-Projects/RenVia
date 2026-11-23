@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\DB;
  * Registro de coletas (esvaziamentos) da origem `manual` (Etapa 20).
  *
  * `rfid` e `inferida` ficam fora: a primeira depende de RFID validado em hardware (e de POST /eventos,
- * que já registra o rfid_lido), a segunda do limiar de queda sustentada, que ainda é palpite do
- * simulador (simulador/README.md).
+ * que já registra o rfid_lido), a segunda do limiar de queda sustentada, que ainda é palpite, sem
+ * dados reais para calibrar.
  *
  * Numa transação, com a linha da LIXEIRA travada (FOR UPDATE):
  * 1. deduplicação (CLAUDE.md §11.5): se já existe coleta da mesma lixeira com ocorrida_em a até

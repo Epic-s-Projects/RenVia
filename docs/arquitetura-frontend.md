@@ -38,7 +38,7 @@ Guia para quem vai estudar, manter ou **defender** o frontend (`RenVia/frontend/
 
 | Situação | O que existe hoje |
 |---|---|
-| **Implementado** | A API de telemetria, os alertas, o dashboard e os dois simuladores (Python e manual do dashboard). |
+| **Implementado** | A API de telemetria, os alertas, o dashboard e o simulador manual do dashboard. O simulador externo em Python foi removido (Etapa 32). |
 | **Firmware real** | `firmware/src/main.cpp` (156 linhas): conecta ao Wi-Fi, mede a distância com o HC-SR04 a cada segundo e mostra o valor no display OLED. **Ainda não envia nada à API:** não monta JSON, não usa HTTP, não guarda `boot_count` na NVS e não mantém fila de reenvio. |
 | **Simulado** | Tudo o que hoje chega à API vem dos simuladores. Leituras simuladas são sintéticas, não medições físicas. |
 | **Futuro** | A integração ESP32 → HTTP/JSON descrita no contrato de telemetria (comportamento esperado do firmware: NVS, fila, reenvio) é **especificação**, ainda sem implementação em firmware. |
@@ -796,7 +796,7 @@ Cadastro de lixeiras (`admin/`): veja a seção 13.4.
 `DispositivosPage.tsx` (lista com filtro Todos/Reais/Simulados; menu de ações: renomear, instalar, encerrar instalação, rotacionar/gerar token, ativar/desativar), `FormularioDispositivo.tsx`, `ModalToken.tsx`, `DispositivoSimuladoCriado.tsx`, `consulta.ts`.
 
 - Criar dispositivo **real** devolve o token em claro uma vez → `ModalToken` (modal de segredo único).
-- Criar dispositivo **simulado** **não** mostra token (o simulador manual do dashboard usa a sessão do admin); abre `DispositivoSimuladoCriado` com os próximos passos. No menu do simulado, a ação é "Gerar token para o simulador Python…". **Decisão documentada** (`CLAUDE.md` §13 e §16, 16/11/2026).
+- Criar dispositivo **simulado** **não** mostra token (o simulador manual do dashboard usa a sessão do admin); abre `DispositivoSimuladoCriado` com os próximos passos. No menu do simulado não há ação de token (a antiga "Gerar token para o simulador Python…" foi removida na Etapa 32); "Rotacionar token…" só aparece para dispositivo **real**. **Decisão documentada** (`CLAUDE.md` §13 e §16, 16/11/2026 e Etapa 32).
 - `tipo` (real/simulado) **não muda** depois da criação (comentário de `consulta.ts`).
 
 ### 11.6 `features/instalacoes/`
@@ -1171,14 +1171,14 @@ O que a tela garante (**Implementado**):
 - **Elegibilidade por dado:** só lixeiras da organização do admin com instalação ativa de um dispositivo **simulado** e ativo. Dispositivo `real` nunca é aceito (409 `lixeira_nao_simulada`).
 - Histórico longo **não** pede confirmação nem bloqueia: a leitura é sempre **acrescentada**; nada existente é alterado. **Decisão documentada** (`CLAUDE.md` §13: "Sem habilitação por ambiente e sem lista de proteção (decisão definitiva)"). A proteção de uma base que importa é **backup**, não configuração.
 
-**Diferença entre o simulador Python e o simulador web (pergunta comum):**
+**Simulador web e o simulador Python removido (pergunta comum).** O simulador Python foi removido na Etapa 32; a tabela registra a diferença entre os dois para explicar a origem dos dados antigos:
 
-| | Simulador Python (`simulador/`) | Simulador manual do dashboard |
+| | Simulador Python (removido) | Simulador manual do dashboard (em uso) |
 |---|---|---|
 | Quem usa | Equipe, por linha de comando | Admin, no navegador |
 | Autenticação | **Token do dispositivo** (`Bearer <id>.<segredo>`) | **Sessão do admin** (cookie + CSRF) |
 | Endpoint | `POST /api/v1/telemetria` (lote) | `POST /api/v1/simulacao/lixeiras/{id}/leituras` (uma leitura) |
-| O que gera | Séries sintéticas ao longo do tempo: comandos `historico` (dias para trás) e `continuo` (tempo real); envia **dado bruto** (distância), com amostras, mediana e desvio (`simulador/README.md`) | **Uma** leitura por clique, com a ocupação que o admin pediu (o servidor converte em distância) |
+| O que gera | Séries sintéticas ao longo do tempo: comandos `historico` (dias para trás) e `continuo` (tempo real); envia **dado bruto** (distância), com amostras, mediana e desvio | **Uma** leitura por clique, com a ocupação que o admin pediu (o servidor converte em distância) |
 | Horário | Definido pelo simulador (gera séries no tempo) | Do servidor (`medido_em = recebido_em`) |
 | `boot_count` | Namespace por campanha (`max(último+1, segundos desde 2026-01-01)`) | Fixo em 2.000.000.000 (`SimulacaoManual::BOOT_COUNT`); convenção provisória registrada em `CLAUDE.md` §11.2 |
 | Em comum | Passam pelo **mesmo** `TelemetriaService` e `AlertaService`; ambos geram leituras de dispositivo `simulado`, identificadas como tais no dashboard | |
@@ -1491,8 +1491,8 @@ Porque a cobertura dos caminhos internos do campus da FHO no OpenStreetMap é in
 **9. Como sabemos, na tela, se uma lixeira é simulada?**
 Pelo **selo de origem** (`SeloOrigem`): Real = selo sólido; Simulado = selo **tracejado e hachurado** (forma, não só cor); no mapa, anel sólido × tracejado; no gráfico, série simulada tracejada. A origem vem da API (`origem: 'real' | 'simulado' | 'sem_dispositivo'`, derivada de `dispositivos.tipo`), nunca de prefixo de código.
 
-**10. Qual é a diferença entre o simulador Python e o simulador web?**
-O Python (`simulador/`) usa o **token do dispositivo** em `POST /api/v1/telemetria`, gera séries (histórico e contínuo). O web (`features/simulacao/`) usa a **sessão do admin** em `POST /api/v1/simulacao/lixeiras/{id}/leituras`, envia **uma** leitura por clique com a ocupação desejada, e o servidor decide `boot_count`, horário, dispositivo e origem. Os dois passam pelo **mesmo** `TelemetriaService` e `AlertaService`. Tabela na seção 13.6.
+**10. O que aconteceu com o simulador Python, e como o simulador web funciona?**
+O Python (removido na Etapa 32; o histórico que gerou continua no banco) usava o **token do dispositivo** em `POST /api/v1/telemetria` e gerava séries (histórico e contínuo). O web (`features/simulacao/`) usa a **sessão do admin** em `POST /api/v1/simulacao/lixeiras/{id}/leituras`, envia **uma** leitura por clique com a ocupação desejada, e o servidor decide `boot_count`, horário, dispositivo e origem. Os dois passam pelo **mesmo** `TelemetriaService` e `AlertaService`. Tabela na seção 13.6.
 
 **11. Por que uma leitura de 95 % no simulador não abre o alerta?**
 Porque o alerta exige **3 leituras seguidas** acima do limiar (debounce N = 3, `CLAUDE.md` §12.1); uma leitura isolada só completa a sequência se as duas anteriores da lixeira já estavam acima. A tela mostra "Faltam 2 leituras seguidas a partir de 90 % para abrir" (`simulacao/progresso.ts`). Quem calcula é o Laravel; a tela só traduz em frase.

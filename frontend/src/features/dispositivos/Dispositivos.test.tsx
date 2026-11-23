@@ -322,16 +322,16 @@ describe('criar dispositivo SIMULADO: sem token, sem confirmação de armazename
   })
 })
 
-describe('token para o simulador Python (dispositivo simulado): ação explícita do admin', () => {
+describe('dispositivo simulado: sem fluxo de token no dashboard', () => {
   const simulado = dispositivoAdm({ id: 9, codigo: 'SIM-009', tipo: 'simulado' })
 
-  it('o menu de um simulado oferece "Gerar token para o simulador Python…", e o de um real, "Rotacionar token…"', async () => {
+  it('o menu de um simulado NÃO oferece token algum; o de um real continua oferecendo "Rotacionar token…"', async () => {
     simularRede([lista(simulado, dispositivoAdm({ id: 1, codigo: 'ESP32-001' }))])
     renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
     await screen.findByText('SIM-009')
     abrirMenu(/Ações de SIM-009/)
-    expect(await screen.findByRole('menuitem', { name: /Gerar token para o simulador Python/ })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /Rotacionar token/ })).toBeNull()
+    expect(await screen.findByRole('menuitem', { name: /Renomear/ })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: /token/i })).toBeNull()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
 
@@ -339,58 +339,16 @@ describe('token para o simulador Python (dispositivo simulado): ação explícit
     expect(await screen.findByRole('menuitem', { name: /Rotacionar token/ })).toBeTruthy()
   })
 
-  it('pede confirmação, avisa que gerar um novo invalida o anterior e que o simulador manual não usa token — e NÃO gera antes de confirmar', async () => {
-    document.cookie = 'XSRF-TOKEN=t; path=/'
-    const vistas = simularRede([lista(simulado)])
+  it('nenhum texto da tela de dispositivos cita o simulador Python', async () => {
+    simularRede([lista(simulado)])
     renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
     await screen.findByText('SIM-009')
     abrirMenu(/Ações de SIM-009/)
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Gerar token para o simulador Python/ }))
-
-    const dialogo = await screen.findByRole('dialog')
-    expect(dialogo.textContent).toMatch(/Gerar token para o simulador Python de SIM-009/)
-    expect(dialogo.textContent).toMatch(/invalida o anterior/)
-    expect(dialogo.textContent).toMatch(/Simulador manual do dashboard não usa token/)
-    expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(0)
+    await screen.findByRole('menuitem', { name: /Renomear/ })
+    expect(document.body.textContent).not.toMatch(/Python/i)
   })
 
-  it('confirmado: mostra o token UMA vez com orientação do Python, e depois de concluir ele não está em lugar nenhum', async () => {
-    document.cookie = 'XSRF-TOKEN=t; path=/'
-    const vistas = simularRede([(r) => (r.metodo === 'POST' && r.url === '/api/v1/dispositivos/9/token' ? resposta(200, { dispositivo: simulado, token: SEGREDO }) : undefined), lista(simulado)])
-    const { cliente } = renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
-    await screen.findByText('SIM-009')
-    abrirMenu(/Ações de SIM-009/)
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Gerar token para o simulador Python/ }))
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Gerar token de SIM-009/ }))
-
-    expect((await screen.findByTestId('token-em-claro')).textContent).toBe(SEGREDO)
-    expect(screen.getByText(/simulador Python/, { selector: 'strong' })).toBeTruthy()
-    expect(screen.queryByText(/secrets\.h/)).toBeNull() // orientação de ESP32 não se aplica
-    expect(vistas.filter((v) => v.metodo === 'POST')).toHaveLength(1)
-    expect(ondeEstaOSegredo(cliente)).toEqual(['DOM'])
-
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('button', { name: /Concluir e apagar da tela/ }))
-    await waitFor(() => expect(screen.queryByTestId('token-em-claro')).toBeNull())
-    expect(ondeEstaOSegredo(cliente)).toEqual([])
-  })
-
-  it('nunca escreve o token no console do navegador', async () => {
-    const espioes = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}))
-    document.cookie = 'XSRF-TOKEN=t; path=/'
-    simularRede([(r) => (r.metodo === 'POST' && r.url === '/api/v1/dispositivos/9/token' ? resposta(200, { dispositivo: simulado, token: SEGREDO }) : undefined), lista(simulado)])
-    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
-    await screen.findByText('SIM-009')
-    abrirMenu(/Ações de SIM-009/)
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Gerar token para o simulador Python/ }))
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Gerar token de SIM-009/ }))
-    await screen.findByTestId('token-em-claro')
-
-    for (const e of espioes) expect(JSON.stringify(e.mock.calls)).not.toContain(SEGREDO)
-    espioes.forEach((e) => e.mockRestore())
-  })
-
-  it('operador não vê menu algum (nem para gerar o token): o servidor responderia 403', async () => {
+  it('operador não vê menu algum: o servidor responderia 403', async () => {
     simularRede([lista(simulado)])
     renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.operador })
     await screen.findByText('SIM-009')

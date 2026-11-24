@@ -349,7 +349,7 @@ export function VisualizacaoLixeira({ lixeira }: { lixeira: Pick<LixeiraDetalhe,
           </dl>
 
           {fora && leitura && (
-            <p role="status" className="flex items-start gap-2 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-atencao-fg">
+            <p role="status" className="flex items-start gap-2 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 p-3 text-[13px] leading-relaxed text-atencao-fg">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>
                 A distância medida (<strong className="tabular-nums">{distancia} mm</strong>) está{' '}

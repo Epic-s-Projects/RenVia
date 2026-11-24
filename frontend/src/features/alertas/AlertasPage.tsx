@@ -156,7 +156,7 @@ export function AlertasPage() {
       </section>
 
       {intervalo.invalido && (
-        <p role="alert" className="rounded-lg border border-status-atencao bg-status-atencao/15 px-3 py-2 text-sm text-atencao-fg">
+        <p role="alert" className="rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 px-3 py-2 text-sm text-atencao-fg">
           A data final é anterior à inicial. Ajuste o período para consultar.
         </p>
       )}

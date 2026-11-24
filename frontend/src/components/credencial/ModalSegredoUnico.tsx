@@ -90,7 +90,7 @@ function Corpo({ conteudo, aoConcluir }: { conteudo: ConteudoSegredo; aoConcluir
           </p>
         )}
 
-        <div className="flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-atencao-fg">
+        <div className="flex gap-2.5 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 p-3 text-[13px] leading-relaxed text-atencao-fg">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <div className="space-y-1">{conteudo.avisos}</div>
         </div>

@@ -146,7 +146,7 @@ export const PARES: Par[] = [
   { nome: 'selo ATENÇÃO: texto / preenchimento', frente: '--status-atencao-texto', fundo: '--status-atencao', min: TEXTO },
   { nome: 'selo CRÍTICO: texto / preenchimento', frente: '--status-critico-texto', fundo: '--status-critico', min: TEXTO },
   // Estado: avisos em fundo tingido
-  { nome: 'aviso de ATENÇÃO: texto / fundo tingido (15 %)', frente: '--atencao-fg', fundo: '--status-atencao', tinta: { alfa: 0.15, sobre: '--card' }, min: TEXTO },
+  { nome: 'aviso de ATENÇÃO: texto / fundo tingido (20 %)', frente: '--atencao-fg', fundo: '--status-atencao', tinta: { alfa: 0.2, sobre: '--card' }, min: TEXTO },
   { nome: 'aviso CRÍTICO: texto / fundo tingido (15 %)', frente: '--critico-fg', fundo: '--status-critico', tinta: { alfa: 0.15, sobre: '--card' }, min: TEXTO },
   { nome: 'linha em alerta crítico: texto / fundo tingido (7 %)', frente: '--critico-fg', fundo: '--status-critico', tinta: { alfa: 0.07, sobre: '--card' }, min: TEXTO },
   // Estado e conectividade: formas gráficas
@@ -180,7 +180,7 @@ export const PARES: Par[] = [
   { nome: 'anel de foco / superfície elevada', frente: '--ring', fundo: '--popover', min: GRAFICO },
   { nome: 'anel de foco / tinta (chips, linhas)', frente: '--ring', fundo: '--tinta', min: GRAFICO },
   { nome: 'foco sobre o cromo (roxo-claro) / cromo', frente: '--roxo-claro', fundo: '--cromo', min: GRAFICO },
-  { nome: 'erro de campo: texto / fundo tingido (6 %)', frente: '--destructive', fundo: '--destructive', tinta: { alfa: 0.06, sobre: '--card' }, min: TEXTO },
+  { nome: 'erro de campo: texto / fundo tingido (10 %)', frente: '--destructive', fundo: '--destructive', tinta: { alfa: 0.1, sobre: '--card' }, min: TEXTO },
   { nome: 'texto secundário / tinta', frente: '--muted-foreground', fundo: '--tinta', min: TEXTO },
   { nome: 'texto secundário / muted (hover, painéis)', frente: '--muted-foreground', fundo: '--muted', min: TEXTO },
   { nome: 'texto secundário / tinta fraca (cabeçalho de tabela)', frente: '--muted-foreground', fundo: '--tinta-fraca', min: TEXTO },

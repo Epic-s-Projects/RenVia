@@ -145,7 +145,7 @@ function Corpo({
           )}
         </Campo>
         {rebaixandoUltimo && (
-          <p role="status" className="flex gap-2 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-atencao-fg">
+          <p role="status" className="flex gap-2 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 p-3 text-[13px] leading-relaxed text-atencao-fg">
             <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               Este é o <strong>último administrador ativo</strong> de {usuario?.organizacao?.nome}. O servidor vai recusar o rebaixamento (a organização não pode ficar sem

@@ -113,7 +113,6 @@ export interface Resumo {
   conectividade: Record<Conectividade, number>
   origem: Record<Origem, number>
   comDispositivo: number
-  alertaSemComunicacao: number
   /** Comunicação mais recente entre todos os dispositivos instalados (ISO), ou null. */
   ultimoContato: string | null
 }
@@ -125,13 +124,11 @@ export function resumir(lixeiras: LixeiraResumo[]): Resumo {
     conectividade: { online: 0, offline: 0, nunca_comunicou: 0 },
     origem: { real: 0, simulado: 0, sem_dispositivo: 0 },
     comDispositivo: 0,
-    alertaSemComunicacao: 0,
     ultimoContato: null,
   }
   for (const l of lixeiras) {
     r.estado[l.estado] += 1
     r.origem[l.origem] += 1
-    if (emAlertaSemComunicacao(l)) r.alertaSemComunicacao += 1
     if (l.dispositivo) {
       r.comDispositivo += 1
       r.conectividade[l.dispositivo.conectividade] += 1

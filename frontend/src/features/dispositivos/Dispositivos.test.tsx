@@ -219,19 +219,22 @@ describe('rotacionar token: confirmação explícita, nomeando o dispositivo', (
   })
 })
 
-describe('operador: somente leitura', () => {
-  it('vê a lista, mas sem "Novo dispositivo" e sem menu de ações', async () => {
-    simularRede([lista(dispositivoAdm())])
+describe('operador: sem acesso à tela de Dispositivos', () => {
+  it('vê "sem acesso", não a lista, e nenhuma consulta de dispositivos sai', async () => {
+    const vistas = simularRede([lista(dispositivoAdm())])
     renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.operador })
-    await screen.findByText('ESP32-001')
+    expect(await screen.findByText('Você não tem acesso a esta tela')).toBeTruthy()
+    expect(screen.queryByText('ESP32-001')).toBeNull()
     expect(screen.queryByRole('button', { name: /Novo dispositivo/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Ações de/ })).toBeNull()
-    expect(screen.getByText(/somente leitura/)).toBeTruthy()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(vistas.some((v) => v.url.startsWith('/api/v1/dispositivos'))).toBe(false)
   })
+})
 
+describe('admin: estados da lista', () => {
   it('dispositivo sem instalação e nunca comunicou: estados explícitos', async () => {
     simularRede([lista(dispositivoAdm())])
-    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.operador })
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
     expect(await screen.findByText('Sem instalação')).toBeTruthy()
     expect(screen.getByText('Nunca comunicou')).toBeTruthy()
   })
@@ -322,6 +325,85 @@ describe('criar dispositivo SIMULADO: sem token, sem confirmação de armazename
   })
 })
 
+describe('Novo dispositivo: texto e estado do botão de criação conforme o tipo', () => {
+  async function abrirFormulario() {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const vistas = simularRede([(r) => (r.metodo === 'POST' ? resposta(201, { dispositivo: dispositivoAdm({ id: 7, codigo: 'ESP32-002' }), token: SEGREDO }) : undefined), lista(dispositivoAdm())])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    fireEvent.click(await screen.findByRole('button', { name: /Novo dispositivo/ }))
+    const formulario = await screen.findByRole('dialog')
+    const botao = () => within(formulario).getByRole('button', { name: /^Criar/ }) as HTMLButtonElement
+    const escolherTipo = (valor: string) => fireEvent.change(within(formulario).getByLabelText(/Tipo/), { target: { value: valor } })
+    const preencherCodigo = (valor: string) => fireEvent.change(within(formulario).getByLabelText(/Código/), { target: { value: valor } })
+    return { vistas, formulario, botao, escolherTipo, preencherCodigo }
+  }
+  const posts = (vistas: { metodo: string }[]) => vistas.filter((v) => v.metodo === 'POST')
+
+  it('sem tipo: "Criar dispositivo", desabilitado, e a descrição não promete token', async () => {
+    const { formulario, botao } = await abrirFormulario()
+    expect(botao().textContent).toBe('Criar dispositivo')
+    expect(botao().disabled).toBe(true)
+    expect(formulario.textContent).not.toMatch(/emite o token|emitir token/)
+  })
+
+  it('tipo Real: "Criar e emitir token" habilitado; tipo Simulado: "Criar dispositivo" habilitado', async () => {
+    const { botao, escolherTipo } = await abrirFormulario()
+    escolherTipo('real')
+    expect(botao().textContent).toBe('Criar e emitir token')
+    expect(botao().disabled).toBe(false)
+    escolherTipo('simulado')
+    expect(botao().textContent).toBe('Criar dispositivo')
+    expect(botao().disabled).toBe(false)
+  })
+
+  it('trocar o tipo atualiza o botão na hora, nos dois sentidos, inclusive voltando a "Selecione…"', async () => {
+    const { botao, escolherTipo } = await abrirFormulario()
+    escolherTipo('real')
+    expect(botao().textContent).toBe('Criar e emitir token')
+    escolherTipo('simulado')
+    expect(botao().textContent).toBe('Criar dispositivo')
+    escolherTipo('real')
+    expect(botao().textContent).toBe('Criar e emitir token')
+    escolherTipo('')
+    expect(botao().textContent).toBe('Criar dispositivo')
+    expect(botao().disabled).toBe(true)
+  })
+
+  it('sem tipo, nenhum envio acontece (nem pelo botão, nem pelo submit do formulário) e o erro do tipo aparece', async () => {
+    const { vistas, formulario, botao, preencherCodigo } = await abrirFormulario()
+    preencherCodigo('ESP32-002')
+    fireEvent.click(botao())
+    fireEvent.submit(formulario.querySelector('form')!)
+    expect(await within(formulario).findByText('Escolha o tipo.')).toBeTruthy()
+    expect(posts(vistas)).toHaveLength(0)
+    expect(screen.queryByTestId('token-em-claro')).toBeNull()
+  })
+
+  it('o código continua obrigatório: com tipo e sem código, nada é enviado', async () => {
+    const { vistas, formulario, botao, escolherTipo } = await abrirFormulario()
+    escolherTipo('real')
+    fireEvent.click(botao())
+    expect(await within(formulario).findByText('Informe o código.')).toBeTruthy()
+    escolherTipo('simulado')
+    fireEvent.click(botao())
+    expect(within(formulario).getByText('Informe o código.')).toBeTruthy()
+    expect(posts(vistas)).toHaveLength(0)
+  })
+
+  it('durante o envio o botão fica desabilitado ("Salvando…") e dois cliques geram uma única criação', async () => {
+    const { vistas, botao, escolherTipo, preencherCodigo } = await abrirFormulario()
+    preencherCodigo('ESP32-002')
+    escolherTipo('real')
+    const criar = botao()
+    fireEvent.click(criar)
+    fireEvent.click(criar)
+    expect(criar.textContent).toBe('Salvando…')
+    expect(criar.disabled).toBe(true)
+    expect((await screen.findByTestId('token-em-claro')).textContent).toBe(SEGREDO)
+    expect(posts(vistas)).toHaveLength(1)
+  })
+})
+
 describe('dispositivo simulado: sem fluxo de token no dashboard', () => {
   const simulado = dispositivoAdm({ id: 9, codigo: 'SIM-009', tipo: 'simulado' })
 
@@ -346,14 +428,6 @@ describe('dispositivo simulado: sem fluxo de token no dashboard', () => {
     abrirMenu(/Ações de SIM-009/)
     await screen.findByRole('menuitem', { name: /Renomear/ })
     expect(document.body.textContent).not.toMatch(/Python/i)
-  })
-
-  it('operador não vê menu algum: o servidor responderia 403', async () => {
-    simularRede([lista(simulado)])
-    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.operador })
-    await screen.findByText('SIM-009')
-    expect(screen.queryByRole('button', { name: /Ações de/ })).toBeNull()
-    expect(screen.queryByRole('menuitem')).toBeNull()
   })
 
   it.each([['claro', false], ['escuro', true]])('tema %s: a confirmação do simulado não usa cor fixa', async (_, escuro) => {

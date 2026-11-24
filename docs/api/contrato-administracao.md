@@ -28,7 +28,8 @@ Quem pode o quê:
 | Recurso | Superadmin | Admin | Operador |
 |---|---|---|---|
 | Reconhecer alerta, registrar coleta | **403** | a própria | a própria |
-| Ler dispositivos, instalações, coletas | **403** | a própria | a própria |
+| Ler instalações, coletas | **403** | a própria | a própria |
+| Ler dispositivos (`GET /dispositivos` e `/dispositivos/{id}`) | **403** | a própria | **403** (ajuste final: área administrativa só do admin) |
 | Criar/editar lixeiras, dispositivos, instalações; emitir/rotacionar token | **403** | a própria | **403** |
 | Usuários (listar, criar, editar, ativar/desativar, redefinir senha) | **403** | os da própria organização | **403** |
 | Organizações (cadastro institucional) | sim | **403** | **403** |
@@ -113,8 +114,8 @@ Regras entre campos, as dos CHECKs, com 422 (e os valores atuais numa atualizaç
 
 | Rota | O que faz |
 |---|---|
-| `GET /api/v1/dispositivos` | Lista. Filtros: `tipo` (`real`/`simulado`), `ativo`. |
-| `GET /api/v1/dispositivos/{id}` | Detalhe. |
+| `GET /api/v1/dispositivos` | Lista. Filtros: `tipo` (`real`/`simulado`), `ativo`. **Só admin:** operador e superadmin recebem 403 `acesso_negado`. |
+| `GET /api/v1/dispositivos/{id}` | Detalhe. **Só admin.** Operador: 403 mesmo para id inexistente ou de outra organização (sem revelar existência); admin com id de outra organização: 404. |
 | `POST /api/v1/dispositivos` | Criar. Corpo: `codigo` (até 32, único na organização), `tipo` (`real` ou `simulado`). **Real:** emite a credencial (resposta com `token`). **Simulado:** NÃO devolve `token` (ver abaixo). |
 | `PATCH /api/v1/dispositivos/{id}` | Só `codigo`. `tipo` e `organizacao_id` não mudam depois da criação: o tipo define a plausibilidade temporal (`CLAUDE.md` §11.6) e o significado de `boot_count` (§11.2). |
 | `POST /api/v1/dispositivos/{id}/ativar` / `desativar` | Desativado: a API do dispositivo responde **403 `dispositivo_inativo`**. |

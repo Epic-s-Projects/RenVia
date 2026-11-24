@@ -247,21 +247,22 @@ function MenuUsuario({ usuario }: { usuario: Usuario }) {
           <span className="sr-only">Menu do usuário</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={8} className="w-64">
-        <DropdownMenuLabel className="space-y-1 px-2 py-2 font-normal">
-          <p className="truncate text-sm font-semibold text-foreground">{usuario.name}</p>
-          <p className="truncate text-xs text-muted-foreground">{usuario.email}</p>
-          <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
-            <span className="rounded-full bg-tinta px-2 py-0.5 text-[11px] font-medium text-forte">{ROTULO_PAPEL[usuario.papel]}</span>
-            <span className="truncate text-[11px] text-muted-foreground">{usuario.organizacao?.nome ?? 'Administração institucional'}</span>
-          </div>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate('/minha-senha')} className="gap-2 py-2">
+      <DropdownMenuContent align="end" sideOffset={8} className="w-56">
+        {/* Nome, e-mail e organização já aparecem no cabeçalho. Só abaixo de `sm`, onde o nome some do botão,
+            uma linha curta mantém a identificação de quem está logado. */}
+        <DropdownMenuLabel className="truncate px-2 py-2 text-sm font-medium text-foreground sm:hidden">{usuario.name}</DropdownMenuLabel>
+        <DropdownMenuSeparator className="sm:hidden" />
+        <DropdownMenuItem onSelect={() => navigate('/minha-senha')} className="cursor-pointer gap-2.5 py-2">
           <KeyRound className="size-4" />
           Alterar minha senha
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={encerrar} disabled={sair.isPending} className="gap-2 py-2">
+        <DropdownMenuSeparator />
+        {/* Neutro em repouso; no hover/foco (o Radix move o foco com o ponteiro) fica vermelho, texto e ícone. */}
+        <DropdownMenuItem
+          onSelect={encerrar}
+          disabled={sair.isPending}
+          className="cursor-pointer gap-2.5 py-2 focus:bg-destructive/10 focus:text-destructive focus:**:text-destructive! dark:focus:bg-destructive/20"
+        >
           <LogOut className="size-4" />
           {sair.isPending ? 'Saindo…' : 'Sair'}
         </DropdownMenuItem>

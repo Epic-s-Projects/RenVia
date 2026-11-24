@@ -27,6 +27,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: "cn-toast font-sans",
+          // Notificações mais evidentes: faixa lateral na cor do tipo (o corpo continua no tema).
+          success: "border-l-4 border-l-online",
+          error: "border-l-4 border-l-destructive",
+          warning: "border-l-4 border-l-status-atencao",
+          info: "border-l-4 border-l-marca-media",
         },
       }}
       {...props}

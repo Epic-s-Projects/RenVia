@@ -164,18 +164,60 @@ class DispositivosAdminTest extends TestCase
         $this->comoDispositivo($novo)->assertOk();
     }
 
-    public function test_operador_le_mas_nao_administra_nem_emite_credencial(): void
+    public function test_operador_nao_consulta_nem_administra_dispositivos(): void
     {
         $dispositivo = $this->novoDispositivo($this->orgA, 'ESP-A');
+        $deOutraOrganizacao = $this->novoDispositivo($this->orgB, 'ESP-B');
 
-        $this->como($this->operadorA)->getJson('/api/v1/dispositivos')->assertOk();
-        $this->como($this->operadorA)->getJson("/api/v1/dispositivos/{$dispositivo->id}")->assertOk();
+        // Ajuste final: a área administrativa de dispositivos é só do admin. 403, e nunca os dados.
+        $lista = $this->como($this->operadorA)->getJson('/api/v1/dispositivos');
+        $this->assertErroApiSemDetalhes($lista, 403, 'acesso_negado');
+        $this->assertStringNotContainsString('ESP-A', $lista->getContent());
+        $this->assertErroApiSemDetalhes($this->como($this->operadorA)->getJson("/api/v1/dispositivos/{$dispositivo->id}"), 403, 'acesso_negado');
+
+        // Sem vazar existência: id de outra organização e id inexistente dão o MESMO 403 para o operador.
+        $outra = $this->como($this->operadorA)->getJson("/api/v1/dispositivos/{$deOutraOrganizacao->id}");
+        $this->assertErroApiSemDetalhes($outra, 403, 'acesso_negado');
+        $this->assertSame($this->como($this->operadorA)->getJson('/api/v1/dispositivos/999999')->getContent(), $outra->getContent());
+
+        // O operador da outra organização também recebe 403 na própria (não é questão de organização).
+        $this->assertErroApiSemDetalhes($this->como($this->operadorB)->getJson('/api/v1/dispositivos'), 403, 'acesso_negado');
 
         $this->assertErroApiSemDetalhes($this->criar($this->operadorA), 403, 'acesso_negado');
         $this->assertErroApiSemDetalhes($this->como($this->operadorA)->postJson("/api/v1/dispositivos/{$dispositivo->id}/token"), 403, 'acesso_negado');
         $this->assertErroApiSemDetalhes($this->como($this->operadorA)->patchJson("/api/v1/dispositivos/{$dispositivo->id}", ['codigo' => 'X']), 403, 'acesso_negado');
         $this->assertErroApiSemDetalhes($this->como($this->operadorA)->postJson("/api/v1/dispositivos/{$dispositivo->id}/desativar"), 403, 'acesso_negado');
         $this->assertSame(self::HASH_SECRETO, $dispositivo->fresh()->token_hash);
+    }
+
+    /**
+     * O bloqueio acima NÃO pode tirar do operador o que ele usa: as telas operacionais recebem os dados do
+     * dispositivo instalado (origem, conectividade, código) pelas consultas de LIXEIRAS e INSTALAÇÕES, que
+     * têm as próprias Policies. O mapa lê os pontos da listagem de lixeiras; alertas e coletas não passam
+     * pelo controller de dispositivos.
+     */
+    public function test_operador_continua_usando_lixeiras_instalacoes_alertas_e_coletas(): void
+    {
+        $dispositivo = $this->novoDispositivo($this->orgA, 'ESP-A');
+        $instalacao = $this->instalar($dispositivo, $this->lixeiraA);
+        $this->leitura($instalacao, $this->antes('10 minutes'), 80);
+        $this->alerta($this->lixeiraA, 'nivel_atencao', $this->antes('5 minutes'));
+        $operador = $this->como($this->operadorA);
+
+        $lista = $operador->getJson('/api/v1/lixeiras')->assertOk();
+        $item = $this->itemDaLista($lista->json(), $this->lixeiraA->codigo);
+        $this->assertSame('real', $item['origem']);
+        $this->assertSame('ESP-A', $item['dispositivo']['codigo']);
+        $this->assertArrayHasKey('latitude', $item); // o mapa lê o ponto daqui
+
+        $operador->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}")->assertOk()
+            ->assertJsonPath('lixeira.instalacao_ativa.dispositivo.codigo', 'ESP-A')
+            ->assertJsonPath('lixeira.instalacao_ativa.dispositivo.tipo', 'real');
+        $operador->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}/leituras")->assertOk();
+        $operador->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}/instalacoes")->assertOk();
+        $operador->getJson("/api/v1/instalacoes/{$instalacao->id}")->assertOk();
+        $operador->getJson('/api/v1/alertas')->assertOk()->assertJsonCount(1, 'alertas');
+        $operador->getJson("/api/v1/lixeiras/{$this->lixeiraA->id}/coletas")->assertOk();
     }
 
     public function test_organizacao_e_tipo_seguem_as_regras_do_papel(): void
@@ -260,6 +302,7 @@ class DispositivosAdminTest extends TestCase
     public function test_sem_sessao_responde_401(): void
     {
         $this->assertErroApiSemDetalhes($this->daSpa()->getJson('/api/v1/dispositivos'), 401, 'nao_autenticado');
+        $this->assertErroApiSemDetalhes($this->daSpa()->getJson('/api/v1/dispositivos/1'), 401, 'nao_autenticado');
         $this->assertErroApiSemDetalhes($this->daSpa()->postJson('/api/v1/dispositivos', ['codigo' => 'X', 'tipo' => 'real']), 401, 'nao_autenticado');
     }
 }

@@ -404,7 +404,7 @@ As quatro causas de 401 (cabeçalho ausente, formato errado, id inexistente, seg
 | Arquivo | Métodos | Regra resumida |
 |---|---|---|
 | `LixeiraPolicy` | `view`, `registrarColeta`, `create`, `update` | Ver e registrar coleta: admin e operador da própria organização. Criar e editar: só admin. Superadmin: nada. |
-| `DispositivoPolicy` | `view`, `create`, `update` | Ler: admin e operador da organização. Administrar e emitir/rotacionar credencial: só admin. Superadmin: nada. |
+| `DispositivoPolicy` | `viewAny`, `view`, `create`, `update` | Tudo é só do admin da própria organização: ler (`GET /dispositivos`), administrar e emitir/rotacionar credencial. Operador e superadmin: nada (403); o operador vê o dispositivo instalado pelas consultas de lixeiras. |
 | `InstalacaoPolicy` | `view`, `create`, `update` | A instalação chega à organização **pela lixeira**. Ler: admin e operador; criar/encerrar: admin. |
 | `AlertaPolicy` | `reconhecer` | Admin e operador da organização do alerta (o operador é quem vai até a lixeira). |
 | `UsuarioPolicy` | `viewAny`, `view`, `create`, `update`, `administrar`, `redefinirSenha` | **Só admin**, na própria organização. `administrar` e `redefinirSenha` nunca valem para si mesmo nem para um superadmin. Operador: nenhum privilégio. |
@@ -852,7 +852,7 @@ Campos de configuração (tabela `lixeiras`; `database/03_lixeiras.sql`):
 - **Regras entre campos** (`Lixeira::errosDeConfiguracao()`, as mesmas dos CHECKs): `zona_morta < altura_util`; `limiar_atencao < limiar_critico`; `limiar_atencao − histerese ≥ 0`; `limiar_atencao < limiar_critico − histerese` (o que mantém os alertas aninhados). Respondem **422 com mensagem** em vez de deixar o banco recusar (23514, que viraria 500).
 - **Geometria travada** (409 `geometria_com_leituras`, **Decisão documentada**, `CLAUDE.md` §13): `altura_util_mm` e `zona_morta_mm` não mudam numa lixeira que já tem leituras, porque `ocupacao_pct` é um dado **derivado gravado** calculado com a geometria atual; mudá-la tornaria o histórico incoerente. A checagem e o UPDATE ficam atômicos (a lixeira é travada com `FOR UPDATE`, o mesmo lock da ingestão). Recalcular o histórico exigiria decisão própria. Limiares, histerese e intervalo **podem** mudar: valem daqui para frente.
 - **Sem DELETE** (desativação lógica; FKs `ON DELETE RESTRICT`; `ArquiteturaRotasTest` falha se surgir rota `DELETE`).
-- Só o **admin** cria/edita; operador lê.
+- Só o **admin** cria/edita **e consulta** dispositivos (`GET /dispositivos`); o operador recebe 403.
 
 ### Dispositivos (`Admin/DispositivoController`, `Dispositivo`)
 
@@ -1280,7 +1280,7 @@ Duas dimensões **independentes**, ambas **derivadas** (sem coluna) em `Consulta
 
 **Limitação conhecida (e relevante para o mapa de prioridades):** "online" vem de `ultimo_contato_em` (comunicação recente do dispositivo), **não** de `medido_em` (medição recente). Um dispositivo online cuja última medição é antiga aparece como `online`. **Decisão da equipe** (`CLAUDE.md` §16, Etapa 31): manter a classificação por conectividade; o frontend avisa que "online" não garante medição recente. Um critério de **frescor de `medido_em`** depende de definição futura no backend, de preferência **depois** dos testes com o ESP32 real, e nenhum limite fixo (como 24 h) deve ser usado até lá. A listagem `GET /lixeiras` também **não** traz `intervalo_envio_s` (só o detalhe traz).
 
-**Combinação mais grave:** "em alerta + sem comunicação". Com os dispositivos calados, "nenhum alerta" **não** significa "tudo em ordem": é o estado da última leitura conhecida. O frontend destaca isso; o backend só fornece os dados.
+**Combinação mais grave:** "em alerta + sem comunicação". Com os dispositivos calados, "nenhum alerta" **não** significa "tudo em ordem": é o estado da última leitura conhecida. O backend só fornece os dados; na listagem do frontend (Etapa 37) isso aparece como Offline + idade da leitura, sem banner vermelho.
 
 **Como estudar:** `app/Services/ConsultaLixeiras.php` (regras puras no topo), `tests/Unit/ConsultaLixeirasTest.php`, `app/Http/Respostas/LixeiraJson.php`. **Para explicar:** por que "online" e "estado" são coisas diferentes e o que cada uma esconde.
 
@@ -1362,7 +1362,7 @@ O rollup horário (`leituras_hora`) foi modelado e **descartado** na Etapa 6; n�
 
 ### Quem decide as prioridades de coleta
 
-**No frontend, não no backend.** O backend fornece os **dados**: `GET /alertas?situacao=aberto` (alertas abertos), `GET /lixeiras` (ocupação da última leitura, estado, conectividade, coordenadas). A **fila de prioridades** (dois grupos: "precisam de coleta" e "precisam de verificação"; em cada um, maior ocupação primeiro, depois alerta mais antigo) é calculada em `frontend/src/features/mapa/prioridades.ts` (`montarFila`) e é **ordem de leitura**, não rota nem tempo estimado. O backend **não** tem endpoint de prioridade nem de roteamento (**Decisão documentada**, `CLAUDE.md` §14 e §16: sem serviço de roteamento; a ligação no mapa é uma linha reta indicativa). Ver `docs/arquitetura-frontend.md`.
+**No frontend, não no backend.** O backend fornece os **dados**: `GET /alertas?situacao=aberto` (alertas abertos), `GET /lixeiras` (ocupação da última leitura, estado, conectividade, coordenadas). A **fila de prioridades** (uma lista só, da maior ocupação operacional para a menor, depois alerta mais antigo) é calculada em `frontend/src/features/mapa/prioridades.ts` (`montarFila`) e é **ordem de leitura**, não rota nem tempo estimado. O backend **não** tem endpoint de prioridade nem de roteamento (**Decisão documentada**, `CLAUDE.md` §14 e §16: sem serviço de roteamento; a ligação no mapa é uma linha reta indicativa). Ver `docs/arquitetura-frontend.md`.
 
 **Como estudar:** `ListarLixeirasController.php`, `ConsultaLixeiras.php` (`ultimasLeituras`), `ListarLeiturasController.php`, `tests/Feature/Api/LixeirasListagemTest.php` e `LeiturasHistoricoTest.php`. **Para explicar:** o N+1 e por que ordenar por `medido_em`.
 
@@ -1383,7 +1383,7 @@ O teste `ArquiteturaRotasTest::test_inventario_exato_das_rotas_da_api` falha com
 | **Consultas** (4) | `GET /lixeiras`; `GET /lixeiras/{id}`; `GET /lixeiras/{id}/leituras`; `GET /alertas` | org. | `senha.definida`, `papel.organizacional` |
 | **Alertas e coletas** (3) | `POST /alertas/{id}/reconhecer`; `GET`/`POST /lixeiras/{id}/coletas` | org. | idem |
 | **Lixeiras (admin)** (4) | `POST /lixeiras`; `PATCH /lixeiras/{id}`; `POST /lixeiras/{id}/ativar` e `/desativar` | admin | idem |
-| **Dispositivos** (7) | `GET /dispositivos`; `GET /dispositivos/{id}` (org.); `POST /dispositivos`; `PATCH /dispositivos/{id}`; `POST .../ativar`, `.../desativar`, `.../token` (admin) | org. / admin | idem |
+| **Dispositivos** (7) | `GET /dispositivos`; `GET /dispositivos/{id}`; `POST /dispositivos`; `PATCH /dispositivos/{id}`; `POST .../ativar`, `.../desativar`, `.../token` (todas só admin) | admin | idem |
 | **Simulador manual** (3) | `GET /simulacao/lixeiras`; `GET /simulacao/lixeiras/{id}`; `POST /simulacao/lixeiras/{id}/leituras` | admin | idem; o `POST` com `throttle:simulacao` |
 | **Instalações** (4) | `GET /instalacoes/{id}`; `GET /lixeiras/{id}/instalacoes` (org.); `POST /instalacoes`; `POST /instalacoes/{id}/encerrar` (admin) | org. / admin | idem |
 | **Usuários** (7) | `GET`/`POST /usuarios`; `GET`/`PATCH /usuarios/{id}`; `POST .../ativar`, `.../desativar`; `PUT /usuarios/{id}/senha` | admin | idem |
@@ -1865,7 +1865,7 @@ Pelo dado: `dispositivos.tipo` do dispositivo da **instalação ativa** (`real` 
 Foi um programa externo que gerou o histórico simulado de teste e o enviava pela **API pública** com o token do dispositivo simulado (`POST /telemetria`). Foi substituído pelo simulador web, uma tela do dashboard em que o **admin** envia **uma** leitura com a ocupação escolhida, autenticado por **sessão**, pela rota `/simulacao/...`, e o programa Python foi removido (Etapa 32). Os dados que ele gerou continuam no banco, identificados como de dispositivos `simulado`. Os dois caminhos acabam no mesmo `TelemetriaService`, então passam pelas mesmas validações, idempotência e alertas.
 
 **9. Como a plataforma identifica as prioridades de coleta?**
-Quem monta a fila é o **frontend** (`frontend/src/features/mapa/prioridades.ts`), com dados que o backend fornece: alertas abertos (`GET /alertas`) e, por lixeira, ocupação da última leitura, estado e conectividade (`GET /lixeiras`). A fila tem dois grupos ("precisam de coleta" e "precisam de verificação") e, em cada um, ordena por maior ocupação. O backend não tem endpoint de prioridade nem de rota. Limitação: "online" vem do último contato, não de medição recente.
+Quem monta a fila é o **frontend** (`frontend/src/features/mapa/prioridades.ts`), com dados que o backend fornece: alertas abertos (`GET /alertas`) e, por lixeira, ocupação da última leitura, estado e conectividade (`GET /lixeiras`). A fila é uma lista só, ordenada por maior ocupação operacional. O backend não tem endpoint de prioridade nem de rota. Limitação: "online" vem do último contato, não de medição recente.
 
 **10. Por que lixeira, dispositivo e instalação são entidades separadas?**
 Porque o ESP32 é trocável e a lixeira é permanente. A instalação registra o vínculo no tempo e guarda a calibração de peso; as leituras apontam para a instalação, então trocar o hardware não mistura nem perde o histórico. Índices parciais garantem uma instalação ativa por lixeira e por dispositivo.

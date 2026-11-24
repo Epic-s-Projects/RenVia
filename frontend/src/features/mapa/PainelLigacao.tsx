@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils'
 import { formatarDistancia } from './distancia'
 import { AVISO_LIGACAO, type DestinoEscolhido, type Ligacao } from './ligacao'
 import { type Coordenadas, formatarCoordenadas } from './localizacao'
-import { type ItemFila, grupoDe } from './prioridades'
+import { TEXTO_AGUARDANDO, valorOperacional, visaoOcupacao } from '@/features/lixeiras/ocupacao'
+import type { ItemFila } from './prioridades'
 
 /**
  * Painel da LIGAÇÃO INDICATIVA (Etapa 31): escolher o ponto de partida, traçar a ligação até a lixeira mais
@@ -32,7 +33,7 @@ export function PainelLigacao({
   origem: Coordenadas | null
   escolhendoOrigem: boolean
   aoAlternarEscolha: () => void
-  /** O destino prioritário da fila INTEIRA (sem filtros): o primeiro de coleta ou, sem coleta, de verificação. */
+  /** O destino prioritário da fila INTEIRA (sem filtros): o primeiro da lista de prioridades. */
   prioritaria: ItemFila | null
   aoTracarPrioritaria: () => void
   destino: DestinoEscolhido | null
@@ -45,7 +46,7 @@ export function PainelLigacao({
   aoLimpar: () => void
   className?: string
 }) {
-  const grupo = resumoDoDestino ? grupoDe(resumoDoDestino.dispositivo?.conectividade ?? 'sem_dispositivo') : null
+  const ocupacao = resumoDoDestino ? valorOperacional(visaoOcupacao(resumoDoDestino)) : null
   const leitura = resumoDoDestino?.ultima_leitura ?? null
 
   return (
@@ -75,8 +76,7 @@ export function PainelLigacao({
         {prioritaria ? (
           <>
             Mais prioritária agora: <strong className="font-semibold text-foreground">{prioritaria.lixeira.codigo}</strong> (
-            {prioritaria.grupo === 'coleta' ? 'precisa de coleta' : 'precisa de verificação'}
-            {prioritaria.ocupacao !== null && <>, {prioritaria.ocupacao}% {prioritaria.grupo === 'coleta' ? 'na última medição' : 'na última ocupação registrada'}</>}).
+            {prioritaria.ocupacao !== null ? <>{prioritaria.ocupacao}% de ocupação</> : 'ocupação não confirmada'}).
           </>
         ) : (
           'Não há pontos na fila de prioridades: nenhuma lixeira para ligar.'
@@ -91,13 +91,16 @@ export function PainelLigacao({
       )}
 
       {escolhendoOrigem && (
-        <p role="status" className="mt-2 rounded-md bg-tinta-fraca px-3 py-2 text-[13px] font-medium text-forte">
-          {destino && resumoDoDestino && <>Destino escolhido: {resumoDoDestino.codigo}. </>}
-          Escolhendo o ponto de partida: clique no mapa, ou use “Usar o centro do mapa”.
+        <p role="status" className="mt-2 flex items-start gap-1.5 rounded-md border-l-4 border-roxo-borda bg-tinta px-3 py-2 text-[13px] font-medium text-forte">
+          <MapPin className="mt-0.5 size-4 shrink-0 text-roxo-texto" aria-hidden />
+          <span>
+            {destino && resumoDoDestino && <>Destino: {resumoDoDestino.codigo}. </>}
+            Clique no mapa para escolher o ponto de partida, ou use “Usar o centro do mapa”.
+          </span>
         </p>
       )}
       {aviso && (
-        <p role="status" className="mt-2 flex items-start gap-1.5 rounded-md bg-status-atencao/15 px-3 py-2 text-[13px] font-medium text-atencao-fg">
+        <p role="status" className="mt-2 flex items-start gap-1.5 rounded-md border-l-4 border-status-atencao bg-status-atencao/20 px-3 py-2 text-[13px] font-semibold text-atencao-fg">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
           {aviso}
         </p>
@@ -105,7 +108,7 @@ export function PainelLigacao({
 
       {destino && !escolhendoOrigem && !origem && !aviso && (
         <p role="status" className="mt-2 text-[13px] font-medium text-forte">
-          Destino escolhido: {resumoDoDestino?.codigo ?? 'lixeira'}. Falta o ponto de partida: selecione-o no mapa para ver a ligação.
+          Destino: {resumoDoDestino?.codigo ?? 'lixeira'}. Falta o ponto de partida: selecione-o no mapa para ver a ligação.
         </p>
       )}
 
@@ -118,23 +121,13 @@ export function PainelLigacao({
               <SeloOrigem origem={resumoDoDestino.origem} codigoDispositivo={resumoDoDestino.dispositivo?.codigo} />
             </dd>
             <dd className="mt-1 text-xs text-muted-foreground">
-              {ehPrioritario
-                ? 'Destino prioritário.'
-                : destino.manual
-                  ? 'Escolhido manualmente na fila (não é a seleção automática de maior prioridade).'
-                  : 'Foi traçado como o mais prioritário, mas a fila mudou: já não é o mais prioritário.'}
+              {ehPrioritario ? 'Destino prioritário.' : destino.manual ? 'Escolhido na fila.' : 'Já não é o mais prioritário (a fila mudou).'}
             </dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Finalidade</dt>
             <dd className="mt-0.5 font-medium">
-              {itemDoDestino === null ? (
-                <span className="font-normal text-muted-foreground">Sem alerta aberto na fila no momento</span>
-              ) : grupo === 'coleta' ? (
-                'Coleta'
-              ) : (
-                'Verificação no local'
-              )}
+              {itemDoDestino === null ? <span className="font-normal text-muted-foreground">Sem alerta aberto na fila no momento</span> : 'Coleta'}
             </dd>
           </div>
           <div>
@@ -144,15 +137,15 @@ export function PainelLigacao({
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">{grupo === 'verificacao' ? 'Última ocupação registrada' : 'Ocupação (última medição)'}</dt>
+            <dt className="text-xs text-muted-foreground">Ocupação</dt>
             <dd className="mt-0.5 flex items-center gap-2 font-medium">
-              {leitura ? (
+              {ocupacao !== null ? (
                 <>
-                  <span className="tabular-nums">{leitura.ocupacao_pct}%</span>
-                  <BarraOcupacao valor={leitura.ocupacao_pct} estado={resumoDoDestino.estado} className="w-24" />
+                  <span className="tabular-nums">{ocupacao}%</span>
+                  <BarraOcupacao valor={ocupacao} estado={resumoDoDestino.estado} className="w-24" />
                 </>
               ) : (
-                <span className="font-normal text-muted-foreground">Sem leitura</span>
+                <span className="font-normal text-muted-foreground">{leitura ? TEXTO_AGUARDANDO : 'Sem leitura'}</span>
               )}
             </dd>
           </div>
@@ -161,7 +154,7 @@ export function PainelLigacao({
             <dd className="mt-0.5 font-medium">
               {leitura ? (
                 <>
-                  {grupo === 'verificacao' ? 'Histórico (sem comunicação recente): ' : 'Última medição: '}
+                  Última medição:{' '}
                   <TempoRelativo iso={leitura.medido_em} className="font-normal text-muted-foreground" detalhe="quando o dispositivo mediu (medido_em)" />
                 </>
               ) : (

@@ -101,7 +101,7 @@ export function AvisoDeErro({ erro, extras = [], className }: { erro: ErroDescri
       role="alert"
       className={cn(
         'flex gap-2.5 rounded-lg border p-3 text-sm leading-relaxed animate-entrada',
-        informativo ? 'border-status-atencao bg-status-atencao/15 text-atencao-fg' : 'border-destructive/25 bg-destructive/[0.06] text-destructive',
+        informativo ? 'border-l-4 border-status-atencao bg-status-atencao/20 text-atencao-fg' : 'border-l-4 border-destructive/60 bg-destructive/10 text-destructive',
         className,
       )}
     >

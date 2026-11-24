@@ -16,6 +16,9 @@ export const podeVerOperacao = (papel: Papel): boolean => papel === 'admin' || p
 /** Cria e edita lixeiras, dispositivos e instalações. Só o admin da organização. */
 export const podeAdministrar = (papel: Papel): boolean => papel === 'admin'
 
+/** Tela e menu de Dispositivos: só o admin (o operador não os vê; mesma regra de quem os administra). */
+export const podeVerDispositivos = (papel: Papel): boolean => papel === 'admin'
+
 /** Organizações e administrador inicial: só o superadmin (admin e operador recebem 403). */
 export const podeAdministrarOrganizacoes = (papel: Papel): boolean => papel === 'superadmin'
 

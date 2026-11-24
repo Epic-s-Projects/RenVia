@@ -35,13 +35,13 @@ const aberto = (lixeiraId: number, severidade: 'atencao' | 'critico', abertoEm =
     ...extra,
   })
 
-/** 2 e 3 precisam de COLETA (online); 4 e 8 precisam de VERIFICAÇÃO (offline). A mais prioritária é a REN-002 (94 %). */
+/** 2 e 3 estão online; 4 e 8 estão offline. UMA lista (Etapa 36): a mais prioritária é a mais cheia, a REN-002 (94 %). */
 function cenario() {
   return {
     lixeiras: [
       resumo(2, { estado: 'critico', ocupacao: 94, conectividade: 'online' }),
       resumo(3, { estado: 'atencao', ocupacao: 83, conectividade: 'online' }),
-      resumo(4, { estado: 'critico', ocupacao: 97, conectividade: 'offline' }),
+      resumo(4, { estado: 'critico', ocupacao: 91, conectividade: 'offline' }),
       resumo(8, { estado: 'atencao', ocupacao: 70, conectividade: 'offline' }),
     ] as LixeiraResumo[],
     coordenadas: { 2: REN_002, 3: REN_003, 4: REN_004, 8: REN_008 } as Record<number, { latitude: number; longitude: number }>,
@@ -98,8 +98,8 @@ describe('estado inicial', () => {
     await esperarMapa()
     const texto = painel().getByText(/Mais prioritária agora/).parentElement!.textContent!
     expect(texto).toContain('REN-002')
-    expect(texto).toContain('precisa de coleta')
-    expect(texto).toContain('94%')
+    expect(texto).toContain('94% de ocupação')
+    expect(texto).not.toContain('comunicação')
   })
 
   it('fila vazia: o botão da mais prioritária fica desabilitado e diz por quê', async () => {
@@ -246,7 +246,7 @@ describe('ligação até a mais prioritária', () => {
     expect(await screen.findByRole('region', { name: 'Resumo de REN-003' })).toBeTruthy()
   })
 
-  it('destino prioritário = a lixeira de COLETA mais cheia (REN-002, 94 %), e não a de verificação mais cheia (REN-004, 97 %)', async () => {
+  it('destino prioritário = a primeira da lista (REN-002, 94 %), à frente da offline REN-004 (91 %)', async () => {
     redeDoMapa(cenario())
     abrir()
     await esperarMapa()
@@ -310,7 +310,7 @@ describe('ligação até a mais prioritária', () => {
     fireEvent.click(botao(/Traçar ligação até a mais prioritária/))
     expect(linha()).toBeNull()
     expect(mapa().classList.contains('mapa--escolhendo-origem')).toBe(true)
-    expect(painel().getByText(/Destino escolhido: REN-002\. Escolhendo o ponto de partida/)).toBeTruthy()
+    expect(painel().getByText(/Destino: REN-002\. Clique no mapa para escolher o ponto de partida/)).toBeTruthy()
     clicarNoMapa()
     await waitFor(() => expect(linha()).not.toBeNull())
     expect(painel().getByText('Destino prioritário.')).toBeTruthy()
@@ -329,38 +329,43 @@ describe('destino escolhido na fila (manual)', () => {
 
     fireEvent.click(within(entrada('REN-003')).getByRole('button', { name: 'Traçar ligação até REN-003' }))
     await waitFor(() => expect(linha()!.getAttribute('d')).not.toBe(antes))
-    expect(painel().getByText(/Escolhido manualmente na fila/)).toBeTruthy()
+    expect(painel().getByText(/Escolhido na fila/)).toBeTruthy()
     expect(entrada('REN-003').getAttribute('data-destino')).toBe('true')
     expect(entrada('REN-002').getAttribute('data-destino')).toBeNull()
     expect(painel().queryByText('Destino prioritário.')).toBeNull()
   })
 
-  it('ponto de VERIFICAÇÃO: o botão diz "para verificação", a finalidade é verificação e o dado é histórico', async () => {
+  it('ponto OFFLINE: o botão é o mesmo ("Traçar ligação"), a finalidade é coleta e sem aviso de offline', async () => {
     redeDoMapa(cenario())
     abrir()
     await esperarMapa()
     await escolherOrigem()
-    const botaoVerificacao = within(entrada('REN-004')).getByRole('button', { name: 'Traçar ligação até REN-004 (verificação)' })
-    expect(botaoVerificacao.textContent).toContain('para verificação')
-    fireEvent.click(botaoVerificacao)
+    const botaoOffline = within(entrada('REN-004')).getByRole('button', { name: 'Traçar ligação até REN-004' })
+    expect(botaoOffline.textContent).toContain('Traçar ligação')
+    expect(botaoOffline.textContent).not.toContain('verificação')
+    fireEvent.click(botaoOffline)
     await waitFor(() => expect(linha()).not.toBeNull())
-    expect(painel().getByText('Verificação no local')).toBeTruthy()
-    expect(painel().getByText('Última ocupação registrada')).toBeTruthy()
-    expect(painel().getByText(/Histórico \(sem comunicação recente\)/)).toBeTruthy()
-    expect(painel().getByText('97%')).toBeTruthy()
-    expect(painel().queryByText('Coleta')).toBeNull()
+    expect(painel().getByText('Coleta')).toBeTruthy()
+    expect(painel().getByText('Ocupação')).toBeTruthy()
+    expect(painel().queryByText(/desatualizada/)).toBeNull() // o aviso de offline saiu
+    expect(painel().getByText('91%')).toBeTruthy()
+    expect(painel().queryByText('Verificação no local')).toBeNull()
   })
 
-  it('sem coleta na fila, a mais prioritária é a de verificação e é identificada como tal', async () => {
+  it('um ponto OFFLINE mais cheio é a mais prioritária, sem separar por conectividade, e a ligação o aceita', async () => {
     const c = cenario()
-    redeDoMapa({ ...c, alertas: [aberto(4, 'critico'), aberto(8, 'atencao')] })
+    redeDoMapa({ ...c, lixeiras: [c.lixeiras[0]!, c.lixeiras[1]!, resumo(4, { estado: 'critico', ocupacao: 99, conectividade: 'offline' }), c.lixeiras[3]!] })
     abrir()
     await esperarMapa()
-    expect(painel().getByText(/Mais prioritária agora/).parentElement!.textContent).toMatch(/REN-004.*precisa de verificação/)
+    const texto = painel().getByText(/Mais prioritária agora/).parentElement!.textContent!
+    expect(texto).toContain('REN-004')
+    expect(texto).toContain('99% de ocupação')
+    expect(texto).not.toContain("sem comunicação")
     await escolherOrigem()
     fireEvent.click(botao(/Traçar ligação até a mais prioritária/))
     await waitFor(() => expect(linha()).not.toBeNull())
-    expect(painel().getByText('Verificação no local')).toBeTruthy()
+    expect(entrada('REN-004').getAttribute('data-destino')).toBe('true')
+    expect(painel().getByText('Coleta')).toBeTruthy()
   })
 
   it('trocar a origem atualiza a linha (o destino fica)', async () => {
@@ -486,7 +491,7 @@ describe('atualização dos dados com a ligação ativa', () => {
     atualizar()
     await waitFor(() => expect(painel().getByText(/Mais prioritária agora/).parentElement!.textContent).toContain('REN-003'))
     expect(painel().queryByText('Destino prioritário.')).toBeNull()
-    expect(painel().getByText(/já não é o mais prioritário/)).toBeTruthy()
+    expect(painel().getByText(/Já não é o mais prioritário/)).toBeTruthy()
     // A linha não saltou sozinha para o novo destino.
     expect(linha()!.getAttribute('d')).toBe(d)
     expect(entrada('REN-002').getAttribute('data-destino')).toBe('true')
@@ -506,7 +511,7 @@ describe('atualização dos dados com a ligação ativa', () => {
     await waitFor(() => expect(linha()).not.toBeNull())
     atualizar()
     await new Promise((r) => setTimeout(r, 60))
-    expect(painel().getByText(/Escolhido manualmente na fila/)).toBeTruthy()
+    expect(painel().getByText(/Escolhido na fila/)).toBeTruthy()
     expect(entrada('REN-003').getAttribute('data-destino')).toBe('true')
   })
 

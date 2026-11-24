@@ -1,4 +1,4 @@
-import { CircleCheckBig, Info, RadioTower, TriangleAlert } from 'lucide-react'
+import { CircleCheckBig, Info, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatarDiaHora, formatarRelativo, useAgora } from '@/lib/tempo'
 import type { Resumo } from '../apresentacao'
@@ -6,10 +6,11 @@ import type { Resumo } from '../apresentacao'
 type Tom = 'ok' | 'neutro' | 'atencao' | 'critico'
 
 const ESTILO: Record<Tom, { caixa: string; icone: string }> = {
-  ok: { caixa: 'border-status-normal/50 bg-status-normal/[0.12]', icone: 'bg-status-normal text-status-normal-texto' },
-  neutro: { caixa: 'border-marca-suave/20 bg-tinta/70', icone: 'bg-verde-700 text-white' },
-  atencao: { caixa: 'border-status-atencao/60 bg-status-atencao/[0.14]', icone: 'bg-status-atencao text-status-atencao-texto' },
-  critico: { caixa: 'border-status-critico/60 bg-status-critico/[0.12]', icone: 'bg-status-critico text-status-critico-texto' },
+  // Faixa lateral de 4 px na cor do estado: o painel que resume "o que exige atenção agora" se destaca da página.
+  ok: { caixa: 'border-l-4 border-status-normal/50 border-l-status-normal bg-status-normal/[0.12]', icone: 'bg-status-normal text-status-normal-texto' },
+  neutro: { caixa: 'border-l-4 border-marca-suave/30 border-l-marca-media bg-tinta', icone: 'bg-verde-700 text-white' },
+  atencao: { caixa: 'border-l-4 border-status-atencao/60 border-l-status-atencao bg-status-atencao/[0.14]', icone: 'bg-status-atencao text-status-atencao-texto' },
+  critico: { caixa: 'border-l-4 border-status-critico/60 border-l-status-critico bg-status-critico/[0.12]', icone: 'bg-status-critico text-status-critico-texto' },
 }
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
@@ -17,7 +18,8 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 /**
  * Leitura de dois segundos: o que exige atenção agora? Também cuida de que "nenhum alerta"
  * pareça bom quando é bom, e honesto quando os dispositivos estão calados: sem comunicação,
- * o estado é o da ÚLTIMA leitura conhecida, não o de agora.
+ * o estado é o da ÚLTIMA leitura conhecida, não o de agora. (Etapa 37: o banner "N lixeiras em alerta estão
+ * sem comunicação" saiu; Online/Offline e a idade da leitura continuam em cada lixeira.)
  */
 export function PainelSituacao({ resumo }: { resumo: Resumo }) {
   const agora = useAgora(30_000)
@@ -30,13 +32,7 @@ export function PainelSituacao({ resumo }: { resumo: Resumo }) {
   let titulo: string
   let texto: string
 
-  if (resumo.alertaSemComunicacao > 0) {
-    tom = 'critico'
-    Icone = RadioTower
-    titulo = `${plural(resumo.alertaSemComunicacao, 'lixeira em alerta está', 'lixeiras em alerta estão')} sem comunicação`
-    texto =
-      'O último dado já indicava atenção ou nível crítico, e o dispositivo parou de comunicar: o nível atual pode ser maior. Verifique no local.'
-  } else if (emAlerta > 0) {
+  if (emAlerta > 0) {
     tom = resumo.estado.critico > 0 ? 'critico' : 'atencao'
     Icone = TriangleAlert
     titulo = `${plural(emAlerta, 'lixeira pede', 'lixeiras pedem')} atenção`

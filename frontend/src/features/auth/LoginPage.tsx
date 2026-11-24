@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
-import { AlertCircle, ArrowRight, Eye, EyeOff, Gauge, Layers, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { AlertCircle, ArrowRight, Eye, EyeOff, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErroApi, ErroConexao } from '@/api/cliente'
 import { Assinatura, SeloOds9, Simbolo } from '@/components/marca/Marca'
@@ -50,6 +50,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
   const [mostrarSenha, setMostrarSenha] = useState(false)
+  const [ajudaSenha, setAjudaSenha] = useState(false)
   const [errosCampo, setErrosCampo] = useState<ErrosCampo>({})
   const [aguardar, setAguardar] = useState(0)
 
@@ -116,39 +117,17 @@ export function LoginPage() {
         />
         <Assinatura className="h-8 self-start lg:h-11" />
 
+        {/* Só o essencial: marca, uma frase e a assinatura acadêmica. */}
         <div className="mt-5 max-w-md lg:mt-auto lg:mb-auto">
           <p className="hidden text-xs font-medium tracking-[0.18em] text-roxo-claro uppercase sm:block">Telemetria de resíduos</p>
           <h2 className="text-2xl leading-tight font-semibold sm:mt-3 text-balance text-white sm:text-3xl lg:text-[40px] lg:leading-[1.1]">
             Cada ponto de descarte, medido e acompanhado.
           </h2>
-          <p className="mt-4 hidden max-w-sm text-[15px] leading-relaxed text-white/72 lg:block">
-            Sensores enviam a distância até o conteúdo; o RenVia calcula a ocupação, abre e encerra alertas e mostra
-            onde agir primeiro.
-          </p>
-
-          <ul className="mt-8 hidden space-y-3.5 text-sm text-white/80 lg:block">
-            <li className="flex items-center gap-3">
-              <Gauge className="size-4 text-roxo-claro" aria-hidden />
-              Ocupação calculada a partir do sensor ultrassônico
-            </li>
-            <li className="flex items-center gap-3">
-              <TriangleAlert className="size-4 text-roxo-claro" aria-hidden />
-              Alertas de atenção e crítico, com histerese
-            </li>
-            <li className="flex items-center gap-3">
-              <Layers className="size-4 text-roxo-claro" aria-hidden />
-              Dispositivos reais e simulados, sempre identificados
-            </li>
-          </ul>
         </div>
 
         <footer className="mt-10 hidden items-center gap-3 text-xs text-white/60 lg:flex">
           <SeloOds9 />
-          <span>
-            Projeto acadêmico · Sistemas de Informação · FHO
-            <br />
-            Alinhado à ODS 9: indústria, inovação e infraestrutura
-          </span>
+          <span>Projeto acadêmico · Sistemas de Informação · FHO</span>
         </footer>
       </aside>
 
@@ -160,7 +139,7 @@ export function LoginPage() {
           <p className="mt-2 text-sm text-muted-foreground">Acesse o painel da sua organização.</p>
 
           {hostErrado && (
-            <div className="mt-6 flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-sm text-atencao-fg">
+            <div className="mt-6 flex gap-2.5 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 p-3 text-sm text-atencao-fg">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>
                 Esta página está em <strong>127.0.0.1</strong>. O login só funciona em{' '}
@@ -231,7 +210,7 @@ export function LoginPage() {
               <div
                 id={idErro}
                 role="alert"
-                className="mt-6 flex gap-2.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] p-3 text-sm text-destructive animate-entrada"
+                className="mt-6 flex gap-2.5 rounded-lg border border-l-4 border-destructive/60 bg-destructive/10 p-3 text-sm text-destructive animate-entrada"
               >
                 <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <span>
@@ -252,12 +231,22 @@ export function LoginPage() {
             {!entrar.isPending && <ArrowRight className="size-4 transition-transform group-hover/button:translate-x-0.5" />}
           </Button>
 
-          <div className="mt-8 flex gap-3 rounded-lg bg-tinta/70 p-3.5 text-[13px] leading-relaxed text-marca-suave">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <p>
-              <span className="font-medium text-forte">Esqueceu a senha?</span> Entre em contato com o administrador
-              da sua organização. Não há cadastro público nem recuperação por e-mail.
-            </p>
+          {/* Não há recuperação por e-mail: o clique só mostra a orientação (o que fazer), sem inventar um fluxo. */}
+          <div className="mt-6">
+            <button
+              type="button"
+              onClick={() => setAjudaSenha((v) => !v)}
+              aria-expanded={ajudaSenha}
+              aria-controls="ajuda-senha"
+              className="cursor-pointer rounded-sm text-[13px] text-muted-foreground underline underline-offset-4 transition-colors hover:text-forte focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              Esqueceu a senha?
+            </button>
+            {ajudaSenha && (
+              <p id="ajuda-senha" className="mt-2 text-[13px] leading-relaxed text-muted-foreground animate-entrada">
+                Peça uma nova senha ao administrador da sua organização. Não há cadastro público nem recuperação por e-mail.
+              </p>
+            )}
           </div>
         </form>
       </main>

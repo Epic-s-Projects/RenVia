@@ -11,7 +11,8 @@ import { SeloOrigem, TempoRelativo } from '@/components/dominio/indicadores'
 import { ConfirmarDialogo } from '@/components/formulario/ConfirmarDialogo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { podeAdministrar } from '@/features/auth/permissoes'
+import { ExigePapel } from '@/features/auth/ExigePapel'
+import { podeAdministrar, podeVerDispositivos } from '@/features/auth/permissoes'
 import { useUsuario } from '@/features/auth/sessao'
 import { EncerrarInstalacaoDialogo, type InstalacaoParaEncerrar } from '@/features/instalacoes/EncerrarInstalacaoDialogo'
 import { FormularioInstalacao } from '@/features/instalacoes/FormularioInstalacao'
@@ -26,11 +27,20 @@ import { ModalToken, type TokenEmitido } from './ModalToken'
 type Filtro = 'todos' | 'real' | 'simulado'
 
 /**
- * Dispositivos da organização. Admin e operador LEEM; só o admin cria e altera. O operador vê a lista
- * sem menus e sem o botão (o servidor responderia 403: a tela só evita oferecer). O superadmin nem
- * chega aqui (SomenteOrganizacional, Etapa 24).
+ * Dispositivos da organização: tela SÓ do admin (a tela do operador foi removida; ele não vê o item no menu
+ * e, se digitar a URL, `ExigePapel` mostra "sem acesso" e nada daqui é montado nem consultado). O superadmin
+ * nem chega aqui (SomenteOrganizacional, Etapa 24). A autorização real é do servidor: `GET /dispositivos`
+ * e `/dispositivos/{id}` respondem 403 ao operador (DispositivoPolicy, contrato-administracao §1).
  */
 export function DispositivosPage() {
+  return (
+    <ExigePapel permite={podeVerDispositivos}>
+      <Conteudo />
+    </ExigePapel>
+  )
+}
+
+function Conteudo() {
   useTituloPagina('Dispositivos')
   const papel: Papel = useUsuario().papel
   const admin = podeAdministrar(papel)

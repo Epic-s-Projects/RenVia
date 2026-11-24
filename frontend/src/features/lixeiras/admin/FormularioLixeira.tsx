@@ -47,7 +47,7 @@ const CAMPOS_GEOMETRIA = ['altura_util_mm', 'zona_morta_mm', 'volume_util_l'] as
  */
 export function TextoGeometriaTravada() {
   return (
-    <div className="flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-[13px] leading-relaxed text-atencao-fg">
+    <div className="flex gap-2.5 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 p-3 text-[13px] leading-relaxed text-atencao-fg">
       <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div className="space-y-1.5">
         <p>
@@ -115,7 +115,7 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
 function Nota({ children, destaque = false }: { children: ReactNode; destaque?: boolean }) {
   return (
     <p
-      className={`flex gap-2 rounded-lg px-3 py-2.5 text-[13px] leading-relaxed ${destaque ? 'border border-status-atencao bg-status-atencao/15 text-atencao-fg' : 'bg-tinta/70 text-marca-suave'}`}
+      className={`flex gap-2 rounded-lg px-3 py-2.5 text-[13px] leading-relaxed ${destaque ? 'border border-l-4 border-status-atencao bg-status-atencao/20 text-atencao-fg' : 'bg-tinta/70 text-marca-suave'}`}
     >
       <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
       <span>{children}</span>

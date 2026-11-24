@@ -64,11 +64,12 @@ describe('filtrar e resumir', () => {
     expect(filtrar(lista, { ...base, busca: 'ren-002' }).map((x) => x.id)).toEqual([2])
   })
 
-  it('resumo: contagens por dimensão e "em alerta + sem comunicação"', () => {
+  it('resumo: contagens por dimensão (estado, conectividade e origem)', () => {
     const r = resumir([
       l({ id: 1, estado: 'critico', conectividade: 'offline', origem: 'simulado' }),
       l({ id: 2, estado: 'normal', conectividade: 'online' }),
     ])
-    expect(r).toMatchObject({ total: 2, alertaSemComunicacao: 1, estado: { critico: 1, normal: 1 }, origem: { simulado: 1, real: 1 } })
+    expect(r).toMatchObject({ total: 2, comDispositivo: 2, conectividade: { offline: 1, online: 1 }, estado: { critico: 1, normal: 1 }, origem: { simulado: 1, real: 1 } })
+    expect(r).not.toHaveProperty('alertaSemComunicacao')
   })
 })

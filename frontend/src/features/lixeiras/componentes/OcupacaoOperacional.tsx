@@ -48,13 +48,22 @@ export function AvisoOcupacao({ visao, className }: { visao: VisaoOcupacao; clas
     ? `A última medição do sensor (${m.ocupacao}%${m.distanciaMm !== null ? `, distância de ${m.distanciaMm} mm` : ''}, em ${formatarDataHora(m.medidoEm)}) continua no histórico.`
     : null
 
+  // Aviso informativo que precisa ser lido: faixa lateral e ícone cheios na cor da marca, título em destaque
+  // e texto no tamanho do corpo (antes: fundo a 60 %, texto de 13 px).
   return (
-    <div role="note" className={cn('flex items-start gap-2 rounded-md border border-border bg-tinta/60 px-3 py-2.5 text-[13px] leading-snug text-forte', className)} data-testid="aviso-ocupacao" data-base={visao.tipo}>
-      <Info className="mt-px size-4 shrink-0 text-marca-media" aria-hidden />
+    <div
+      role="note"
+      className={cn('flex items-start gap-3 rounded-lg border border-l-4 border-marca-media/40 border-l-marca-media bg-tinta p-3.5 text-sm leading-snug text-forte', className)}
+      data-testid="aviso-ocupacao"
+      data-base={visao.tipo}
+    >
+      <span className="mt-px flex size-6 shrink-0 items-center justify-center rounded-full bg-verde-700 text-white" aria-hidden>
+        <Info className="size-3.5" strokeWidth={2.4} />
+      </span>
       <div className="space-y-1">
         {visao.tipo === 'esvaziada' ? (
           <>
-            <p className="font-semibold">{TEXTO_ESVAZIADA}</p>
+            <p className="font-heading text-[15px] font-semibold">{TEXTO_ESVAZIADA}</p>
             <p>
               Coleta registrada em {formatarDataHora(visao.coletaEm)} numa lixeira SIMULADA. O <strong className="font-semibold">0 %</strong> é um valor operacional derivado da coleta, não uma medição do HC-SR04. {medicao}{' '}
               Uma nova leitura volta a determinar a ocupação.
@@ -62,11 +71,11 @@ export function AvisoOcupacao({ visao, className }: { visao: VisaoOcupacao; clas
           </>
         ) : (
           <>
-            <p className="font-semibold">{TEXTO_AGUARDANDO}</p>
+            <p className="font-heading text-[15px] font-semibold">{TEXTO_AGUARDANDO}</p>
             <p>
               Coleta registrada em {formatarDataHora(visao.coletaEm)}, depois da última medição. O sistema não sabe a ocupação atual e aguarda uma nova leitura do dispositivo: nenhum valor é inventado. {medicao}
             </p>
-            <p className="text-muted-foreground">Os alertas foram encerrados pela coleta. &ldquo;Normal&rdquo; significa apenas que não há alertas abertos, não que o esvaziamento foi confirmado.</p>
+            <p className="font-medium">Os alertas foram encerrados pela coleta. &ldquo;Normal&rdquo; significa apenas que não há alertas abertos, não que o esvaziamento foi confirmado.</p>
           </>
         )}
       </div>

@@ -85,8 +85,19 @@ describe('BarraOcupacao e cartão: ausência de leitura nunca vira 0 %', () => {
     expect(screen.queryByText('Sem leitura')).toBeNull()
   })
 
-  it('crítico + offline: o cartão avisa que o nível real pode ser maior', () => {
-    renderizar(<CartaoLixeira lixeira={lixeiraResumo({ ocupacao: 95, estado: 'critico', conectividade: 'offline' })} mostrarOrganizacao={false} />)
-    expect(screen.getByText(/Sem comunicação/)).toBeTruthy()
+  it('crítico + offline (Etapa 37): sem banner vermelho; a informação continua em Offline, no estado e na leitura', () => {
+    const { container } = renderizar(<CartaoLixeira lixeira={lixeiraResumo({ ocupacao: 95, estado: 'critico', conectividade: 'offline' })} mostrarOrganizacao={false} />)
+    expect(screen.queryByText(/Sem comunicação/)).toBeNull()
+    expect(screen.queryByText(/nível real pode ser maior/)).toBeNull()
+    expect(container.querySelector('.bg-status-critico\\/15')).toBeNull()
+    expect(screen.getByText('Offline')).toBeTruthy()
+    expect(screen.getByText('Crítico')).toBeTruthy()
+    expect(screen.getByText('95')).toBeTruthy()
+    expect(screen.getByText(/Leitura/)).toBeTruthy()
+  })
+
+  it('online: continua identificado como Online', () => {
+    renderizar(<CartaoLixeira lixeira={lixeiraResumo({ ocupacao: 50, conectividade: 'online' })} mostrarOrganizacao={false} />)
+    expect(screen.getByText('Online')).toBeTruthy()
   })
 })

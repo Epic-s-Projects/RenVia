@@ -255,7 +255,7 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
 
       <div aria-live="polite">
         {semLeitura && (
-          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-sm leading-relaxed text-atencao-fg animate-entrada">
+          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 p-3 text-sm leading-relaxed text-atencao-fg animate-entrada">
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               <strong>Ainda não existe uma medição anterior a esse horário.</strong> O RenVia precisa de uma leitura para registrar quanto a lixeira estava ocupada
@@ -264,7 +264,7 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
           </div>
         )}
         {semMedicaoNova && (
-          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-status-atencao bg-status-atencao/15 p-3 text-sm leading-relaxed text-atencao-fg animate-entrada">
+          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 p-3 text-sm leading-relaxed text-atencao-fg animate-entrada">
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               <strong>Falta uma nova medição para registrar outra coleta.</strong> Esta lixeira real já tem uma coleta depois da última medição. Para registrar outra, é necessária uma nova medição do
@@ -273,7 +273,7 @@ function FormularioColeta({ lixeira, alertasAbertos, carregandoAlertas, aoRegist
           </div>
         )}
         {falhaGeral && (
-          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] p-3 text-sm text-destructive animate-entrada">
+          <div role="alert" className="mt-3 flex gap-2.5 rounded-lg border border-l-4 border-destructive/60 bg-destructive/10 p-3 text-sm text-destructive animate-entrada">
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>{falhaGeral}</span>
           </div>

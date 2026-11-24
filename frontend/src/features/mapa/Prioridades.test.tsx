@@ -33,11 +33,12 @@ const entradas = (lista: HTMLElement) => within(lista).getAllByRole('listitem').
 const codigosDaFila = (lista: HTMLElement) => entradas(lista).map((li) => /REN-\d+/.exec(li.textContent ?? '')?.[0])
 
 describe('fila vazia (sem alerta aberto)', () => {
-  it('diz que nenhum alerta exige atenção, sem inventar nenhum item', async () => {
+  it('mostra UMA mensagem ("Nenhuma lixeira precisa de coleta no momento."), sem inventar nenhum item', async () => {
     redeDoMapa({ lixeiras: [resumo(1, { ocupacao: 99 }), resumo(2)], coordenadas: { 1: CAMPUS, 2: OUTRO }, alertas: [] })
     abrir()
-    expect(await screen.findByText('Nenhum alerta aberto exige atenção no momento')).toBeTruthy()
-    expect(screen.getByText(/continuará exibindo aqui as novas ocorrências quando forem registradas/)).toBeTruthy()
+    expect(await screen.findByText('Nenhuma lixeira precisa de coleta no momento.')).toBeTruthy()
+    expect(screen.queryByText(/Precisam de (coleta|verificação)/)).toBeNull()
+    expect(screen.queryByRole('heading', { name: /Prioridades de coleta —/ })).toBeNull()
     expect(screen.queryByRole('group', { name: 'Fila de prioridades' })).toBeNull()
     expect(screen.getByRole('list', { name: 'Resumo dos pontos' }).textContent).toContain('0 pontos na fila de prioridades')
   })
@@ -45,21 +46,21 @@ describe('fila vazia (sem alerta aberto)', () => {
   it('uma lixeira cheia (99 %) SEM alerta aberto NÃO entra na fila: a fila é de alertas, não de ocupação', async () => {
     redeDoMapa({ lixeiras: [resumo(1, { ocupacao: 99 })], coordenadas: { 1: CAMPUS }, alertas: [] })
     abrir()
-    await screen.findByText('Nenhum alerta aberto exige atenção no momento')
+    await screen.findByText('Nenhuma lixeira precisa de coleta no momento.')
     expect(screen.queryByText(/REN-001.*prioridade/i)).toBeNull()
   })
 
   it('o histórico (alertas resolvidos) nunca entra: a consulta pede SÓ os abertos', async () => {
     const vistas = redeDoMapa({ lixeiras: [resumo(1)], coordenadas: { 1: CAMPUS }, alertas: [] })
     abrir()
-    await screen.findByText('Nenhum alerta aberto exige atenção no momento')
+    await screen.findByText('Nenhuma lixeira precisa de coleta no momento.')
     const consultas = vistas.filter((v) => v.url.startsWith('/api/v1/alertas?'))
     expect(consultas.length).toBeGreaterThan(0)
     for (const c of consultas) expect(new URLSearchParams(c.url.split('?')[1]).get('situacao')).toBe('aberto')
   })
 })
 
-describe('ordem e agrupamento', () => {
+describe('ordem e lista única', () => {
   const lixeiras = [resumo(3, { estado: 'atencao', ocupacao: 75 }), resumo(5, { estado: 'critico', ocupacao: 93 }), resumo(7, { estado: 'atencao', ocupacao: 82 })]
   const coordenadas = { 3: CAMPUS, 5: OUTRO, 7: { latitude: -22.35, longitude: -47.33 } }
 
@@ -84,9 +85,9 @@ describe('ordem e agrupamento', () => {
     expect(codigosDaFila(lista)).toEqual(['REN-005', 'REN-003'])
     const ren5 = entradas(lista)[0]!
     expect(ren5.getAttribute('data-prioridade')).toBe('critico')
-    // Os dois alertas ficam como contexto da MESMA entrada, o crítico primeiro.
-    const linhasDeAlerta = within(ren5).getAllByRole('listitem')
-    expect(linhasDeAlerta.map((li) => /Crítico|Atenção/.exec(li.textContent ?? '')?.[0])).toEqual(['Crítico', 'Atenção'])
+    // Uma entrada, uma linha de alerta (a do mais grave, "Crítico" no selo); o de atenção não se repete.
+    expect(within(ren5).getAllByText(/Alerta há/)).toHaveLength(1)
+    expect(within(ren5).queryAllByRole('listitem')).toHaveLength(0)
   })
 
   it('o contador do topo conta lixeiras, não alertas', async () => {
@@ -96,11 +97,10 @@ describe('ordem e agrupamento', () => {
     expect(screen.getByRole('list', { name: 'Resumo dos pontos' }).textContent).toContain('1 ponto na fila de prioridades')
   })
 
-  it('"Posição na fila" é ordem de leitura, não rota: nenhuma rota, ETA ou distância é inventada', async () => {
+  it('é ordem de leitura: nenhuma rota, ETA ou tempo estimado é inventado', async () => {
     redeDoMapa({ lixeiras, coordenadas, alertas: [aberto(5, 'critico', '2026-11-02T10:00:00.000Z')] })
     abrir()
     await fila()
-    expect(screen.getByText(/É uma ordem de leitura, não uma rota de coleta/)).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/\b(ETA|rota otimizada|rota inteligente|km\b|tempo estimado)/i)
   })
 })
@@ -125,14 +125,14 @@ describe('paginação dos alertas', () => {
   it('pede o máximo de alertas por página (100), como o contrato permite', async () => {
     const vistas = redeDoMapa({ lixeiras: [resumo(1)], coordenadas: { 1: CAMPUS }, alertas: [] })
     abrir()
-    await screen.findByText('Nenhum alerta aberto exige atenção no momento')
+    await screen.findByText('Nenhuma lixeira precisa de coleta no momento.')
     const consulta = vistas.find((v) => v.url.startsWith('/api/v1/alertas?'))!
     expect(new URLSearchParams(consulta.url.split('?')[1]).get('por_pagina')).toBe('100')
   })
 })
 
 describe('conectividade ≠ atualidade da leitura ≠ prioridade', () => {
-  it('dispositivo OFFLINE com alerta crítico: o alerta CONTINUA na fila, com aviso de verificação', async () => {
+  it('dispositivo OFFLINE com alerta crítico: o alerta CONTINUA na lista, só com a conectividade discreta (sem caixa de aviso)', async () => {
     redeDoMapa({
       lixeiras: [resumo(1, { estado: 'critico', ocupacao: 96, conectividade: 'offline' })],
       coordenadas: { 1: CAMPUS },
@@ -141,25 +141,41 @@ describe('conectividade ≠ atualidade da leitura ≠ prioridade', () => {
     abrir()
     const item = entradas(await fila())[0]!
     expect(item.getAttribute('data-prioridade')).toBe('critico')
-    expect(within(item).getByText(/Última ocupação registrada: 96%/)).toBeTruthy()
-    expect(within(item).getByText(/Dispositivo offline/)).toBeTruthy()
-    expect(within(item).getByText(/É necessário verificar a situação no local/)).toBeTruthy()
-    expect(within(item).getByText(/este valor não é uma medição atual/)).toBeTruthy()
+    expect(within(item).getByText('96%')).toBeTruthy()
     expect(within(item).getByText('Offline')).toBeTruthy()
+    // O aviso de offline saiu desta área: nem "Dispositivo offline — sem comunicação…" nem "pode estar desatualizada".
+    expect(within(item).queryByText(/Dispositivo offline/)).toBeNull()
+    expect(within(item).queryByText(/sem comunicação/)).toBeNull()
+    expect(within(item).queryByText(/desatualizada/)).toBeNull()
+    expect(within(item).queryByRole('alert')).toBeNull()
   })
 
-  it('offline: a ocupação é rotulada como "Última ocupação registrada", nunca como ocupação atual, e traz a idade', async () => {
+  it('offline: o valor é a ocupação (nunca "Última ocupação registrada") e a idade da leitura e do alerta aparecem', async () => {
     redeDoMapa({ lixeiras: [resumo(1, { estado: 'critico', ocupacao: 96, conectividade: 'offline' })], coordenadas: { 1: CAMPUS }, alertas: [aberto(1, 'critico', '2026-11-02T08:00:00.000Z')] })
     abrir()
     const item = entradas(await fila())[0]!
-    expect(within(item).getByText('Última ocupação registrada')).toBeTruthy()
-    expect(within(item).queryByText('Última medição')).toBeNull()
     expect(within(item).getByText('96%')).toBeTruthy()
-    expect(within(item).getAllByText(/há \d+ (dias?|h|min)/).length).toBeGreaterThan(0)
-    expect(screen.queryByText(/ocupação atual/i)).toBeNull()
+    expect(within(item).queryByText('Última ocupação registrada')).toBeNull()
+    expect(within(item).getByText(/Leitura há \d+ (dias?|h|min)/)).toBeTruthy()
+    expect(within(item).getByText(/Alerta há \d+ (dias?|h|min)/)).toBeTruthy()
   })
 
-  it('dispositivo ONLINE com leitura ANTIGA: sem aviso de silêncio, e a idade da medição é a do medido_em', async () => {
+  it('o cartão é enxuto: sem a repetição "Crítico aberto em …" nem rótulos de campo "Ocupação"/"Conectividade"', async () => {
+    redeDoMapa({
+      lixeiras: [resumo(1, { estado: 'critico', ocupacao: 96 })],
+      coordenadas: { 1: CAMPUS },
+      alertas: [aberto(1, 'atencao', '2026-11-02T07:00:00.000Z'), aberto(1, 'critico', '2026-11-02T08:00:00.000Z')],
+    })
+    abrir()
+    const item = entradas(await fila())[0]!
+    expect(within(item).queryByText(/aberto em/)).toBeNull()
+    expect(within(item).queryByText('Ocupação')).toBeNull()
+    expect(within(item).queryByText('Conectividade')).toBeNull()
+    expect(within(item).getAllByText(/Alerta há/)).toHaveLength(1) // uma entrada por lixeira, uma linha de alerta
+    expect(item.getAttribute('data-prioridade')).toBe('critico')
+  })
+
+  it('dispositivo ONLINE com leitura ANTIGA: sem aviso de desatualizada, e a idade da medição é a do medido_em', async () => {
     const antiga = lixeiraResumo({
       id: 1,
       codigo: 'REN-001',
@@ -170,15 +186,13 @@ describe('conectividade ≠ atualidade da leitura ≠ prioridade', () => {
     redeDoMapa({ lixeiras: [antiga], coordenadas: { 1: CAMPUS }, alertas: [aberto(1, 'atencao', '2026-10-20T10:00:00.000Z')] })
     abrir()
     const item = entradas(await fila())[0]!
-    expect(within(item).queryByText(/É necessário verificar/)).toBeNull()
-    expect(within(item).getByText('Última medição')).toBeTruthy()
+    expect(within(item).queryByText(/desatualizada/)).toBeNull()
     expect(within(item).getByText('Online')).toBeTruthy()
     expect(within(item).getByText('88%')).toBeTruthy()
-    // A idade mostrada vem do medido_em (semanas atrás), mesmo com o dispositivo online agora.
     expect(within(item).getAllByText(/há \d+ dias/).length).toBeGreaterThan(0)
   })
 
-  it('nunca comunicou e sem dispositivo também sinalizam verificação', async () => {
+  it('nunca comunicou e sem dispositivo: só a conectividade discreta, sem aviso', async () => {
     redeDoMapa({
       lixeiras: [resumo(1, { conectividade: 'nunca_comunicou', estado: 'atencao' }), resumo(2, { dispositivo: null, origem: 'sem_dispositivo', estado: 'atencao' })],
       coordenadas: { 1: CAMPUS, 2: OUTRO },
@@ -187,7 +201,12 @@ describe('conectividade ≠ atualidade da leitura ≠ prioridade', () => {
     abrir()
     const itens = entradas(await fila())
     expect(itens).toHaveLength(2)
-    for (const item of itens) expect(within(item).getByText(/É necessário verificar a situação no local/)).toBeTruthy()
+    expect(within(itens[0]!).getAllByText(/Nunca comunicou|Sem dispositivo/).length).toBeGreaterThan(0)
+    expect(within(itens[1]!).getAllByText(/Nunca comunicou|Sem dispositivo/).length).toBeGreaterThan(0)
+    for (const item of itens) {
+      expect(within(item).queryByText(/desatualizada/)).toBeNull()
+      expect(within(item).queryByText(/nunca se comunicou|Sem dispositivo instalado/)).toBeNull()
+    }
   })
 
   it('sem leitura: "Sem leitura", nunca 0 %', async () => {
@@ -200,7 +219,7 @@ describe('conectividade ≠ atualidade da leitura ≠ prioridade', () => {
 })
 
 describe('REAL × SIMULADO', () => {
-  it('a fila marca o dado simulado e NÃO o apresenta como demanda física confirmada', async () => {
+  it('a fila marca o dado simulado pelo selo (a frase explicativa saiu do cartão)', async () => {
     redeDoMapa({
       lixeiras: [resumo(1, { origem: 'real', estado: 'atencao' }), resumo(2, { origem: 'simulado', estado: 'atencao' })],
       coordenadas: { 1: CAMPUS, 2: OUTRO },
@@ -209,9 +228,9 @@ describe('REAL × SIMULADO', () => {
     abrir()
     const [real, simulada] = entradas(await fila())
     expect(within(real!).getByText('Real')).toBeTruthy()
-    expect(within(real!).queryByText(/Dados simulados/)).toBeNull()
+    expect(within(real!).queryByText('Simulado')).toBeNull()
     expect(within(simulada!).getByText('Simulado')).toBeTruthy()
-    expect(within(simulada!).getByText(/Dados simulados: não é uma demanda física confirmada/)).toBeTruthy()
+    expect(within(simulada!).queryByText(/Dados simulados/)).toBeNull()
   })
 })
 
@@ -296,7 +315,7 @@ describe('filtros e falhas', () => {
     await waitFor(() => expect(codigosDaFila(screen.getByRole('group', { name: 'Fila de prioridades' }))).toEqual(['REN-002']))
     fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar lixeiras' }), { target: { value: 'nada-assim' } })
     expect(await screen.findByText('Nenhum item corresponde aos filtros')).toBeTruthy()
-    expect(screen.queryByText('Nenhum alerta aberto exige atenção no momento')).toBeNull()
+    expect(screen.queryByText('Nenhuma lixeira precisa de coleta no momento.')).toBeNull()
   })
 
   it('se os alertas não carregam, a fila avisa e o MAPA continua funcionando', async () => {
@@ -312,119 +331,124 @@ describe('filtros e falhas', () => {
   })
 })
 
-describe('dois grupos na tela: coleta e verificação (Etapa 31)', () => {
+describe('UMA lista na tela: "Prioridades de coleta" (Etapa 36)', () => {
   const lixeiras = [
-    resumo(1, { estado: 'critico', ocupacao: 98, conectividade: 'offline' }), // verificação, a mais cheia de todas
+    resumo(1, { estado: 'critico', ocupacao: 98, conectividade: 'offline' }), // offline, a mais cheia de todas
     resumo(2, { estado: 'critico', ocupacao: 94 }),
     resumo(3, { estado: 'atencao', ocupacao: 90 }),
     resumo(4, { estado: 'atencao', ocupacao: 85 }),
     resumo(5, { estado: 'atencao', ocupacao: 75 }),
     resumo(6, { estado: 'atencao', ocupacao: 60, conectividade: 'nunca_comunicou' }),
-    resumo(7, { estado: 'normal', ocupacao: 30 }), // sem alerta: fora da fila
+    resumo(7, { estado: 'normal', ocupacao: 30 }), // sem alerta: fora da lista
   ]
   const coordenadas = { 1: CAMPUS, 2: OUTRO, 3: CAMPUS, 4: OUTRO, 5: CAMPUS, 6: SEM, 7: OUTRO }
   const t = '2026-11-02T08:00:00.000Z'
   const alertas = [1, 2, 3, 4, 5, 6].map((id) => aberto(id, id <= 2 ? 'critico' : 'atencao', t))
-  const secao = (nome: string) => screen.getByRole('region', { name: nome })
-  const codigosDe = (nome: string) => within(secao(nome)).getAllByRole('listitem').filter((li) => li.hasAttribute('data-prioridade')).map((li) => /REN-\d+/.exec(li.textContent ?? '')?.[0])
 
-  it('duas seções com a contagem de pontos de cada uma', async () => {
+  it('um título só, com a contagem de lixeiras, e a explicação curta', async () => {
     redeDoMapa({ lixeiras, coordenadas, alertas })
     abrir()
     await fila()
-    expect(within(secao('Precisam de coleta')).getByRole('heading', { name: /Precisam de coleta/ }).textContent).toContain('4')
-    expect(within(secao('Precisam de verificação')).getByRole('heading', { name: /Precisam de verificação/ }).textContent).toContain('2')
+    expect(screen.getByRole('heading', { name: 'Prioridades de coleta — 6 lixeiras' })).toBeTruthy()
+    expect(screen.getByText('Da maior para a menor ocupação.')).toBeTruthy()
+    expect(screen.queryByText(/Dispositivos offline podem ter níveis desatualizados/)).toBeNull()
   })
 
-  it('coleta: 94, 90, 85 e 75 % nesta ordem; verificação: 98 e 60 % (a última ocupação conhecida, também da maior para a menor)', async () => {
+  it('NÃO há mais as seções "Precisam de coleta" e "Precisam de verificação"', async () => {
     redeDoMapa({ lixeiras, coordenadas, alertas })
     abrir()
     await fila()
-    expect(codigosDe('Precisam de coleta')).toEqual(['REN-002', 'REN-003', 'REN-004', 'REN-005'])
-    expect(codigosDe('Precisam de verificação')).toEqual(['REN-001', 'REN-006'])
+    expect(screen.queryByText(/Precisam de coleta/)).toBeNull()
+    expect(screen.queryByText(/Precisam de verificação/)).toBeNull()
+    expect(screen.queryByText(/Nenhum ponto com comunicação recente/)).toBeNull()
+    expect(screen.queryByText(/Estar online indica/)).toBeNull()
+    expect(document.querySelectorAll('[data-grupo]')).toHaveLength(0)
   })
 
-  it('a verificação mais cheia (98 %) NÃO passa à frente da coleta: o grupo vem primeiro', async () => {
+  it('singular: "Prioridades de coleta — 1 lixeira"', async () => {
+    redeDoMapa({ lixeiras: [lixeiras[1]!], coordenadas: { 2: OUTRO }, alertas: [alertas[1]!] })
+    abrir()
+    await fila()
+    expect(screen.getByRole('heading', { name: 'Prioridades de coleta — 1 lixeira' })).toBeTruthy()
+  })
+
+  it('online e offline na MESMA lista, da maior ocupação para a menor: 98 (offline), 94, 90, 85, 75, 60 (nunca comunicou)', async () => {
     redeDoMapa({ lixeiras, coordenadas, alertas })
     abrir()
-    expect(codigosDaFila(await fila())).toEqual(['REN-002', 'REN-003', 'REN-004', 'REN-005', 'REN-001', 'REN-006'])
+    expect(codigosDaFila(await fila())).toEqual(['REN-001', 'REN-002', 'REN-003', 'REN-004', 'REN-005', 'REN-006'])
   })
 
-  it('verificação: "Última ocupação registrada: 98%", dispositivo offline, e o aviso de que não é medição atual', async () => {
+  it('a lixeira Normal (REN-007, 30 %) fica fora, e o contador acompanha a lista', async () => {
     redeDoMapa({ lixeiras, coordenadas, alertas })
     abrir()
     await fila()
-    const ren1 = within(secao('Precisam de verificação')).getAllByRole('listitem').find((li) => li.textContent?.includes('REN-001') && li.hasAttribute('data-prioridade'))!
-    expect(within(ren1).getByText(/Última ocupação registrada: 98%\./)).toBeTruthy()
-    expect(within(ren1).getByText(/Dispositivo offline/)).toBeTruthy()
-    expect(within(ren1).getByText(/este valor não é uma medição atual/)).toBeTruthy()
-    expect(within(ren1).getByRole('button', { name: 'Traçar ligação até REN-001 (verificação)' })).toBeTruthy()
+    expect(codigosDaFila(await fila())).not.toContain('REN-007')
+    expect(screen.getByRole('list', { name: 'Resumo dos pontos' }).textContent).toContain('6 pontos na fila de prioridades')
   })
 
-  it('verificação sem leitura: "Sem ocupação registrada", nunca 0 %', async () => {
-    redeDoMapa({ lixeiras: [resumo(6, { estado: 'atencao', ocupacao: null, conectividade: 'nunca_comunicou' })], coordenadas: { 6: CAMPUS }, alertas: [aberto(6, 'atencao', t)] })
+  it('a conectividade aparece em CADA cartão, discreta; nenhum cartão traz aviso de ocupação desatualizada', async () => {
+    redeDoMapa({ lixeiras, coordenadas, alertas })
     abrir()
-    await fila()
-    const item = within(secao('Precisam de verificação')).getAllByRole('listitem').find((li) => li.hasAttribute('data-prioridade'))!
-    expect(within(item).getByText(/Sem ocupação registrada/)).toBeTruthy()
-    expect(within(item).getByText(/O dispositivo ainda nunca se comunicou/)).toBeTruthy()
+    const itens = entradas(await fila())
+    const por = (cod: string) => itens.find((li) => li.textContent?.includes(cod))!
+    expect(within(por('REN-001')).getByText('Offline')).toBeTruthy()
+    expect(within(por('REN-002')).getByText('Online')).toBeTruthy()
+    expect(within(por('REN-006')).getByText('Nunca comunicou')).toBeTruthy()
+    for (const item of itens) expect(within(item).queryByText(/desatualizada|nunca se comunicou/)).toBeNull()
+  })
+
+  it('ocupação NÃO confirmada (coleta real posterior): fica na lista, depois das conhecidas, escrita como "aguardando confirmação" e sem 0 %', async () => {
+    const naoConfirmada = resumo(1, {
+      estado: 'atencao',
+      ocupacao: 99,
+      ocupacao_operacional: { valor_pct: null, base: 'anterior_a_coleta', referencia_em: '2026-11-03T10:00:00.000Z' },
+    })
+    redeDoMapa({ lixeiras: [naoConfirmada, resumo(2, { estado: 'atencao', ocupacao: 10 })], coordenadas: { 1: CAMPUS, 2: OUTRO }, alertas: [aberto(1, 'atencao', t), aberto(2, 'atencao', t)] })
+    abrir()
+    const lista = await fila()
+    expect(codigosDaFila(lista)).toEqual(['REN-002', 'REN-001'])
+    const item = entradas(lista)[1]!
+    expect(within(item).getByText('Ocupação aguardando confirmação')).toBeTruthy()
     expect(item.textContent).not.toMatch(/\b0%/)
   })
 
-  it('coleta: sem aviso de verificação, "Última medição" e a ação "Traçar ligação"', async () => {
+  it('ordem estável em empate: o alerta mais antigo primeiro', async () => {
+    redeDoMapa({
+      lixeiras: [resumo(1, { estado: 'atencao', ocupacao: 90 }), resumo(2, { estado: 'atencao', ocupacao: 90 })],
+      coordenadas: { 1: CAMPUS, 2: OUTRO },
+      alertas: [aberto(1, 'atencao', '2026-11-02T10:00:00.000Z'), aberto(2, 'atencao', '2026-11-02T08:00:00.000Z')],
+    })
+    abrir()
+    expect(codigosDaFila(await fila())).toEqual(['REN-002', 'REN-001'])
+  })
+
+  it('"Traçar ligação" tem o mesmo rótulo para online e offline (não há mais "para verificação")', async () => {
+    redeDoMapa({ lixeiras, coordenadas, alertas })
+    abrir()
+    const itens = entradas(await fila())
+    const por = (cod: string) => itens.find((li) => li.textContent?.includes(cod))!
+    expect(within(por('REN-002')).getByRole('button', { name: 'Traçar ligação até REN-002' })).toBeTruthy()
+    await waitFor(() => expect(within(por('REN-001')).getByRole('button', { name: 'Traçar ligação até REN-001' })).toBeTruthy())
+    expect(screen.queryByRole('button', { name: /para verificação/ })).toBeNull()
+  })
+
+  it('a mais prioritária da ligação é a primeira da lista, mesmo offline', async () => {
     redeDoMapa({ lixeiras, coordenadas, alertas })
     abrir()
     await fila()
-    const ren2 = within(secao('Precisam de coleta')).getAllByRole('listitem').find((li) => li.textContent?.includes('REN-002') && li.hasAttribute('data-prioridade'))!
-    expect(within(ren2).getByText('Última medição')).toBeTruthy()
-    expect(within(ren2).queryByText(/É necessário verificar/)).toBeNull()
-    expect(within(ren2).getByRole('button', { name: 'Traçar ligação até REN-002' })).toBeTruthy()
-    expect(within(ren2).getByRole('button', { name: /Centralizar no mapa/ })).toBeTruthy()
-    expect(within(ren2).getByRole('link', { name: /Abrir detalhe/ })).toBeTruthy()
+    expect(await screen.findByText(/Mais prioritária agora:/)).toBeTruthy()
+    const painel = screen.getByRole('region', { name: 'Ligação até a lixeira' })
+    expect(painel.textContent).toContain('REN-001')
+    expect(painel.textContent).toContain('98% de ocupação')
+    // Sem a menção a dispositivo sem comunicação (saiu junto com o aviso dos cartões).
+    expect(painel.textContent).not.toContain('sem comunicação')
   })
 
-  describe('online ≠ medição recente (Etapa 31: nenhum critério de frescor foi inventado)', () => {
-    const FRASE = 'Estar online indica comunicação recente do dispositivo, mas não garante que a última medição seja recente.'
-    const ANTIGA = { id: 9, medido_em: '2026-10-20T10:00:00.000Z', ocupacao_pct: 88, peso_kg: null, dispositivo: { id: 1, codigo: 'ESP32-001', tipo: 'real' as const } }
-
-    it('a descrição de "Precisam de coleta" traz a frase de ressalva, e a de verificação não a repete', async () => {
-      redeDoMapa({ lixeiras, coordenadas, alertas })
-      abrir()
-      await fila()
-      expect(within(secao('Precisam de coleta')).getByText(new RegExp(FRASE.replace(/\./g, '\\.')))).toBeTruthy()
-      expect(within(secao('Precisam de coleta')).queryByText(/a ocupação é uma medição atual/)).toBeNull()
-      expect(within(secao('Precisam de verificação')).queryByText(/Estar online indica/)).toBeNull()
-    })
-
-    it('online com leitura ANTIGA fica em "coleta" (regra por conectividade mantida) e a idade da medição aparece no item', async () => {
-      redeDoMapa({ lixeiras: [resumo(2, { estado: 'atencao', ultima_leitura: ANTIGA })], coordenadas: { 2: CAMPUS }, alertas: [aberto(2, 'atencao', ANTIGA.medido_em)] })
-      abrir()
-      await fila()
-      expect(codigosDe('Precisam de coleta')).toEqual(['REN-002'])
-      const item = within(secao('Precisam de coleta')).getAllByRole('listitem').find((li) => li.hasAttribute('data-prioridade'))!
-      expect(within(item).getByText('Última medição')).toBeTruthy()
-      expect(within(item).getByText('88%')).toBeTruthy()
-      // A idade da medição (medido_em) é exibida, não o instante de contato: <time dateTime="medido_em">.
-      const tempos = Array.from(item.querySelectorAll('time')).map((t) => t.getAttribute('datetime'))
-      expect(tempos).toContain(ANTIGA.medido_em)
-      // Nenhuma nova classificação: sem aviso de verificação.
-      expect(within(item).queryByText(/É necessário verificar/)).toBeNull()
-    })
-  })
-
-  it('grupo vazio diz isso em vez de sumir: só verificação → "Nenhum ponto com comunicação recente precisa de coleta agora."', async () => {
-    redeDoMapa({ lixeiras: [lixeiras[0]!], coordenadas: { 1: CAMPUS }, alertas: [alertas[0]!] })
+  it('simulado: o selo Simulado marca o cartão na lista única', async () => {
+    redeDoMapa({ lixeiras: [resumo(1, { origem: 'simulado', estado: 'atencao', conectividade: 'offline' })], coordenadas: { 1: CAMPUS }, alertas: [aberto(1, 'atencao', t)] })
     abrir()
-    await fila()
-    expect(within(secao('Precisam de coleta')).getByText('Nenhum ponto com comunicação recente precisa de coleta agora.')).toBeTruthy()
-    expect(codigosDe('Precisam de verificação')).toEqual(['REN-001'])
-  })
-
-  it('o painel explica a regra em linguagem simples, sem prometer rota', async () => {
-    redeDoMapa({ lixeiras, coordenadas, alertas })
-    abrir()
-    await fila()
-    expect(screen.getByText(/da maior ocupação para a menor, separados entre os que têm comunicação recente \(coleta\) e os que precisam de verificação no local/)).toBeTruthy()
-    expect(screen.getByText(/É uma ordem de leitura, não uma rota de coleta/)).toBeTruthy()
+    const item = entradas(await fila())[0]!
+    expect(within(item).getByText('Simulado')).toBeTruthy()
+    expect(within(item).queryByText(/Dados simulados/)).toBeNull()
   })
 })

@@ -193,7 +193,7 @@ function ResultadoDoEnvioCartao({ resultado, lixeiraId, codigo, resolucao }: { r
         <Item rotulo="Distância" valor={`${leitura.distancia_mm} mm`} />
       </dl>
       {!leitura.exata && (
-        <p className="flex gap-2 rounded-lg border border-status-atencao bg-status-atencao/15 px-3 py-2.5 text-[13px] leading-relaxed text-atencao-fg">
+        <p className="flex gap-2 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 px-3 py-2.5 text-[13px] leading-relaxed text-atencao-fg">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
             <strong className="font-semibold">Ocupação aproximada.</strong> A geometria desta lixeira (cada milímetro vale {resolucao.toLocaleString('pt-BR')} ponto percentual) não permite exatamente {leitura.ocupacao_pedida} %: o

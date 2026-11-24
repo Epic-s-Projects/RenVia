@@ -56,6 +56,11 @@ function Corpo({
   const pendente = edicao ? renomear.isPending : criacao.pendente
   const erro = (campo: string) => locais[campo] ?? erroDoCampo(erroServidor, campo)
 
+  // Texto e estado do botão de criação, num lugar só. Só o tipo REAL emite token; sem tipo escolhido ainda
+  // não sabemos o que será criado, então o texto é neutro e o botão fica desabilitado.
+  const rotuloCriar = tipo === 'real' ? 'Criar e emitir token' : 'Criar dispositivo'
+  const semTipo = !edicao && !tipo
+
   async function enviar(evento: FormEvent) {
     evento.preventDefault()
     if (pendente) return
@@ -95,7 +100,9 @@ function Corpo({
             ? 'Só o código pode mudar. O tipo e a organização ficam como foram criados.'
             : tipo === 'simulado'
               ? 'Cria o dispositivo simulado. Nenhum token é mostrado: o Simulador manual do dashboard usa a sua sessão.'
-              : 'Cria o dispositivo e emite o token que ele usa para autenticar. O token aparece uma única vez.'}
+              : tipo === 'real'
+                ? 'Cria o dispositivo e emite o token que ele usa para autenticar. O token aparece uma única vez.'
+                : 'Informe o código e escolha o tipo do dispositivo. O que acontece na criação depende do tipo.'}
         </DialogDescription>
       </DialogHeader>
       <DialogBody className="space-y-4">
@@ -128,8 +135,8 @@ function Corpo({
         <Button type="button" variant="outline" onClick={aoFechar} disabled={pendente}>
           Cancelar
         </Button>
-        <Button type="submit" variant="cta" disabled={pendente}>
-          {pendente ? 'Salvando…' : edicao ? 'Salvar código' : tipo === 'simulado' ? 'Criar dispositivo' : 'Criar e emitir token'}
+        <Button type="submit" variant="cta" disabled={pendente || semTipo}>
+          {pendente ? 'Salvando…' : edicao ? 'Salvar código' : rotuloCriar}
         </Button>
       </DialogFooter>
     </form>

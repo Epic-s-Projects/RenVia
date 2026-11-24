@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { Link } from 'react-router'
-import { BellRing, CircleOff, RadioTower } from 'lucide-react'
+import { BellRing, CircleOff } from 'lucide-react'
 import type { LixeiraResumo } from '@/api/tipos'
 import {
   BarraOcupacao,
@@ -11,7 +11,6 @@ import {
 } from '@/components/dominio/indicadores'
 import { useNumeroAnimado } from '@/lib/animacao'
 import { cn } from '@/lib/utils'
-import { emAlertaSemComunicacao } from '../apresentacao'
 import { TEXTO_AGUARDANDO, valorOperacional, visaoOcupacao } from '../ocupacao'
 import { RotuloOcupacao } from './OcupacaoOperacional'
 
@@ -21,7 +20,6 @@ import { RotuloOcupacao } from './OcupacaoOperacional'
  */
 export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrganizacao }: { lixeira: LixeiraResumo; mostrarOrganizacao: boolean }) {
   const { ultima_leitura: leitura, dispositivo } = lixeira
-  const alertaSemComunicacao = emAlertaSemComunicacao(lixeira)
   const simulado = lixeira.origem === 'simulado'
   // Etapa 35: o valor grande é a ocupação OPERACIONAL (calculada pelo Laravel), não a última medição.
   const visao = visaoOcupacao(lixeira)
@@ -34,7 +32,6 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
         'group relative flex flex-col rounded-xl bg-card p-4 shadow-cartao transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-cartao-hover sm:p-5',
         // Origem pela FORMA: simulado tem borda tracejada; real, borda sólida e marcada.
         simulado ? 'border border-dashed border-marca-suave/40' : lixeira.origem === 'real' ? 'border border-forte/35' : 'border border-border',
-        alertaSemComunicacao && 'border-solid border-barra-critico/70 ring-2 ring-status-critico/45',
         !lixeira.ativo && 'bg-muted/60',
       )}
     >
@@ -76,13 +73,6 @@ export const CartaoLixeira = memo(function CartaoLixeira({ lixeira, mostrarOrgan
 
       <BarraOcupacao className="mt-3" valor={operacional} estado={lixeira.estado} rotuloSemValor={visao.tipo === 'aguardando' ? TEXTO_AGUARDANDO : undefined} />
       <RotuloOcupacao visao={visao} className="mt-1.5" />
-
-      {alertaSemComunicacao && (
-        <p className="mt-3 flex items-start gap-1.5 rounded-md bg-status-critico/15 px-2.5 py-1.5 text-xs leading-snug font-medium text-critico-fg">
-          <RadioTower className="mt-px size-3.5 shrink-0" aria-hidden />
-          Sem comunicação: o nível real pode ser maior que o último medido.
-        </p>
-      )}
 
       <footer className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/70 pt-3 text-xs">
         <IndicadorConectividade dispositivo={dispositivo} />

@@ -22,8 +22,8 @@ use Illuminate\Validation\ValidationException;
  * Administração de dispositivos pelo usuário (Etapa 20). NÃO confundir com
  * App\Http\Controllers\Api\V1\DispositivoController, que é o GET /dispositivo do PRÓPRIO dispositivo.
  *
- * - GET   /api/v1/dispositivos               lista (admin e operador, isolada por organização)
- * - GET   /api/v1/dispositivos/{id}          detalhe
+ * - GET   /api/v1/dispositivos               lista (SÓ admin, isolada por organização; operador: 403)
+ * - GET   /api/v1/dispositivos/{id}          detalhe (SÓ admin; operador: 403)
  * - POST  /api/v1/dispositivos               criar + emitir a credencial inicial (só admin)
  * - PATCH /api/v1/dispositivos/{id}          código
  * - POST  /api/v1/dispositivos/{id}/ativar   / desativar (desativado: a API do dispositivo responde 403)
@@ -43,6 +43,8 @@ class DispositivoController extends Controller
 {
     public function listar(ListarDispositivosRequest $request): JsonResponse
     {
+        Gate::authorize('viewAny', Dispositivo::class);
+
         $consulta = Dispositivo::visivelPara($request->user())
             ->with('organizacao:id,nome')
             ->orderBy('dispositivos.codigo')
@@ -66,6 +68,9 @@ class DispositivoController extends Controller
 
     public function mostrar(Request $request, int $id): JsonResponse
     {
+        // Antes da busca, como em UsuarioController: o operador recebe 403 mesmo para um id que não existe
+        // ou é de outra organização (nada sobre a existência do registro).
+        Gate::authorize('viewAny', Dispositivo::class);
         $dispositivo = $this->buscar($request, $id);
         Gate::authorize('view', $dispositivo);
 

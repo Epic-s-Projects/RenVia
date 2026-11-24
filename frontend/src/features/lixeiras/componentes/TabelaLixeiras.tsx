@@ -1,10 +1,8 @@
 import { Link } from 'react-router'
 import { memo } from 'react'
-import { RadioTower } from 'lucide-react'
 import type { LixeiraResumo } from '@/api/tipos'
 import { BarraOcupacao, IndicadorConectividade, SeloEstado, SeloOrigem, TempoRelativo } from '@/components/dominio/indicadores'
 import { cn } from '@/lib/utils'
-import { emAlertaSemComunicacao } from '../apresentacao'
 import { TEXTO_AGUARDANDO, valorOperacional, visaoOcupacao } from '../ocupacao'
 import { RotuloOcupacao } from './OcupacaoOperacional'
 
@@ -34,11 +32,10 @@ export function TabelaLixeiras({ lixeiras, mostrarOrganizacao }: { lixeiras: Lix
 }
 
 const Linha = memo(function Linha({ lixeira: l, mostrarOrganizacao }: { lixeira: LixeiraResumo; mostrarOrganizacao: boolean }) {
-  const alerta = emAlertaSemComunicacao(l)
   const visao = visaoOcupacao(l)
   const operacional = valorOperacional(visao)
   return (
-    <tr className={cn('border-b border-border/70 transition-colors last:border-0 hover:bg-tinta-fraca/80', !l.ativo && 'text-muted-foreground', alerta && 'bg-status-critico/[0.07]')}>
+    <tr className={cn('border-b border-border/70 transition-colors last:border-0 hover:bg-tinta-fraca/80', !l.ativo && 'text-muted-foreground')}>
       <td className="py-3 pr-3 pl-5">
         <div className="flex items-center gap-2">
           <Link
@@ -78,15 +75,7 @@ const Linha = memo(function Linha({ lixeira: l, mostrarOrganizacao }: { lixeira:
         <SeloEstado estado={l.estado} />
       </td>
       <td className="px-3 text-[13px]">
-        <div className="flex flex-col items-start gap-0.5">
-          <IndicadorConectividade dispositivo={l.dispositivo} />
-          {alerta && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-critico-fg">
-              <RadioTower className="size-3" aria-hidden />
-              nível pode ter subido
-            </span>
-          )}
-        </div>
+        <IndicadorConectividade dispositivo={l.dispositivo} />
       </td>
       <td className="px-3">
         <SeloOrigem origem={l.origem} codigoDispositivo={l.dispositivo?.codigo} />

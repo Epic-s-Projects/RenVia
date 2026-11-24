@@ -1,42 +1,33 @@
 import type { Alerta, LixeiraResumo, Origem, SeveridadeAlerta } from '@/api/tipos'
 import { type ConectividadeOuSem, conectividadeDe } from '@/features/lixeiras/apresentacao'
+import { type VisaoOcupacao, valorOperacional, visaoOcupacao } from '@/features/lixeiras/ocupacao'
 
 /**
- * Fila de PRIORIDADES DE COLETA (Etapa 25; ordenação por ocupação e dois grupos na Etapa 31). Funções puras
- * sobre dados que a API já entrega: a listagem de lixeiras e os alertas ABERTOS.
+ * Fila de PRIORIDADES DE COLETA (Etapa 25; ordenação por ocupação na Etapa 31; UMA lista só na Etapa 36).
+ * Funções puras sobre dados que a API já entrega: a listagem de lixeiras e os alertas ABERTOS.
  *
  * O que ela É: uma ordem de leitura dos pontos que têm alerta aberto. O que NÃO é: rota, trajeto,
  * sequência de paradas, ETA ou distância (nada disso existe no RenVia). Não inventa urgência: sem
  * alerta aberto, a fila é vazia.
  *
- * ELEGIBILIDADE (inalterada): só entra quem tem alerta ABERTO de nível atenção ou crítico. Alertas
- * já RESOLVIDOS nunca entram: o histórico não vira demanda. Uma lixeira cheia sem alerta aberto fica de fora.
- * UMA entrada por lixeira: atenção e crítico são episódios independentes (CLAUDE.md §12.1); a lixeira com
- * os dois abertos aparece UMA vez, com prioridade CRÍTICO, e os dois alertas ficam como contexto.
+ * ELEGIBILIDADE (inalterada): só entra quem tem alerta ABERTO de nível atenção ou crítico, como o Laravel
+ * informou (a tela nunca reavalia alerta pela ocupação: a histerese mantém um alerta aberto abaixo do limiar
+ * de abertura). Alertas RESOLVIDOS nunca entram. UMA entrada por lixeira: atenção e crítico são episódios
+ * independentes (CLAUDE.md §12.1); a lixeira com os dois abertos aparece UMA vez, com prioridade CRÍTICO.
  *
- * DOIS GRUPOS (Etapa 31), pela MESMA regra de antes (`precisaVerificar`: conectividade diferente de online):
- *  - coleta: dispositivo com COMUNICAÇÃO recente (`ultimo_contato_em`). Isto NÃO garante que a última
- *    medição (`medido_em`) seja recente: a listagem não traz o intervalo de envio nem um critério de frescor
- *    da medição, e nenhum foi inventado (Etapa 31). A idade da medição é mostrada em cada item;
- *  - verificacao: dispositivo offline, que nunca comunicou ou ausente; a ocupação mostrada é a ÚLTIMA
- *    CONHECIDA, de antes do silêncio, e nunca se apresenta como medição atual.
+ * UMA LISTA (Etapa 36): a conectividade NÃO separa mais a fila. Online ou offline, a lixeira com alerta
+ * aberto está na mesma lista; a conectividade é informação do item, e quem está offline (ou sem
+ * dispositivo, ou nunca comunicou) ganha um aviso de que a ocupação pode estar desatualizada
+ * (`semComunicacaoRecente`).
  *
- * ORDEM (determinística; um comparador só, usado pelos dois grupos):
- *  1. grupo: coleta antes de verificação;
- *  2. maior ocupação da última medição primeiro; SEM leitura por último (nunca vira 0 %);
- *  3. alerta aberto mais antigo: o `aberto_em` do alerta de MAIOR severidade da lixeira (desde quando ela
- *     está naquele nível), que é o `medido_em` da leitura que abriu o alerta (a 1ª a atingir o limiar desde a Etapa 34; nos alertas
- *    anteriores, a 3ª, do debounce de 3 que existia até a Etapa 33);
- *  4. código da lixeira (ordem natural: REN-2 antes de REN-10);
- *  5. id (estável; o código só é único dentro da organização, e a fila nunca mistura organizações).
- * A severidade NÃO é critério de ordem desde a Etapa 31 (a ocupação a acompanha de perto); ela continua
- * visível em cada entrada.
+ * ORDEM (determinística):
+ *  1. maior OCUPAÇÃO OPERACIONAL (a do Laravel, `ocupacao_operacional.valor_pct`, Etapa 35) primeiro;
+ *     sem valor numérico (aguardando confirmação, sem leitura) por último, NUNCA como 0 %;
+ *  2. alerta aberto mais antigo: o `aberto_em` do alerta de MAIOR severidade da lixeira;
+ *  3. código da lixeira (ordem natural: REN-2 antes de REN-10);
+ *  4. id (estável; o código só é único dentro da organização, e a fila nunca mistura organizações).
+ * A severidade NÃO é critério de ordem; continua visível em cada entrada.
  */
-
-/** Em que grupo operacional a entrada está (Etapa 31). */
-export type GrupoFila = 'coleta' | 'verificacao'
-
-const GRUPOS: readonly GrupoFila[] = ['coleta', 'verificacao']
 
 const PESO: Record<SeveridadeAlerta, number> = { critico: 2, atencao: 1 }
 
@@ -49,32 +40,30 @@ export interface ItemFila {
   /** `aberto_em` do alerta de maior severidade (o mais antigo, se houver mais de um). */
   abertoDesde: string
   origem: Origem
-  /** Ocupação da ÚLTIMA MEDIÇÃO conhecida (pode ser antiga). `null` = sem leitura: nunca 0 %. */
+  /** Ocupação OPERACIONAL numérica, como o Laravel a calculou (Etapa 35). `null` = não confirmada ou sem leitura: nunca 0 %. */
   ocupacao: number | null
+  /** Como a ocupação deve ser lida (medida, esvaziada, aguardando confirmação, sem leitura). */
+  visao: VisaoOcupacao
   /** `medido_em` da última medição (relógio do dispositivo), NÃO o instante de recebimento. */
   medidoEm: string | null
   /** `null` só se a lixeira ainda não está na listagem (corrida entre as duas consultas). */
   conectividade: ConectividadeOuSem | null
   /**
    * Sem comunicação recente: dispositivo offline, que nunca comunicou, ou ausente. O alerta continua na
-   * fila (a prioridade não se perde), mas a ocupação mostrada é a de antes do silêncio: precisa de
-   * verificação no local, não de confiança no número.
+   * fila (a prioridade não se perde), mas a ocupação mostrada pode estar desatualizada.
    */
-  precisaVerificar: boolean
-  /** `verificacao` se `precisaVerificar`, senão `coleta`. Derivado: nunca é uma segunda regra. */
-  grupo: GrupoFila
+  semComunicacaoRecente: boolean
   resumo: LixeiraResumo | null
 }
 
 const porCodigo = (a: string, b: string) => a.localeCompare(b, 'pt-BR', { numeric: true })
 
 /**
- * A regra única de coleta × verificação: sem comunicação recente (offline, nunca comunicou, sem dispositivo) =
- * verificação. `null` (a lixeira ainda não está na listagem) não é afirmado como verificação. Usada pela fila E
- * pelo painel da ligação, para nunca existirem duas versões da regra.
+ * Sem comunicação recente (offline, nunca comunicou, sem dispositivo). `null` (a lixeira ainda não está na
+ * listagem) não é afirmado como sem comunicação. Usada pela fila E pelo painel da ligação: uma regra só.
  */
-export function grupoDe(conectividade: ConectividadeOuSem | null): GrupoFila {
-  return conectividade !== null && conectividade !== 'online' ? 'verificacao' : 'coleta'
+export function semComunicacaoRecente(conectividade: ConectividadeOuSem | null): boolean {
+  return conectividade !== null && conectividade !== 'online'
 }
 
 function abertos(alertas: readonly Alerta[]): Alerta[] {
@@ -103,26 +92,25 @@ export function montarFila(lixeiras: readonly LixeiraResumo[], alertasAbertos: r
     const principal = alertas[0]!
     const resumo = resumos.get(id) ?? null
     const conectividade = resumo ? conectividadeDe(resumo) : null
+    const visao: VisaoOcupacao = resumo ? visaoOcupacao(resumo) : { tipo: 'sem_leitura' }
 
-    const grupo = grupoDe(conectividade)
     itens.push({
       lixeira: { id, codigo: resumo?.codigo ?? principal.lixeira.codigo, descricao: resumo?.descricao ?? principal.lixeira.descricao },
       prioridade: principal.severidade,
       alertas,
       abertoDesde: principal.aberto_em,
       origem: resumo?.origem ?? principal.lixeira.origem,
-      ocupacao: resumo?.ultima_leitura?.ocupacao_pct ?? null,
+      ocupacao: valorOperacional(visao),
+      visao,
       medidoEm: resumo?.ultima_leitura?.medido_em ?? null,
       conectividade,
-      precisaVerificar: grupo === 'verificacao',
-      grupo,
+      semComunicacaoRecente: semComunicacaoRecente(conectividade),
       resumo,
     })
   }
 
   return itens.sort(
     (a, b) =>
-      GRUPOS.indexOf(a.grupo) - GRUPOS.indexOf(b.grupo) ||
       (b.ocupacao ?? -1) - (a.ocupacao ?? -1) ||
       Date.parse(a.abertoDesde) - Date.parse(b.abertoDesde) ||
       porCodigo(a.lixeira.codigo, b.lixeira.codigo) ||
@@ -130,17 +118,10 @@ export function montarFila(lixeiras: readonly LixeiraResumo[], alertasAbertos: r
   )
 }
 
-/** Separa a fila já ordenada nos dois grupos, preservando a ordem. */
-export function dividirFila(fila: readonly ItemFila[]): Record<GrupoFila, ItemFila[]> {
-  return { coleta: fila.filter((i) => i.grupo === 'coleta'), verificacao: fila.filter((i) => i.grupo === 'verificacao') }
-}
-
 /**
- * O destino PRIORITÁRIO: o primeiro de "Precisam de coleta" ou, se esse grupo está vazio, o primeiro de
- * "Precisam de verificação". Recebe a fila inteira (sem os filtros da tela): "o mais prioritário" não
- * muda porque alguém filtrou a visualização. `null` = fila vazia.
+ * O destino PRIORITÁRIO: o primeiro da fila. Recebe a fila inteira (sem os filtros da tela): "o mais
+ * prioritário" não muda porque alguém filtrou a visualização. `null` = fila vazia.
  */
 export function destinoPrioritario(fila: readonly ItemFila[]): ItemFila | null {
-  const { coleta, verificacao } = dividirFila(fila)
-  return coleta[0] ?? verificacao[0] ?? null
+  return fila[0] ?? null
 }

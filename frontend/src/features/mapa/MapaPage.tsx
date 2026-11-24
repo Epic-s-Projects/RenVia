@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ListOrdered, LocateFixed, MapPin, MapPinOff, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
+import { LocateFixed, MapPin, MapPinOff, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Conectividade, EstadoLixeira, Origem } from '@/api/tipos'
 import { Moldura } from '@/components/dominio/Moldura'
@@ -372,7 +372,7 @@ export function MapaPage() {
       )}
 
       {localizacoes.falhas > 0 && (
-        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-status-atencao bg-status-atencao/15 px-3.5 py-2.5 text-[13px] text-atencao-fg">
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-l-4 border-status-atencao bg-status-atencao/20 px-3.5 py-2.5 text-[13px] text-atencao-fg">
           <TriangleAlert className="size-4 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 basis-56">
             Não foi possível obter a localização de <strong className="tabular-nums">{localizacoes.falhas}</strong> {localizacoes.falhas === 1 ? 'lixeira' : 'lixeiras'}. Elas não aparecem no mapa
@@ -501,10 +501,6 @@ export function MapaPage() {
 
           {painel === 'prioridades' ? (
             <section aria-label="Prioridades de coleta">
-              <p className="mb-3 flex items-start gap-1.5 text-[13px] leading-relaxed text-muted-foreground">
-                <ListOrdered className="mt-0.5 size-4 shrink-0" aria-hidden />
-                Pontos com alerta aberto, da maior ocupação para a menor, separados entre os que têm comunicação recente (coleta) e os que precisam de verificação no local. É uma ordem de leitura, não uma rota de coleta.
-              </p>
               {alertas.isPending ? (
                 <Skeleton className="h-40 rounded-xl" />
               ) : alertas.isError && !alertas.data ? (

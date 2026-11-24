@@ -35,10 +35,12 @@ describe('navegação por papel (esconder item não é autorização, mas evita 
     expect(rotulos('superadmin')).not.toContain('Usuários')
   })
 
-  it('admin e operador mantêm o menu operacional (dispositivos: operador só lê)', () => {
+  it('admin e operador mantêm o monitoramento; Dispositivos é só do admin', () => {
     for (const p of ['admin', 'operador'] as const) {
-      expect(rotulos(p)).toEqual(expect.arrayContaining(['Lixeiras', 'Alertas', 'Dispositivos']))
+      expect(rotulos(p)).toEqual(expect.arrayContaining(['Lixeiras', 'Alertas', 'Mapa']))
     }
+    expect(rotulos('admin')).toContain('Dispositivos')
+    expect(rotulos('operador')).not.toContain('Dispositivos')
   })
 
   it('as telas administrativas deixaram de ser "em breve"', () => {

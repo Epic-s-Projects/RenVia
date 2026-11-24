@@ -102,7 +102,7 @@ O frontend **não calcula ocupação, não decide alertas e não decide permiss�
 |---|---|---|
 | `superadmin` | Organizações (cadastro institucional e administrador inicial); troca da própria senha | `components/layout/navegacao.ts`, `features/auth/permissoes.ts` |
 | `admin` | Lixeiras (lista, detalhe, criar/editar), Alertas, Mapa, Dispositivos, Usuários, Simulador | idem |
-| `operador` | Lixeiras (só leitura), Alertas (reconhecer), Mapa, Dispositivos (só leitura), coletas manuais | idem |
+| `operador` | Lixeiras (só leitura), Alertas (reconhecer), Mapa, coletas manuais (sem Dispositivos: o menu, a rota e o `GET /dispositivos` são só do admin) | idem |
 | sem sessão | Login | `app/rotas.tsx` |
 | conta com senha temporária | só a tela "Crie sua senha pessoal" | `features/auth/guardas.tsx` |
 
@@ -768,7 +768,7 @@ Como a listagem é montada (arquivo `LixeirasPage.tsx`, **Implementado**):
 - carrega **todas** as lixeiras (até 20 páginas de 100) e **filtra, busca e ordena no navegador** (`apresentacao.ts`: `filtrar`, `ordenar`, `resumir`). **Justificativa documentada** (`consulta.ts`, `CLAUDE.md` §16): a API não tem busca textual, e os contadores do resumo precisam do conjunto inteiro; com ~20 lixeiras é uma requisição. **Gatilho:** acima de algumas centenas de lixeiras, passar a usar os filtros do servidor.
 - **os filtros ficam na URL** (`useSearchParams`: `?estado=critico&comunicacao=offline&busca=...&ordem=ocupacao&visao=lista`): recarregar ou compartilhar o link mantém o recorte;
 - **ordem "Prioridade"** (padrão): crítico sem comunicação, crítico, atenção sem comunicação, atenção, normal; dentro de cada grupo, maior ocupação primeiro (sem leitura por último), empate pelo código. É uma ordem de leitura da tela, não uma rota de coleta (`apresentacao.ts`, `porPrioridade`).
-- **"em alerta e sem comunicação"** (`emAlertaSemComunicacao`) é destacado como o caso mais grave: ninguém sabe se a lixeira piorou.
+- **"em alerta e sem comunicação"** (`emAlertaSemComunicacao`) sobe na ordem da listagem (caso mais grave: ninguém sabe se a lixeira piorou). Desde a **Etapa 37** não há banner vermelho nem aviso no cartão ou na tabela: o cartão mostra o Offline e "Leitura há N dias".
 
 Detalhe da lixeira (`DetalheLixeiraPage.tsx`):
 
@@ -823,7 +823,7 @@ O maior diretório (37 arquivos versionados: 21 de código, incluindo `mapa.css`
 | `pontos.ts` | Junta a listagem com as coordenadas; três situações de localização (`localizada`, `sem_localizacao`, `desconhecida`) |
 | `consulta.ts` | `useTodosAlertasAbertos` (todas as páginas) e `useLocalizacoes` (derivado da listagem, sem consulta própria) |
 | `localizacao.ts`, `coordenadas.ts` | Regras de coordenada: faixas, 6 casas, sentinela (0, 0), enquadramento |
-| `prioridades.ts`, `PrioridadesColeta.tsx` | Fila de prioridades em dois grupos |
+| `prioridades.ts`, `PrioridadesColeta.tsx` | Fila de prioridades (lista única) |
 | `ligacao.ts`, `distancia.ts`, `PainelLigacao.tsx` | Ligação indicativa e distância (Haversine) |
 | `SeletorLocalizacao.tsx` | Escolher coordenada (clique, arraste, digitação), em dois modos: `edicao` e `selecao` |
 | `useSaudeDosTiles.ts`, `saudeTiles.tsx` | Aviso quando os tiles do OpenStreetMap falham |
@@ -1081,7 +1081,7 @@ Arquivos: `features/lixeiras/LixeirasPage.tsx`, `consulta.ts`, `apresentacao.ts`
 6. Cada cartão tem um `Link` para `/lixeiras/{id}`.
 
 Pontos para defender:
-- **Estado ≠ conectividade.** `SeloEstado` (alertas) e `IndicadorConectividade` (`ultimo_contato_em`) são independentes; "em alerta e sem comunicação" ganha destaque (`emAlertaSemComunicacao`).
+- **Estado ≠ conectividade.** `SeloEstado` (alertas) e `IndicadorConectividade` (`ultimo_contato_em`) são independentes; "em alerta e sem comunicação" só influencia a ordem (`emAlertaSemComunicacao`; sem banner, Etapa 37).
 - **`ultima_leitura: null` → "Sem leitura"**, nunca 0 %.
 - **Origem real × simulado** aparece pela **forma** do selo.
 - A API devolve o **estado já calculado** (a partir de alertas com histerese; desde a Etapa 34, uma leitura basta para abrir ou fechar); o frontend não deriva estado da ocupação.
@@ -1200,23 +1200,18 @@ Arquivos: `mapa/MapaPage.tsx`, `consulta.ts`, `pontos.ts`, `marcador.ts`, `MapaL
 
 **2. Marcadores.** `pinosDe` (`pontos.ts`) transforma a listagem em pinos **só das lixeiras com localização**. O par exato **(0, 0)** é a **sentinela** "localização não cadastrada" (as colunas no banco são NOT NULL): **nunca vira marcador**; a lixeira vai para a lista "Lixeiras sem localização". Cada lixeira tem três situações (`localizada`, `sem_localizacao`, `desconhecida`); a terceira (a resposta não trouxe coordenadas numéricas) **não** é tratada como "sem localização", porque isso afirmaria o que não se verificou. O marcador (`marcador.ts`, `mapa.css`) usa **três linguagens**: forma + cor = estado (círculo, quadrado, octógono), anel sólido ou tracejado = origem (real ou simulado), selinho no canto = conectividade; a ocupação da última medição fica no centro (`–` sem leitura, nunca 0 %); o rótulo completo vai em texto dentro do marcador para leitor de tela ("REN-001 · Crítico · 95 % · Offline · Real").
 
-**3. Fila de prioridades** (`prioridades.ts`, função `montarFila`). **Elegibilidade (inalterada desde a Etapa 25):** só entra quem tem **alerta aberto** de atenção ou crítico; uma entrada por lixeira (crítico e atenção da mesma lixeira viram uma entrada crítica com os dois alertas); alertas resolvidos nunca entram; lixeira cheia **sem alerta aberto** fica de fora. Desde a **Etapa 31** (**Decisão documentada**, `CLAUDE.md` §16), a fila tem **dois grupos**, por **conectividade** (`grupoDe`):
+**3. Fila de prioridades** (`prioridades.ts`, função `montarFila`). **Elegibilidade (inalterada desde a Etapa 25):** só entra quem tem **alerta aberto** de atenção ou crítico, como o Laravel informou (a tela nunca reavalia alerta pela ocupação: a histerese mantém um alerta aberto abaixo do limiar); uma entrada por lixeira (crítico e atenção da mesma lixeira viram uma entrada crítica com os dois alertas); alertas resolvidos nunca entram; lixeira cheia **sem alerta aberto** fica de fora. Desde a **Etapa 36** a fila é **uma lista só**, "Prioridades de coleta — X lixeiras" (as duas seções da Etapa 31 foram unificadas; `CLAUDE.md` §15, item 36).
 
-| Grupo | Quem entra | O que a ocupação mostrada significa |
-|---|---|---|
-| **Precisam de coleta** | Dispositivo **online**: com **comunicação** recente | A última medição conhecida |
-| **Precisam de verificação** | Dispositivo **offline**, que **nunca comunicou**, ou sem dispositivo | A **última ocupação registrada**, de antes do silêncio; **nunca** apresentada como medição atual |
+**Ordem (um comparador só):** maior **ocupação operacional** (`ocupacao_operacional.valor_pct`, calculada pelo Laravel, Etapa 35) primeiro; sem valor numérico (aguardando confirmação, sem leitura) por último, **nunca** como 0 %; depois o alerta aberto mais antigo (`aberto_em`), o código (ordem natural: REN-2 antes de REN-10) e o `id`. A severidade não é critério de ordem (continua visível). **Conectividade não separa a lista:** fica em cada cartão, e dispositivo offline, que nunca comunicou ou ausente ganha o aviso curto "A ocupação pode estar desatualizada" (`semComunicacaoRecente`).
 
-Dentro de cada grupo (um comparador só): **maior ocupação** primeiro (sem leitura por último, nunca vira 0 %), depois o alerta aberto mais antigo (`aberto_em`), depois o código (ordem natural: REN-2 antes de REN-10) e por fim o `id`. A **severidade deixou de ser critério de ordem** (continua visível em cada entrada).
-
-> **Comunicação recente × última medição.** "Online" vem de `ultimo_contato_em` (o **relógio do servidor** na última requisição autenticada do dispositivo) e **não** garante que a **última medição** (`medido_em`, o relógio do **dispositivo**) seja recente: um dispositivo pode estar online e a última leitura registrada ser antiga. **Limitação conhecida e decisão da equipe (alternativa A, 18/11/2026; `CLAUDE.md` §16, Etapa 31):** manter a classificação por conectividade, e a tela **diz isso**: "Estar online indica comunicação recente do dispositivo, mas não garante que a última medição seja recente" (descrição do grupo em `PrioridadesColeta.tsx`); o painel da ligação rotula "Última medição", nunca "Recente". Não foi inventado nenhum limite de frescor (como 24 h): a listagem não traz o intervalo de envio, o fator 3× mede contato e não idade da medição, e a estratégia de relógio do ESP32 está em aberto (`CLAUDE.md` §11.3). **Pendência (backend, não implementar antes da decisão):** um critério de frescor de `medido_em` calculado no servidor.
+> **Comunicação recente × última medição.** "Online" vem de `ultimo_contato_em` e não garante que a última medição (`medido_em`) seja recente. Não foi inventado nenhum limite de frescor; a idade da medição aparece em cada cartão. **Pendência (backend, não implementar antes da decisão):** um critério de frescor de `medido_em` calculado no servidor (`CLAUDE.md` §16, Etapa 31).
 
 É uma **ordem de leitura**, não uma rota, trajeto, sequência de paradas ou ETA.
 
 **4. Ligação indicativa** (`ligacao.ts`, `distancia.ts`, `PainelLigacao.tsx`, camadas em `MapaLeaflet.tsx`):
 
 1. A pessoa escolhe um **ponto de partida** (botão "Selecionar ponto de partida" e um clique no mapa; alternativa de teclado "Usar o centro do mapa"; `Esc` cancela).
-2. Escolhe o **destino**: "Traçar ligação até a mais prioritária" (o primeiro de "Precisam de coleta" ou, sem coleta, o primeiro de "Precisam de verificação", usando a fila **inteira**, sem os filtros da tela) ou "Traçar ligação" em qualquer entrada da fila.
+2. Escolhe o **destino**: "Traçar ligação até a mais prioritária" (o primeiro da lista de prioridades, usando a fila **inteira**, sem os filtros da tela) ou "Traçar ligação" em qualquer entrada da fila.
 3. `montarLigacao(origem, destino)` só devolve algo com **duas coordenadas válidas**; `distanciaEmLinhaRetaM` aplica a **fórmula de Haversine** (distância sobre a esfera, raio médio da Terra 6.371.008,8 m).
 4. `MapaLeaflet` desenha **uma `Polyline` de exatamente dois pontos**: tracejada (`dashArray="10 9"`, roxa com halo branco), com o rótulo "N m em linha reta" (formatado por `formatarDistancia`: metro inteiro abaixo de 1 km, "1,2 km" acima).
 5. O aviso **"Ligação indicativa: esta linha mostra a direção até a lixeira, mas não representa um percurso pelas ruas ou caminhos do campus."** aparece **sempre** junto das informações.
@@ -1396,7 +1391,7 @@ Veja a seção 15. **Alternativa:** testar só manualmente. *Trade-off:* manual 
 | `src/features/organizacoes/OrganizacoesPage.tsx` | Institucional (superadmin) | Ao explicar administrador inicial |
 | `src/features/simulacao/SimulacaoPage.tsx` | Simulador manual | Fluxo 13.6 |
 | `src/features/mapa/MapaPage.tsx` | Orquestra o mapa | Fluxo 13.7 |
-| `src/features/mapa/prioridades.ts` | Fila em dois grupos | Fluxo 13.7 |
+| `src/features/mapa/prioridades.ts` | Fila em lista única | Fluxo 13.7 |
 | `src/features/mapa/ligacao.ts`, `distancia.ts` | Ligação indicativa e Haversine | Fluxo 13.7 |
 | `src/features/mapa/MapaLeaflet.tsx` | O mapa Leaflet | Ao explicar integração com bibliotecas de fora do React |
 | `src/features/mapa/localizacao.ts` | Sentinela (0, 0), faixas, enquadramento | Ao explicar "sem localização" |
@@ -1459,7 +1454,7 @@ Veja a seção 15. **Alternativa:** testar só manualmente. *Trade-off:* manual 
 | 3 | Dados | `features/lixeiras/consulta.ts`, `LixeirasPage.tsx`, `apresentacao.ts`, `api/mutacoes.ts` | Filtros na URL; atualização a cada 30 s | "TanStack Query: chave, invalidação, intervalo" |
 | 4 | Domínio visual | `components/dominio/indicadores.tsx`, `DetalheLixeiraPage.tsx`, `historico/serie.ts` | Estado × conectividade × origem; lacunas do gráfico | "Nunca inventar dado; três dimensões independentes" |
 | 5 | Formulários e papéis | `FormularioLixeira.tsx`, `validacao.ts`, `permissoes.ts`, `guardas.tsx` | Criar lixeira; entrar como operador e como superadmin | "Validação local é cortesia; esconder não é autorizar" |
-| 6 | Mapa e simulador | `prioridades.ts`, `ligacao.ts`, `MapaPage.tsx`, `SimulacaoPage.tsx` | Fila em dois grupos; linha tracejada; enviar 50 → 75 → 95 → 30 % | "Linha reta, não rota; uma leitura muda o alerta, histerese protege" |
+| 6 | Mapa e simulador | `prioridades.ts`, `ligacao.ts`, `MapaPage.tsx`, `SimulacaoPage.tsx` | Lista única de prioridades; linha tracejada; enviar 50 → 75 → 95 → 30 % | "Linha reta, não rota; uma leitura muda o alerta, histerese protege" |
 | 7 | Testes e temas | `test/ambiente.tsx`, `Simulacao.test.tsx`, `tema.arquitetura.test.ts`, `lib/tema.ts` | Trocar tema; `localStorage` | "Testes travam decisões" |
 
 ### Para a apresentação
@@ -1492,7 +1487,7 @@ Qualquer consulta que receba 401 `nao_autenticado` faz `app/query-client.ts` col
 Só o que **oferecer** (`permissoes.ts`, `navegacao.ts`, `ExigePapel`). Quem **autoriza** é o Laravel (middleware de papel, scopes, Policies). Se um operador chamasse a API direto, receberia 403; e toda ação do frontend trata o 403 (`api/erros.ts`). Esconder botão não é autorização.
 
 **7. Como a plataforma identifica as prioridades de coleta?**
-`features/mapa/prioridades.ts`: só entram lixeiras com **alerta aberto** (atenção ou crítico), uma entrada por lixeira, em **dois grupos**: "Precisam de coleta" (dispositivo online) e "Precisam de verificação" (offline, nunca comunicou, sem dispositivo). Em cada grupo, ordem por **maior ocupação**, depois alerta mais antigo, código e `id`. É uma ordem de leitura, não uma rota.
+`features/mapa/prioridades.ts`: só entram lixeiras com **alerta aberto** (atenção ou crítico), uma entrada por lixeira, em **uma lista** ("Prioridades de coleta"), da maior ocupação operacional para a menor (desempate: alerta mais antigo, código, `id`); online ou offline, a conectividade só aparece em cada cartão. É uma ordem de leitura, não uma rota.
 
 **8. Por que não há rota real no mapa?**
 Porque a cobertura dos caminhos internos do campus da FHO no OpenStreetMap é insuficiente: nos testes feitos no OSRM público, as rotas seguiam vias de serviço e estacionamentos e deslocavam os pontos 25 a 38 m (REN-002 → REN-008: 93 m em linha reta, 282 m de "rota"). Seria uma rota plausível e **enganosa**. Por isso há só uma **linha reta tracejada** com a distância por Haversine, e um aviso fixo ("Ligação indicativa..."). `CLAUDE.md` §16, Etapa 31; `ligacao.arquitetura.test.ts` impede a mudança sem decisão nova. Futuro: mapear os caminhos e só então rotear.

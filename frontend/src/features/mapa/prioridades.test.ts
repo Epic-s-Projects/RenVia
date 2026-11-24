@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alerta } from '@/api/tipos'
 import { alerta, lixeiraResumo } from '@/test/fabricas'
-import { destinoPrioritario, dividirFila, grupoDe, montarFila } from './prioridades'
+import { destinoPrioritario, montarFila, semComunicacaoRecente } from './prioridades'
 
 /** Alerta aberto de uma lixeira (id de alerta sequencial por teste). */
 let seq = 0
@@ -114,28 +114,28 @@ describe('fila de prioridades de coleta', () => {
   })
 
   describe('conectividade ≠ atualidade da leitura ≠ prioridade', () => {
-    it('dispositivo OFFLINE com alerta crítico: continua na fila e precisa de verificação', () => {
+    it('dispositivo OFFLINE com alerta crítico: continua na fila, sinalizado como sem comunicação recente', () => {
       const [item] = montarFila(
         [resumo(1, 'REN-001', { ocupacao: 96, conectividade: 'offline', estado: 'critico' })],
         [aberto(1, 'REN-001', 'critico', '2026-11-02T08:00:00.000Z')],
       )
       expect(item!.prioridade).toBe('critico')
       expect(item!.conectividade).toBe('offline')
-      expect(item!.precisaVerificar).toBe(true)
+      expect(item!.semComunicacaoRecente).toBe(true)
       // A ocupação continua sendo a da ÚLTIMA medição conhecida, com o instante dela.
       expect(item!.ocupacao).toBe(96)
       expect(item!.medidoEm).toBe('2026-11-02T18:45:00.000Z')
     })
 
-    it('nunca comunicou e sem dispositivo também precisam de verificação', () => {
+    it('nunca comunicou e sem dispositivo também são sinalizados como sem comunicação recente', () => {
       const nunca = montarFila([resumo(1, 'REN-001', { conectividade: 'nunca_comunicou' })], [aberto(1, 'REN-001', 'atencao', '2026-11-02T08:00:00.000Z')])
       const sem = montarFila([resumo(2, 'REN-002', { dispositivo: null, origem: 'sem_dispositivo' })], [aberto(2, 'REN-002', 'atencao', '2026-11-02T08:00:00.000Z')])
-      expect(nunca[0]!.precisaVerificar).toBe(true)
+      expect(nunca[0]!.semComunicacaoRecente).toBe(true)
       expect(sem[0]!.conectividade).toBe('sem_dispositivo')
-      expect(sem[0]!.precisaVerificar).toBe(true)
+      expect(sem[0]!.semComunicacaoRecente).toBe(true)
     })
 
-    it('dispositivo ONLINE com leitura ANTIGA: online (não precisa "verificar"), e a idade da medição vem do medido_em; fica em "coleta" porque não há critério de frescor (decisão documentada, Etapa 31)', () => {
+    it('dispositivo ONLINE com leitura ANTIGA: online (sem aviso), e a idade da medição vem do medido_em; não há critério de frescor (decisão documentada, Etapa 31)', () => {
       const antiga = lixeiraResumo({
         id: 1,
         codigo: 'REN-001',
@@ -144,21 +144,20 @@ describe('fila de prioridades de coleta', () => {
       })
       const [item] = montarFila([antiga], [aberto(1, 'REN-001', 'atencao', '2026-10-20T10:00:00.000Z')])
       expect(item!.conectividade).toBe('online')
-      expect(item!.precisaVerificar).toBe(false)
-      expect(item!.grupo).toBe('coleta')
+      expect(item!.semComunicacaoRecente).toBe(false)
       // O instante exposto é medido_em (relógio do dispositivo), nunca recebido_em: a fila nem recebe esse campo.
       expect(item!.medidoEm).toBe('2026-10-20T10:00:00.000Z')
     })
 
-    it('a conectividade decide o GRUPO, não a ocupação: um offline de 99 % fica DEPOIS de um online de 75 %', () => {
+    it('a conectividade NÃO separa a lista: um offline de 99 % vem ANTES de um online de 75 %', () => {
       const t = '2026-11-02T08:00:00.000Z'
       const fila = montarFila(
         [resumo(1, 'REN-001', { ocupacao: 99, conectividade: 'offline' }), resumo(2, 'REN-002', { ocupacao: 75, conectividade: 'online' })],
         [aberto(1, 'REN-001', 'atencao', t), aberto(2, 'REN-002', 'atencao', t)],
       )
-      expect(fila.map((i) => [i.lixeira.codigo, i.grupo])).toEqual([
-        ['REN-002', 'coleta'],
-        ['REN-001', 'verificacao'],
+      expect(fila.map((i) => [i.lixeira.codigo, i.semComunicacaoRecente])).toEqual([
+        ['REN-001', true],
+        ['REN-002', false],
       ])
     })
 
@@ -185,7 +184,7 @@ describe('fila de prioridades de coleta', () => {
     expect(item!.lixeira).toEqual({ id: 77, codigo: 'REN-077', descricao: 'Descrição REN-077' })
     expect(item!.resumo).toBeNull()
     expect(item!.conectividade).toBeNull()
-    expect(item!.precisaVerificar).toBe(false)
+    expect(item!.semComunicacaoRecente).toBe(false)
     expect(item!.ocupacao).toBeNull()
   })
 
@@ -195,11 +194,11 @@ describe('fila de prioridades de coleta', () => {
   })
 })
 
-describe('dois grupos: coleta e verificação (Etapa 31)', () => {
+describe('UMA lista de prioridades de coleta (Etapa 36)', () => {
   const t = '2026-11-02T08:00:00.000Z'
   const cenario = () => {
     const lixeiras = [
-      resumo(1, 'REN-001', { ocupacao: 98, conectividade: 'offline' }), // verificação, a mais cheia de todas
+      resumo(1, 'REN-001', { ocupacao: 98, conectividade: 'offline' }), // a mais cheia, offline
       resumo(2, 'REN-002', { ocupacao: 94, conectividade: 'online' }),
       resumo(3, 'REN-003', { ocupacao: 90, conectividade: 'online' }),
       resumo(4, 'REN-004', { ocupacao: 85, conectividade: 'online' }),
@@ -211,32 +210,33 @@ describe('dois grupos: coleta e verificação (Etapa 31)', () => {
     return { lixeiras, alertas }
   }
 
-  it('coleta: 94, 90, 85, 75 nesta ordem (maior ocupação primeiro)', () => {
-    const { lixeiras, alertas } = cenario()
-    const { coleta } = dividirFila(montarFila(lixeiras, alertas))
-    expect(coleta.map((i) => i.ocupacao)).toEqual([94, 90, 85, 75])
-  })
-
-  it('verificação: a última ocupação conhecida, também da maior para a menor (98, 97)', () => {
-    const { lixeiras, alertas } = cenario()
-    const { verificacao } = dividirFila(montarFila(lixeiras, alertas))
-    expect(verificacao.map((i) => [i.lixeira.codigo, i.ocupacao])).toEqual([
-      ['REN-001', 98],
-      ['REN-006', 97],
-    ])
-    expect(verificacao.every((i) => i.precisaVerificar)).toBe(true)
-  })
-
-  it('a fila inteira lista coleta ANTES de verificação, mesmo com a verificação mais cheia (98 % depois de 75 %)', () => {
+  it('online e offline com alerta aberto aparecem na MESMA lista, da maior ocupação para a menor', () => {
     const { lixeiras, alertas } = cenario()
     const fila = montarFila(lixeiras, alertas)
-    expect(fila.map((i) => i.grupo)).toEqual(['coleta', 'coleta', 'coleta', 'coleta', 'verificacao', 'verificacao'])
-    expect(fila.at(-2)!.lixeira.codigo).toBe('REN-001')
+    expect(fila.map((i) => [i.lixeira.codigo, i.ocupacao, i.conectividade])).toEqual([
+      ['REN-001', 98, 'offline'],
+      ['REN-006', 97, 'nunca_comunicou'],
+      ['REN-002', 94, 'online'],
+      ['REN-003', 90, 'online'],
+      ['REN-004', 85, 'online'],
+      ['REN-005', 75, 'online'],
+    ])
   })
 
-  it('a elegibilidade não muda: lixeira normal (30 %) sem alerta aberto fica de fora, mesmo online e com ocupação', () => {
+  it('a conectividade continua disponível em cada item: só o offline (e equivalentes) é sinalizado', () => {
+    const { lixeiras, alertas } = cenario()
+    const fila = montarFila(lixeiras, alertas)
+    expect(fila.filter((i) => i.semComunicacaoRecente).map((i) => i.lixeira.codigo)).toEqual(['REN-001', 'REN-006'])
+  })
+
+  it('lixeira normal (30 %), online e sem alerta aberto, fica de fora', () => {
     const { lixeiras, alertas } = cenario()
     expect(montarFila(lixeiras, alertas).map((i) => i.lixeira.codigo)).not.toContain('REN-007')
+  })
+
+  it('a elegibilidade vem do ALERTA, não do percentual: histerese (alerta aberto com 68 %, abaixo do limiar de 70) continua na lista', () => {
+    const fila = montarFila([resumo(1, 'REN-001', { ocupacao: 68 })], [aberto(1, 'REN-001', 'atencao', t)])
+    expect(fila.map((i) => i.ocupacao)).toEqual([68])
   })
 
   it('UMA entrada por lixeira, sem duplicar quando há atenção e crítico abertos', () => {
@@ -244,6 +244,7 @@ describe('dois grupos: coleta e verificação (Etapa 31)', () => {
     const fila = montarFila(lixeiras, [...alertas, aberto(2, 'REN-002', 'critico', '2026-11-02T09:00:00.000Z'), aberto(1, 'REN-001', 'critico', t)])
     expect(fila).toHaveLength(6)
     expect(new Set(fila.map((i) => i.lixeira.id)).size).toBe(6)
+    expect(fila.find((i) => i.lixeira.id === 2)!.prioridade).toBe('critico')
   })
 
   it('empate de ocupação: o alerta aberto mais ANTIGO primeiro; depois o código; por fim o id', () => {
@@ -262,17 +263,35 @@ describe('dois grupos: coleta e verificação (Etapa 31)', () => {
     expect(fila.map((i) => i.lixeira.id)).toEqual([11, 10, 12, 13])
   })
 
-  it('ocupação desconhecida: sem leitura vai por último no grupo, sem virar 0 %', () => {
+  it('sem leitura vai por último, sem virar 0 %', () => {
     const lixeiras = [resumo(1, 'REN-001', { ocupacao: null }), resumo(2, 'REN-002', { ocupacao: 5 })]
     const fila = montarFila(lixeiras, [aberto(1, 'REN-001', 'atencao', '2026-11-01T08:00:00.000Z'), aberto(2, 'REN-002', 'atencao', t)])
     expect(fila.map((i) => i.lixeira.codigo)).toEqual(['REN-002', 'REN-001'])
     expect(fila[1]!.ocupacao).toBeNull()
+    expect(fila[1]!.visao.tipo).toBe('sem_leitura')
   })
 
-  it('sem leitura E sem comunicação: fica em verificação, sem porcentagem inventada', () => {
-    const [item] = montarFila([resumo(1, 'REN-001', { ocupacao: null, conectividade: 'nunca_comunicou' })], [aberto(1, 'REN-001', 'atencao', t)])
-    expect(item!.grupo).toBe('verificacao')
-    expect(item!.ocupacao).toBeNull()
+  it('ocupação operacional NÃO confirmada (coleta real posterior à medição): fica na lista, depois das conhecidas, sem usar o percentual antigo', () => {
+    const naoConfirmada = resumo(1, 'REN-001', {
+      ocupacao: 99,
+      ocupacao_operacional: { valor_pct: null, base: 'anterior_a_coleta', referencia_em: '2026-11-03T10:00:00.000Z' },
+    })
+    const fila = montarFila([naoConfirmada, resumo(2, 'REN-002', { ocupacao: 10 })], [aberto(1, 'REN-001', 'atencao', '2026-11-01T08:00:00.000Z'), aberto(2, 'REN-002', 'atencao', t)])
+    expect(fila.map((i) => i.lixeira.codigo)).toEqual(['REN-002', 'REN-001'])
+    expect(fila[1]!.ocupacao).toBeNull()
+    expect(fila[1]!.visao.tipo).toBe('aguardando')
+  })
+
+  it('a ordem usa a ocupação OPERACIONAL, não a última medição (esvaziada por coleta simulada = 0, depois das demais)', () => {
+    const esvaziada = resumo(1, 'REN-001', {
+      ocupacao: 98,
+      ocupacao_operacional: { valor_pct: 0, base: 'coleta_simulada', referencia_em: '2026-11-03T10:00:00.000Z' },
+    })
+    const fila = montarFila([esvaziada, resumo(2, 'REN-002', { ocupacao: 20 })], [aberto(1, 'REN-001', 'atencao', t), aberto(2, 'REN-002', 'atencao', t)])
+    expect(fila.map((i) => [i.lixeira.codigo, i.ocupacao])).toEqual([
+      ['REN-002', 20],
+      ['REN-001', 0],
+    ])
   })
 
   it('o resultado não depende da ordem em que os dados chegam', () => {
@@ -291,16 +310,9 @@ describe('dois grupos: coleta e verificação (Etapa 31)', () => {
   })
 
   describe('destino prioritário', () => {
-    it('com coleta: o de maior ocupação do grupo de coleta (94 %), não o de verificação (98 %)', () => {
+    it('é o primeiro da lista, mesmo offline (98 % offline vem antes de 94 % online)', () => {
       const { lixeiras, alertas } = cenario()
-      expect(destinoPrioritario(montarFila(lixeiras, alertas))!.lixeira.codigo).toBe('REN-002')
-    })
-
-    it('sem coleta: o primeiro da verificação, e o grupo dele é identificável', () => {
-      const lixeiras = [resumo(1, 'REN-001', { ocupacao: 60, conectividade: 'offline' }), resumo(2, 'REN-002', { ocupacao: 88, conectividade: 'offline' })]
-      const alvo = destinoPrioritario(montarFila(lixeiras, [aberto(1, 'REN-001', 'atencao', t), aberto(2, 'REN-002', 'atencao', t)]))!
-      expect(alvo.lixeira.codigo).toBe('REN-002')
-      expect(alvo.grupo).toBe('verificacao')
+      expect(destinoPrioritario(montarFila(lixeiras, alertas))!.lixeira.codigo).toBe('REN-001')
     })
 
     it('fila vazia: null', () => {
@@ -308,11 +320,11 @@ describe('dois grupos: coleta e verificação (Etapa 31)', () => {
     })
   })
 
-  it('grupoDe é a regra única: online = coleta; offline, nunca comunicou e sem dispositivo = verificação; desconhecido não é afirmado', () => {
-    expect(grupoDe('online')).toBe('coleta')
-    expect(grupoDe('offline')).toBe('verificacao')
-    expect(grupoDe('nunca_comunicou')).toBe('verificacao')
-    expect(grupoDe('sem_dispositivo')).toBe('verificacao')
-    expect(grupoDe(null)).toBe('coleta')
+  it('semComunicacaoRecente é a regra única: online não; offline, nunca comunicou e sem dispositivo sim; desconhecido não é afirmado', () => {
+    expect(semComunicacaoRecente('online')).toBe(false)
+    expect(semComunicacaoRecente('offline')).toBe(true)
+    expect(semComunicacaoRecente('nunca_comunicou')).toBe(true)
+    expect(semComunicacaoRecente('sem_dispositivo')).toBe(true)
+    expect(semComunicacaoRecente(null)).toBe(false)
   })
 })

@@ -93,12 +93,30 @@ describe('admin e operador: o shell organizacional continua igual', () => {
     expect(within(menu()).queryByText('Organizações')).toBeNull()
   })
 
-  it('operador: monitoramento e dispositivos (sem Usuários nem Organizações)', async () => {
+  it('operador: só o monitoramento (sem Dispositivos, Usuários, Simulador nem Organizações)', async () => {
     rede({ atual: USUARIOS.operador })
     abrir('/', USUARIOS.operador)
     await screen.findByRole('heading', { name: 'Lixeiras' })
     const links = within(menu()).getAllByRole('link').map((l) => l.textContent?.replace(/\d+/g, '').trim())
-    expect(links).toEqual(['Lixeiras', 'Alertas', 'Mapa', 'Dispositivos'])
+    expect(links).toEqual(['Lixeiras', 'Alertas', 'Mapa'])
+    expect(within(menu()).queryByText('Dispositivos')).toBeNull()
+  })
+
+  it('operador que digita /dispositivos vê "sem acesso", fica na URL e nenhuma consulta de dispositivos sai', async () => {
+    const vistas = rede({ atual: USUARIOS.operador })
+    abrir('/dispositivos', USUARIOS.operador)
+    expect(await screen.findByText('Você não tem acesso a esta tela', {}, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Voltar ao início' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Dispositivos' })).toBeNull()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(vistas.some((v) => v.url.startsWith('/api/v1/dispositivos'))).toBe(false)
+  })
+
+  it('admin continua acessando /dispositivos', async () => {
+    rede({ atual: USUARIOS.admin })
+    abrir('/dispositivos', USUARIOS.admin)
+    expect(await screen.findByRole('heading', { name: 'Dispositivos' }, { timeout: 5000 })).toBeTruthy()
+    expect(screen.queryByText('Você não tem acesso a esta tela')).toBeNull()
   })
 
   it('admin que digita /organizacoes vê "sem acesso" e nenhuma consulta de organizações sai', async () => {
@@ -106,6 +124,37 @@ describe('admin e operador: o shell organizacional continua igual', () => {
     abrir('/organizacoes', USUARIOS.admin)
     expect(await screen.findByText('Você não tem acesso a esta tela')).toBeTruthy()
     expect(vistas.some((v) => v.url.startsWith('/api/v1/organizacoes'))).toBe(false)
+  })
+})
+
+describe('menu do usuário (avatar): enxuto, com "Sair" em vermelho no hover', () => {
+  async function abrirMenu() {
+    rede({ atual: USUARIOS.admin })
+    abrir('/lixeiras', USUARIOS.admin)
+    await screen.findByRole('heading', { name: 'Lixeiras' })
+    fireEvent.keyDown(screen.getByRole('button', { name: /Menu do usuário/ }), { key: 'Enter' })
+    return await screen.findByRole('menu')
+  }
+
+  it('só as duas ações: não repete e-mail, organização nem papel', async () => {
+    const m = await abrirMenu()
+    expect(within(m).getAllByRole('menuitem').map((i) => i.textContent?.trim())).toEqual(['Alterar minha senha', 'Sair'])
+    // Tudo o que o menu contém: o nome (só abaixo de `sm`, onde some do botão) e as duas ações. Nada de e-mail,
+    // organização ou papel. (O jsdom não aplica CSS: o `sm:hidden` é conferido pela classe.)
+    expect(m.textContent).toBe(`${USUARIOS.admin.name}Alterar minha senhaSair`)
+    expect(within(m).getByText(USUARIOS.admin.name).className).toMatch(/sm:hidden/)
+  })
+
+  it('as duas ações têm cursor de clique; só "Sair" ganha o realce vermelho; "Alterar minha senha" fica neutro', async () => {
+    const m = await abrirMenu()
+    const senha = within(m).getByRole('menuitem', { name: /Alterar minha senha/ })
+    const sair = within(m).getByRole('menuitem', { name: /Sair/ })
+    expect(senha.className).toMatch(/cursor-pointer/)
+    expect(sair.className).toMatch(/cursor-pointer/)
+    // Só classes de foco/hover DIRETAS (as `data-[variant=destructive]:` do componente base só valem na variante destrutiva).
+    const realce = (el: Element) => el.className.split(/\s+/).filter((c) => /^(dark:)?focus:.*destructive/.test(c))
+    expect(realce(sair)).toEqual(expect.arrayContaining(['focus:bg-destructive/10', 'focus:text-destructive']))
+    expect(realce(senha)).toEqual([])
   })
 })
 

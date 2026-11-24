@@ -243,11 +243,11 @@ A porta 5173 é suposição (padrão do Vite), sem decisão registrada; usar um 
 
 ### 9.2 Dispositivos
 
-- O middleware `App\Http\Middleware\AutenticarDispositivo` (alias `dispositivo`) implementa o contrato §2: token `Bearer <id>.<segredo>`, busca por PK, `Hash::check`, 401/403/409, atualização de `ultimo_contato_em` e resolução da instalação ativa. Os controllers recebem `$request->attributes->get('dispositivo')` e `->get('instalacao')`, e não `$request->user()`.
-- Todo erro em `api/*` usa o formato único do contrato §4.1, por meio de `App\Http\Respostas\ErroApi`, registrado em `withExceptions` no `bootstrap/app.php`.
+- O middleware `App\Http\Middleware\AutenticarDispositivo` (alias `dispositivo`) implementa o contrato-telemetria §2: token `Bearer <id>.<segredo>`, busca por PK, `Hash::check`, 401/403/409, atualização de `ultimo_contato_em` e resolução da instalação ativa. Os controllers recebem `$request->attributes->get('dispositivo')` e `->get('instalacao')`, e não `$request->user()`.
+- Todo erro em `api/*` usa o formato único do contrato-telemetria §4.1, por meio de `App\Http\Respostas\ErroApi`, registrado em `withExceptions` no `bootstrap/app.php`.
 - **Ordem dos middlewares das rotas de dispositivo (Etapa 14):** `dispositivo` → `throttle:dispositivo` → `corpo.json` (só nos POST). O rate limiter `dispositivo` (10/min por `dispositivo_id`, um balde para todas as rotas do grupo) fica no `AppServiceProvider`. O `AutenticarDispositivo` está registrado na lista de prioridade **antes** do `ThrottleRequests` (`prependToPriorityList` no `bootstrap/app.php`): sem isso, o Laravel reordena o throttle para antes do `SubstituteBindings` do grupo `api`, ou seja, antes da autenticação. Não remover.
 - `App\Http\Middleware\ExigirCorpoJson` (alias `corpo.json`) devolve 415 (media type diferente de `application/json`), 413 (corpo acima de 16384 bytes) e 400 (corpo vazio ou JSON inválido). É necessário porque o Laravel transforma JSON malformado em um array vazio, sem lançar exceção.
-- **Pendência:** rate limit de 20/min por IP em falhas de autenticação (contrato §4.3) não implementado (problema de NAT compartilhado); decidir junto com a mitigação de tempo do bcrypt (contrato §2.4).
+- **Pendência:** rate limit de 20/min por IP em falhas de autenticação (contrato-telemetria §4.3) não implementado (problema de NAT compartilhado); decidir junto com a mitigação de tempo do bcrypt (contrato-telemetria §2.2).
 
 **Resolvido na Etapa 18:** o broker `passwords.users` (tabela inexistente `password_reset_tokens`) foi desligado; a opção escolhida foi (b), redefinição administrativa (§9.1).
 
@@ -284,7 +284,7 @@ NÃO armazenar como booleano. Derivar de `ultimo_contato_em` + intervalo esperad
 - `ultimo_contato_em` usa o relógio do servidor e atualiza em toda requisição autenticada de dispositivo ativo.
 - Concorrência (Etapa 14): a gravação trava a linha do dispositivo com `SELECT … FOR UPDATE` numa transação curta (lock → maior `medido_em` conhecido → INSERT → `rssi`/`firmware` → commit). Desde a Etapa 17 trava também a linha da lixeira, logo depois da do dispositivo, e avalia os alertas antes do commit (§12.1). Toda a validação acontece ANTES de abrir a transação, para o lock durar o mínimo. Não há teste automatizado de concorrência real (o PHPUnit usa uma só conexão).
 - `rssi` e `firmware` são gravados via `toBase()`, sem alterar `updated_at`, como `ultimo_contato_em`.
-- Detalhe: `docs/api/contrato-telemetria.md` §5.7.
+- Detalhe: `docs/api/contrato-telemetria.md` §5.5.
 
 ## 11. Telemetria e leituras
 
@@ -329,7 +329,7 @@ NÃO usar upsert que atualize `recebido_em`. O primeiro recebimento deve ser pre
 
 - **Consequência para alertas futuros:** o alerta `dispositivo_instavel` (ou equivalente), se for derivado de aumentos de `boot_count`, **NÃO pode** interpretar o aumento de um dispositivo `simulado` como reinicialização física: ele aumenta de propósito a cada campanha, sem reinício nenhum. Precisará excluir `tipo = 'simulado'` ou usar outro critério (a definir na etapa própria; não decidido). O mesmo vale para qualquer análise que compare ou conte `boot_count` entre dispositivos reais e simulados.
 - **Namespace da SIMULAÇÃO MANUAL do dashboard (Etapa 30, CONVENÇÃO PROVISÓRIA):** `boot_count = 2.000.000.000` (`SimulacaoManual::BOOT_COUNT`), com `sequencia = MAX + 1` da instalação sob o lock do dispositivo. Não colide com o histórico do simulador Python já removido (~27 milhões em 16/11/2026, sem nenhuma leitura ≥ 2 bilhões) nem com ESP32 real. Distingue a origem sem mudar o schema: `boot_count >= 2e9` = web, e uma análise que precise excluí-las usa `boot_count < 2000000000`. Revisar se outra fonte passar a usar valores altos; se a análise passar a depender disso, a saída é uma coluna `origem`, começando pelo script SQL.
-- **Limite do mecanismo de campanhas do histórico anterior:** ele reduziu o risco de colisão de chave a um nível desprezível, mas nunca foi garantia matemática. A garantia final é a idempotência do backend: se uma chave `(instalacao_id, boot_count, sequencia)` for reaproveitada para outro instante, a API responde `duplicada` e descarta a leitura nova sem erro (contrato §8, regra 4). Com chaves novas para o mesmo período, o banco aceitaria o período duplicado em `(instalacao_id, medido_em)`, onde não há unicidade. Como o programa foi removido, isto é só uma ressalva sobre o histórico já gravado e sobre qualquer carga futura que não use o namespace reservado.
+- **Limite do mecanismo de campanhas do histórico anterior:** ele reduziu o risco de colisão de chave a um nível desprezível, mas nunca foi garantia matemática. A garantia final é a idempotência do backend: se uma chave `(instalacao_id, boot_count, sequencia)` for reaproveitada para outro instante, a API responde `duplicada` e descarta a leitura nova sem erro (contrato-telemetria §8, regra 4). Com chaves novas para o mesmo período, o banco aceitaria o período duplicado em `(instalacao_id, medido_em)`, onde não há unicidade. Como o programa foi removido, isto é só uma ressalva sobre o histórico já gravado e sobre qualquer carga futura que não use o namespace reservado.
 
 ### 11.3 medido_em vs recebido_em
 
@@ -378,7 +378,7 @@ O dispositivo envia só dados brutos. O backend calcula `ocupacao_pct` e `peso_k
 - É heurística CONFIGURÁVEL, não garantia de idempotência. Duas leituras legítimas dentro da janela viram uma, e duplicata fora da janela cria segunda coleta.
 - Se o payload de `rfid_lido` não trouxer `uid`, o evento é registrado normalmente, mas NENHUMA coleta é criada (`coletas` exige `tag_rfid_uid` quando `origem = 'rfid'`).
 - Concorrência: verificação e criação da coleta devem ser atômicas (transação com bloqueio). Tratar na etapa que implementar coletas.
-- Se a heurística não bastar, a correção é mudança de schema, começando pelo script SQL (contrato §6.6 e §15.5).
+- Se a heurística não bastar, a correção é mudança de schema, começando pelo script SQL (contrato-telemetria §6.5 e §15.3).
 
 ### 11.6 Plausibilidade temporal
 
@@ -389,14 +389,14 @@ O backend valida o `medido_em` / `ocorrido_em` final (absoluto, ou calculado a p
 | `real` | 30 dias antes de `recebido_em` | 5 min após `recebido_em` |
 | `simulado` | 2025-01-01T00:00:00Z | 5 min após `recebido_em` |
 
-Fora da faixa → item `rejeitada` / evento 422 com `erro.codigo = "tempo_invalido"`. Valores sujeitos à aprovação da equipe (contrato §15.2). Detalhe: contrato §7.2.
+Fora da faixa → item `rejeitada` / evento 422 com `erro.codigo = "tempo_invalido"`. Valores sujeitos à aprovação da equipe (contrato-telemetria §15.1). Detalhe: contrato-telemetria §7.2.
 
 **Decidido na Etapa 14:**
 - Limites **inclusivos** nas duas pontas, com 30 dias = 30 × 24 h. A comparação considera frações de segundo.
 - `recebido_em` vem do relógio do PHP (`CarbonImmutable::now('UTC')`), capturado uma vez por requisição e usado na coluna, no modo B, na plausibilidade e na resposta. `ultimo_contato_em` continua usando o `now()` do PostgreSQL.
 - `medido_em` (modo A) só com sufixo `Z`, frações opcionais de 1 a 6 dígitos. Outros offsets (inclusive `+00:00`) → `validacao_falhou`.
 - Erros estruturais de tempo (nenhum/ambos, `uptime_ms` sem `uptime_envio_ms`, `uptime_ms > uptime_envio_ms`) → `validacao_falhou`; só a plausibilidade usa `tempo_invalido`.
-- `lixeiras.ativo = false` não impede a gravação (contrato §15.10, recomendação A).
+- `lixeiras.ativo = false` não impede a gravação (contrato-telemetria §15.8).
 
 Isto define o que a API aceita. Não define a estratégia de sincronização de relógio do ESP32, que continua em aberto (§11.3).
 
@@ -454,9 +454,9 @@ Um alerta por episódio, não por leitura. Índice único parcial impede dois al
 - Pelo query builder, com os instantes como texto ISO com `Z` e microssegundos (como em `leituras`, §6.6). `created_at`/`updated_at` vêm do relógio do PHP; o UPDATE de resolução atualiza `updated_at` explicitamente (§6.3).
 - Um episódio que abre e fecha dentro do mesmo lote vira um único INSERT já resolvido.
 
-**Leituras retroativas (contrato §5.4, regra c):** ver a FRONTEIRA TEMPORAL acima. Uma fila descarregada depois de uma queda de rede (toda posterior à fronteira) avalia normalmente, e pode gerar alertas abertos e fechados no passado.
+**Leituras retroativas (contrato-telemetria §5.2):** ver a FRONTEIRA TEMPORAL acima. Uma fila descarregada depois de uma queda de rede (toda posterior à fronteira) avalia normalmente, e pode gerar alertas abertos e fechados no passado.
 
-**Duplicadas e rejeitadas não avaliam** (contrato §8): só entram as linhas devolvidas pelo `RETURNING`, que agora inclui o `id`.
+**Duplicadas e rejeitadas não avaliam** (contrato-telemetria §8): só entram as linhas devolvidas pelo `RETURNING`, que agora inclui o `id`.
 
 **Transação e falha:**
 - A avaliação roda na MESMA transação do INSERT, depois dele, num savepoint (`TelemetriaService::avaliarAlertas()`). Na mesma transação porque, se rodasse depois do commit e falhasse, o reenvio voltaria `duplicada` e a transição se perderia de vez.
@@ -482,7 +482,7 @@ Um alerta por episódio, não por leitura. Índice único parcial impede dois al
 
 ## 13. Endpoints
 
-Implementados (Etapas 12 e 14; detalhe no contrato §1.1 e §5):
+Implementados (Etapas 12 e 14; detalhe no contrato-telemetria §1.1 e §5):
 
 ```
 GET  /api/v1/health        público
@@ -518,7 +518,7 @@ Pontos que não podem ser "simplificados" (decididos na Etapa 19):
 - **A última leitura da lixeira** é a de maior `medido_em` entre TODAS as instalações dela, em lote (`ConsultaLixeiras::ultimasLeituras()`, LATERAL + DISTINCT ON, usa `idx_leituras_instalacao_medido`: 0,7 ms contra 23 ms da subquery correlacionada, que degrada com o histórico). A listagem faz 7 consultas (+2 de autenticação), com 3 ou com 20 lixeiras; travado por teste (eram 6 até a Etapa 33, que acrescentou a das últimas coletas).
 - **`origem`** (`real` | `simulado` | `sem_dispositivo`) é sempre um texto, nunca `null` (`null` é falsy no JavaScript e some na tela sem aviso). Lixeira sem leitura: `ultima_leitura: null` e `estado: "normal"` (sem quarto estado, §12.1).
 - **422, nunca ajuste silencioso**, para paginação e período fora do limite (`por_pagina` máx. 100 em listas e 500 em leituras; período máx. 31 dias).
-- **A saída trunca os instantes para milissegundos** (`...:00.000Z`); o banco guarda microssegundos. Decisão consciente (contrato §1.1).
+- **A saída trunca os instantes para milissegundos** (`...:00.000Z`); o banco guarda microssegundos. Decisão consciente (`contrato-consultas.md` §1.1).
 - Respostas por **mappers de campos explícitos** (`LixeiraJson`, `LeituraJson`, `AlertaJson`), nunca `toArray()` de Model ou de relacionamento: `token_hash`, `password` e `tag_rfid_uid` não saem, sem depender de `$hidden`.
 
 Implementados (Etapa 20; dispositivo em `docs/api/contrato-telemetria.md` §6, o resto em `docs/api/contrato-administracao.md`):
@@ -631,13 +631,13 @@ Decisões da Etapa 20 que não podem ser "simplificadas":
 
 23. Frontend, telas administrativas (lixeiras, dispositivos, instalações, usuários, organizações; §16) — implementada, aguardando aprovação.
 
-24. Isolamento institucional do superadmin e primeiro acesso seguro (§7, §8, §16) — implementada, aguardando aprovação. Schema: `usuarios.senha_definida_em` (§6.5). Contratos: `contrato-usuarios.md` §2.5–2.7, `contrato-administracao.md` §1, §7, §8.
+24. Isolamento institucional do superadmin e primeiro acesso seguro (§7, §8, §16) — implementada, aguardando aprovação. Schema: `usuarios.senha_definida_em` (§6.5). Contratos: `contrato-usuarios.md` §2.5–2.6, `contrato-administracao.md` §1, §7, §8.
 
 25. Mapa operacional, esquema 2D da lixeira e fila de prioridades de coleta (§16) — implementada, aguardando aprovação. **Só frontend na entrega original:** as coordenadas são editadas pelo `PATCH /lixeiras/{id}` que já existia (`latitude`/`longitude`; o 409 `geometria_com_leituras` vale só para `altura_util_mm`/`zona_morta_mm`). **Ajuste final (12/11/2026):** mudança ADITIVA no contrato de consultas, `latitude`/`longitude` no item de `GET /lixeiras` (ver a primeira pendência, resolvida). Schema, migrations e seeders não foram tocados.
 
 26. Temas claro e escuro (§16) — implementada, aguardando aprovação. **Só frontend.** Light preservado (provado por snapshot de estilos computados em 8 rotas); Dark novo; seletor no cabeçalho dos três papéis e nas telas de login e primeiro acesso; preferência só no `localStorage` (`renvia:tema`), nunca do Windows. Backend, schema, contratos, banco `renvia` e coordenadas não foram tocados.
 
-27. Primeiro acesso sem redigitar a temporária (§8, §16) — implementada, aguardando aprovação. Backend: `PUT /auth/primeiro-acesso` (sem migration; usa `senha_definida_em`); `ArquiteturaRotasTest` e `fumaca_sanctum.sh` (24 verificações) cobrem a rota. Frontend: `/primeiro-acesso` só com Nova senha e Confirmar nova senha. Contrato: `contrato-usuarios.md` §2.4b e §2.6.
+27. Primeiro acesso sem redigitar a temporária (§8, §16) — implementada, aguardando aprovação. Backend: `PUT /auth/primeiro-acesso` (sem migration; usa `senha_definida_em`); `ArquiteturaRotasTest` e `fumaca_sanctum.sh` (24 verificações) cobrem a rota. Frontend: `/primeiro-acesso` só com Nova senha e Confirmar nova senha. Contrato: `contrato-usuarios.md` §2.3 e §2.5.
 
 28. Cadastro de lixeiras simplificado (§16) — implementada, aguardando aprovação. **Só frontend:** o formulário "Nova lixeira" mostra Código, Descrição e Modelo do recipiente; o resto vem de valores explícitos do modelo ou de "Configurações avançadas". Backend, schema, contratos, `geometria2d.ts` e o banco `renvia` não foram tocados; o corpo enviado à API é o mesmo de antes.
 
@@ -747,7 +747,7 @@ Trabalhamos uma etapa por vez.
 - **O modelo do recipiente é só uma forma de PREENCHER três campos da entidade `lixeiras`** (`altura_util_mm`, `zona_morta_mm`, `volume_util_l`); a API continua recebendo os três números, nunca um "modelo". Pequeno 260/20/10, Médio 380/20/30, Grande 520/20/50 (mm/mm/L) são **configurações de REFERÊNCIA deste projeto** (as mesmas dos perfis hipotéticos com que as lixeiras simuladas foram criadas na Etapa 16, pelo comando `ProvisionarSimulados`, já removido), **não medidas padrão de mercado** para recipientes de 10, 30 e 50 L: por isso todo rótulo diz "(referência: 260 mm)" e o texto está na tela. Quem cadastra uma lixeira real precisa medir o recipiente e a posição do sensor ("Personalizado"). Não mover essas colunas para `instalacoes`.
 - **Criação:** o modelo começa SEM escolha (nada decidido em silêncio) e é obrigatório. Sem localização: `latitude: 0, longitude: 0` (a sentinela, §16 Etapa 25), com o aviso "Localização não definida", sem coordenadas inventadas e sem geolocalização do navegador. Limiares 70/90/5 e intervalo 900 s são os padrões do SQL.
 - **Edição (mesmo componente):** parte dos valores ATUAIS da lixeira; nunca reaplica Pequeno nem 70/90/5/900. O modelo exibido só é reconhecido quando os TRÊS valores batem exatamente (`modeloDe`); senão "Personalizado". Coordenadas não são editáveis no formulário e nunca entram no PATCH (que leva só o que mudou). Ao trocar de Personalizado para um modelo, as medidas personalizadas são guardadas e a tela avisa; escolher "Personalizado" de novo as devolve.
-- **Intervalo:** a tela fala em MINUTOS (`15`), o estado guarda SEGUNDOS (`intervalo_envio_s`, a fonte da verdade). Aceita minuto decimal (0,5 = 30 s) e recusa o que não vira segundos inteiros (0,01) em vez de arredondar; um valor gravado que não é múltiplo de 60 (90 s → "1,5") é mostrado sem ser reenviado se não mexerem nele. É a frequência esperada de comunicação do dispositivo (contrato de telemetria §5.8) e a base do online/offline (§10.2).
+- **Intervalo:** a tela fala em MINUTOS (`15`), o estado guarda SEGUNDOS (`intervalo_envio_s`, a fonte da verdade). Aceita minuto decimal (0,5 = 30 s) e recusa o que não vira segundos inteiros (0,01) em vez de arredondar; um valor gravado que não é múltiplo de 60 (90 s → "1,5") é mostrado sem ser reenviado se não mexerem nele. É a frequência esperada de comunicação do dispositivo (contrato de telemetria §5.6) e a base do online/offline (§10.2).
 - **Geometria bloqueada (409 `geometria_com_leituras`, proteção do backend intacta):** com leituras, o seletor e os campos altura/zona ficam desabilitados com o texto do CAMINHO: "A geometria está bloqueada porque esta lixeira já tem leituras. Para recalibrar, as leituras anteriores precisam ser removidas por quem administra o banco — é um procedimento excepcional." O RenVia NÃO tem tela, rota nem mecanismo de recalibração ou de limpeza, de propósito. Se o 409 vier mesmo assim (tela desatualizada), a mensagem é a mesma, a geometria (os três valores) volta ao gravado e trava, e o que mais foi digitado fica; nunca se repete o pedido recusado. O volume continua editável (o backend não o trava). Caso previsto: a REN-001 (260 mm é estimativa; a medida real sai com a lixeira montada, já com leituras de teste).
 - **Código sugerido** (`proximoCodigo`): maior número do prefixo mais usado da lista JÁ carregada + 1 (nunca o tamanho da lista), sem endpoint novo. NÃO é reserva: duas pessoas veem o mesmo código e a segunda recebe o 422. Sem padrão reconhecível, o campo fica vazio.
 - **Falha de rede na criação:** o erro vem de `descreverErro` (única fonte; a mensagem de `ErroConexao` agora diz "pode ter sido concluída mesmo sem resposta: confira a lista antes de tentar de novo"). Se a nova tentativa der 422 de código repetido depois de uma falha de conexão, a dica do campo explica que a lixeira provavelmente já foi criada.

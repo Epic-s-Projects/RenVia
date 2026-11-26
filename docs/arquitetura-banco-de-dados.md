@@ -86,7 +86,7 @@ Legenda da coluna "Regras importantes": **obrigatório** = `NOT NULL`; **opciona
 | `id` | `BIGSERIAL` | Identificador interno | PK (`pk_organizacoes`); gerado pelo banco |
 | `nome` | `VARCHAR(150)` | Nome oficial / razão social | Obrigatório |
 | `cnpj` | `CHAR(18)` | CNPJ **com máscara** (`00.000.000/0000-00`) | Obrigatório; único; formato conferido por CHECK |
-| `tipo` | `VARCHAR(30)` | Classificação da organização | Obrigatório; só `universidade`, `empresa`, `escola`, `orgao_publico`, `outro` |
+| `tipo` | `VARCHAR(30)` | Tipo de instituição, como universidade ou empresa | Obrigatório; só `universidade`, `empresa`, `escola`, `orgao_publico`, `outro` |
 | `email` | `VARCHAR(160)` | E-mail institucional | Obrigatório |
 | `telefone` | `VARCHAR(30)` | Telefone de contato (texto livre) | Obrigatório; o banco não impõe formato |
 | `cidade` | `VARCHAR(100)` | Cidade | Obrigatório |
@@ -105,9 +105,9 @@ Legenda da coluna "Regras importantes": **obrigatório** = `NOT NULL`; **opciona
 | `organizacao_id` | `BIGINT` | Organização do usuário | **Opcional** (só o superadmin é `NULL`); FK para `organizacoes(id)` |
 | `name` | `VARCHAR(120)` | Nome da pessoa (nome da coluna segue o padrão do Laravel) | Obrigatório |
 | `email` | `VARCHAR(160)` | E-mail de login | Obrigatório; único na plataforma inteira |
-| `password` | `VARCHAR(255)` | **Hash** da senha (nunca a senha em texto) | Obrigatório |
+| `password` | `VARCHAR(255)` | Senha guardada de forma embaralhada e sem volta (hash). A senha em si nunca é gravada | Obrigatório |
 | `papel` | `VARCHAR(16)` | `superadmin`, `admin` ou `operador` | Obrigatório; CHECK dos três valores |
-| `tag_rfid_uid` | `VARCHAR(32)` | UID da tag RFID do operador (ex.: `A3F91C02`) | Opcional; superadmin não pode ter |
+| `tag_rfid_uid` | `VARCHAR(32)` | Código de identificação de um cartão ou chaveiro RFID associado ao operador (ex.: `A3F91C02`). Futuramente, o coletor poderá aproximá-lo do leitor MFRC522 da lixeira para se identificar numa coleta. Ainda não é usado: o RFID não registra coletas nem abre a tampa | Opcional; superadmin não pode ter |
 | `ativo` | `BOOLEAN` | Bloqueia o acesso sem apagar o histórico | Obrigatório; padrão `TRUE` |
 | `created_at` | `TIMESTAMPTZ` | Criação | Obrigatório; padrão `NOW()` |
 | `updated_at` | `TIMESTAMPTZ` | Última alteração | Obrigatório; padrão `NOW()`; mantido pelo Laravel |
@@ -123,14 +123,14 @@ Legenda da coluna "Regras importantes": **obrigatório** = `NOT NULL`; **opciona
 | `organizacao_id` | `BIGINT` | Organização dona | Obrigatório; FK para `organizacoes(id)` |
 | `codigo` | `VARCHAR(32)` | Código visível, ex.: `REN-001` | Obrigatório; único **dentro da organização** |
 | `descricao` | `VARCHAR(120)` | Descrição do ponto, ex.: "Bloco A - corredor principal" | Obrigatório |
-| `latitude` | `NUMERIC(9,6)` | Latitude em graus | Obrigatório; entre -90 e 90 |
-| `longitude` | `NUMERIC(9,6)` | Longitude em graus | Obrigatório; entre -180 e 180 |
-| `altura_util_mm` | `INTEGER` | Distância útil entre a face do sensor e o fundo, **em mm** | Obrigatório; maior que 0 |
-| `zona_morta_mm` | `INTEGER` | Faixa perto do sensor ignorada na calibração, **em mm** | Obrigatório; padrão `20`; `>= 0` e menor que `altura_util_mm` |
+| `latitude` | `NUMERIC(9,6)` | Posição norte-sul da lixeira, em graus (negativo = sul). Junto com a longitude, localiza o ponto no mapa; `(0, 0)` = localização ainda não definida | Obrigatório; entre -90 e 90 |
+| `longitude` | `NUMERIC(9,6)` | Posição leste-oeste da lixeira, em graus (negativo = oeste) | Obrigatório; entre -180 e 180 |
+| `altura_util_mm` | `INTEGER` | Distância do sensor até o fundo da lixeira vazia, **em mm** | Obrigatório; maior que 0 |
+| `zona_morta_mm` | `INTEGER` | Faixa logo abaixo do sensor em que a medida não é confiável, **em mm**. Distância dentro dela conta como lixeira cheia | Obrigatório; padrão `20`; `>= 0` e menor que `altura_util_mm` |
 | `volume_util_l` | `NUMERIC(6,2)` | Capacidade útil, **em litros** | Obrigatório; maior que 0 |
 | `limiar_atencao` | `SMALLINT` | Ocupação (%) que abre o alerta de Atenção | Obrigatório; padrão `70`; entre 0 e 100 |
 | `limiar_critico` | `SMALLINT` | Ocupação (%) que abre o alerta Crítico | Obrigatório; padrão `90`; entre 0 e 100; maior que o de atenção |
-| `histerese_pct` | `SMALLINT` | Margem (pontos percentuais) para **fechar** o alerta sem oscilar | Obrigatório; padrão `5`; entre 0 e 20 |
+| `histerese_pct` | `SMALLINT` | Folga abaixo do limiar para **fechar** o alerta, evitando abrir e fechar toda hora (ex.: abre em 70 %, fecha abaixo de 65 %) | Obrigatório; padrão `5`; entre 0 e 20 |
 | `intervalo_envio_s` | `INTEGER` | Intervalo esperado entre envios, **em segundos** | Obrigatório; padrão `900` (15 min); maior que 0 |
 | `ativo` | `BOOLEAN` | Retira a lixeira de operação sem apagar o histórico | Obrigatório; padrão `TRUE` |
 | `created_at` | `TIMESTAMPTZ` | Criação | Obrigatório; padrão `NOW()` |
@@ -148,9 +148,9 @@ Nota: o estado da lixeira (Normal, Atenção, Crítico) **não é coluna**. É d
 | `organizacao_id` | `BIGINT` | Organização dona | Obrigatório; FK para `organizacoes(id)` |
 | `codigo` | `VARCHAR(32)` | Código visível, ex.: `ESP32-001` | Obrigatório; único dentro da organização |
 | `tipo` | `VARCHAR(16)` | `real` (hardware) ou `simulado` | Obrigatório; CHECK dos dois valores |
-| `token_hash` | `VARCHAR(255)` | Versão protegida do token usado pelo ESP32 real para se identificar na API. Nos dispositivos simulados, o Laravel também grava um hash, mas não entrega um token na criação. | Obrigatório; o token em si nunca é guardado |
-| `firmware` | `VARCHAR(32)` | Versão do firmware/software | Obrigatório (sem valor padrão) |
-| `rssi` | `SMALLINT` | Intensidade do sinal Wi-Fi mais recente (dBm; valores negativos) | Opcional: `NULL` antes da primeira telemetria |
+| `token_hash` | `VARCHAR(255)` | Versão protegida do token usado pelo ESP32 real para se identificar na API. Nos dispositivos simulados, o Laravel também grava um hash, mas não entrega um token na criação. | Obrigatório; o token original nunca é guardado |
+| `firmware` | `VARCHAR(32)` | Versão do programa gravado no ESP32 (ex.: `0.3.1`) | Obrigatório (sem valor padrão) |
+| `rssi` | `SMALLINT` | Força do sinal Wi-Fi recebido pelo ESP32 na medição mais recente, em dBm. Os valores normalmente são negativos: −50 dBm indica sinal forte, enquanto −85 dBm indica sinal fraco. | Opcional; `NULL` antes da primeira telemetria |
 | `ultimo_contato_em` | `TIMESTAMPTZ` | Momento da última comunicação válida | Opcional: `NULL` se nunca se comunicou |
 | `ativo` | `BOOLEAN` | Desativa sem apagar histórico | Obrigatório; padrão `TRUE` |
 | `created_at` | `TIMESTAMPTZ` | Criação | Obrigatório; padrão `NOW()` |
@@ -169,8 +169,8 @@ Nota: "online/offline" **não é coluna**. A API calcula a partir de `ultimo_con
 | `lixeira_id` | `BIGINT` | Lixeira que recebeu o dispositivo | Obrigatório; FK para `lixeiras(id)` |
 | `iniciada_em` | `TIMESTAMPTZ` | Início do vínculo | Obrigatório; padrão `NOW()` |
 | `encerrada_em` | `TIMESTAMPTZ` | Fim do vínculo | Opcional. `NULL` **significa "instalação ativa"** |
-| `peso_offset` | `INTEGER` | Offset de calibração do HX711 (balança) | Opcional: `NULL` sem módulo de peso |
-| `peso_escala` | `NUMERIC(12,4)` | Fator de escala da calibração do HX711 | Opcional; se existir, não pode ser 0 |
+| `peso_offset` | `INTEGER` | Número registrado pela balança quando está sem carga. É descontado da leitura para o cálculo do peso (balança ainda fora do MVP) | Opcional: `NULL` sem módulo de peso |
+| `peso_escala` | `NUMERIC(12,4)` | Valor usado para converter a leitura da balança em quilogramas, definido durante a calibração (quantas unidades da leitura valem 1 kg) | Opcional; se existir, não pode ser 0 |
 | `observacao` | `TEXT` | Observação livre | Obrigatório; padrão `''` (texto vazio = sem observação) |
 | `created_at` | `TIMESTAMPTZ` | Criação | Obrigatório; padrão `NOW()` |
 | `updated_at` | `TIMESTAMPTZ` | Última alteração | Obrigatório; padrão `NOW()`; mantido pelo Laravel |
@@ -185,16 +185,16 @@ Nota: "online/offline" **não é coluna**. A API calcula a partir de `ultimo_con
 | `instalacao_id` | `BIGINT` | Instalação que produziu a leitura | Obrigatório; FK para `instalacoes(id)` |
 | `medido_em` | `TIMESTAMPTZ` | Quando o dispositivo mediu | Obrigatório; é a base da ordenação do histórico |
 | `recebido_em` | `TIMESTAMPTZ` | Quando a API recebeu | Obrigatório; padrão `NOW()`; nunca é atualizado em reenvio |
-| `boot_count` | `INTEGER` | Contador de inicializações do ESP32 | Obrigatório; maior que 0; parte da chave de idempotência |
-| `sequencia` | `INTEGER` | Número da leitura dentro daquele boot (começa em 0) | Obrigatório; `>= 0`; parte da chave de idempotência |
-| `distancia_mm` | `INTEGER` | Distância medida pelo HC-SR04, **em mm** | Obrigatório; **bruto**; `>= 0` |
-| `distancia_desvio_mm` | `SMALLINT` | Variação (dispersão) das amostras de distância, **em mm** | Opcional; **bruto**; `>= 0` se existir |
-| `leituras_rejeitadas` | `SMALLINT` | Amostras de distância descartadas no ciclo | Obrigatório; padrão `0`; `>= 0` |
-| `peso_raw` | `INTEGER` | Valor bruto do HX711 | Opcional; **bruto**; `NULL` sem balança |
-| `temperatura_c` | `NUMERIC(4,1)` | Temperatura (DS18B20), **em °C** | Opcional; **bruto** |
-| `rssi` | `SMALLINT` | Sinal Wi-Fi no momento da leitura (dBm) | Obrigatório; **bruto**; é o histórico (o snapshot atual fica em `dispositivos.rssi`) |
-| `ocupacao_pct` | `SMALLINT` | Ocupação, **em %** | Obrigatório; **calculado gravado** pelo Laravel; entre 0 e 100 |
-| `peso_kg` | `NUMERIC(6,3)` | Peso calibrado, **em kg** | Opcional; **calculado gravado**; `NULL` sem calibração; `>= 0` |
+| `boot_count` | `INTEGER` | Quantas vezes o ESP32 foi iniciado. Junto com a sequência, ajuda a identificar cada leitura e evitar duplicações (o firmware atual ainda não o mantém) | Obrigatório; maior que 0; parte da chave de idempotência |
+| `sequencia` | `INTEGER` | Número de ordem da leitura desde a última inicialização do ESP32 (começa em 0). Volta a 0 a cada reinício | Obrigatório; `>= 0`; parte da chave de idempotência |
+| `distancia_mm` | `INTEGER` | Distância do sensor HC-SR04 até a superfície do conteúdo, **em mm** | Obrigatório; **bruto**; `>= 0` |
+| `distancia_desvio_mm` | `SMALLINT` | Quanto as medições de distância variaram durante um ciclo, **em mm**. Ajuda a identificar medições pouco consistentes (ainda não enviado pelo firmware) | Opcional; **bruto**; `>= 0` se existir |
+| `leituras_rejeitadas` | `SMALLINT` | Quantas medições individuais do sensor foram descartadas no ciclo (sem eco ou valor absurdo). Muitas rejeições indicam problema no sensor | Obrigatório; padrão `0`; `>= 0` |
+| `peso_raw` | `INTEGER` | A célula de carga percebe o peso e o módulo HX711 converte seu pequeno sinal elétrico em um número que o ESP32 consegue ler. Esse número ainda não é quilograma: o Laravel usa a calibração (`peso_offset` e `peso_escala`) para calcular o peso | Opcional; **bruto**; `NULL` sem balança |
+| `temperatura_c` | `NUMERIC(4,1)` | Temperatura medida pelo sensor DS18B20, **em °C** (ex.: `27.4`). Ainda não é enviada pelo firmware nem usada em alertas | Opcional; **bruto** |
+| `rssi` | `SMALLINT` | Força do sinal Wi-Fi naquele momento (dBm, negativo; ver `dispositivos.rssi`) | Obrigatório; **bruto**; é o histórico (o snapshot atual fica em `dispositivos.rssi`) |
+| `ocupacao_pct` | `SMALLINT` | Quanto da lixeira está ocupado, **em %**, calculado pelo Laravel a partir da distância | Obrigatório; **calculado gravado** pelo Laravel; entre 0 e 100 |
+| `peso_kg` | `NUMERIC(6,3)` | Peso em quilogramas calculado pelo Laravel a partir da leitura bruta e da calibração | Opcional; **calculado gravado**; `NULL` sem calibração; `>= 0` |
 
 Não existem em `leituras`: `created_at`, `updated_at`, `status` e `firmware` (o firmware fica em `dispositivos`).
 
@@ -206,10 +206,10 @@ Não existem em `leituras`: `created_at`, `updated_at`, `status` e `firmware` (o
 |---|---|---|---|
 | `id` | `BIGSERIAL` | Identificador interno | PK (`pk_eventos`) |
 | `instalacao_id` | `BIGINT` | Instalação que originou o evento | Obrigatório; FK para `instalacoes(id)` |
-| `tipo` | `VARCHAR(24)` | Categoria do evento | Obrigatório; `boot`, `rfid_lido`, `aproximacao_pir`, `tampa_aberta`, `erro_sensor`, `wifi_reconectado` |
+| `tipo` | `VARCHAR(24)` | Que tipo de fato ocorreu no dispositivo | Obrigatório; `boot`, `rfid_lido`, `aproximacao_pir`, `tampa_aberta`, `erro_sensor`, `wifi_reconectado` |
 | `ocorrido_em` | `TIMESTAMPTZ` | Quando aconteceu no dispositivo | Obrigatório |
 | `recebido_em` | `TIMESTAMPTZ` | Quando a API recebeu | Obrigatório; padrão `NOW()` |
-| `payload` | `JSONB` | Dados extras do tipo (ex.: UID lido no RFID) | Obrigatório; padrão `'{}'`; precisa ser um **objeto** JSON |
+| `payload` | `JSONB` | Detalhes do evento em JSON; cada tipo traz campos diferentes (ex.: o código do cartão em `rfid_lido`) | Obrigatório; padrão `'{}'`; precisa ser um **objeto** JSON |
 
 Sem `created_at` e `updated_at` (evento é imutável).
 
@@ -225,9 +225,9 @@ Sem `created_at` e `updated_at` (evento é imutável).
 | `tipo` | `VARCHAR(24)` | Categoria | Obrigatório; `nivel_atencao`, `nivel_critico`, `temperatura_anomala`, `dispositivo_silencioso` |
 | `severidade` | `VARCHAR(12)` | Importância | Obrigatório; `atencao` ou `critico` |
 | `aberto_em` | `TIMESTAMPTZ` | Início do episódio | Obrigatório; padrão `NOW()` |
-| `reconhecido_em` | `TIMESTAMPTZ` | Quando alguém reconheceu | Opcional; `NULL` = ainda não reconhecido |
+| `reconhecido_em` | `TIMESTAMPTZ` | Quando alguém deu ciência do alerta (não o resolve) | Opcional; `NULL` = ainda não reconhecido |
 | `resolvido_em` | `TIMESTAMPTZ` | Quando o alerta foi encerrado | Opcional; `NULL` = **alerta aberto** |
-| `valor_disparo` | `NUMERIC(8,2)` | Valor que disparou (ex.: ocupação 92) | Opcional |
+| `valor_disparo` | `NUMERIC(8,2)` | Valor medido que abriu o alerta (ex.: ocupação 92) | Opcional |
 | `motivo_resolucao` | `VARCHAR(24)` | Por que fechou | Opcional; `histerese`, `coleta` ou `manual`; só existe se `resolvido_em` existe |
 | `created_at` | `TIMESTAMPTZ` | Criação | Obrigatório; padrão `NOW()` |
 | `updated_at` | `TIMESTAMPTZ` | Última alteração | Obrigatório; padrão `NOW()`; mantido pelo Laravel |
@@ -244,9 +244,9 @@ Hoje a aplicação só gera `nivel_atencao` e `nivel_critico`. Os outros dois ti
 | `lixeira_id` | `BIGINT` | Lixeira coletada | Obrigatório; FK para `lixeiras(id)` |
 | `usuario_id` | `BIGINT` | Quem fez/registrou a coleta | Opcional (`NULL` só em coleta `inferida`); FK para `usuarios(id)` |
 | `evento_id` | `BIGINT` | Evento que originou a coleta | Opcional (`NULL` em coleta manual); FK para `eventos(id)`; único |
-| `tag_rfid_uid` | `VARCHAR(32)` | UID lido na coleta | Opcional; obrigatório quando `origem = 'rfid'` |
+| `tag_rfid_uid` | `VARCHAR(32)` | Código do cartão RFID usado na coleta. Previsto: hoje fica sempre vazio | Opcional; obrigatório quando `origem = 'rfid'` |
 | `ocorrida_em` | `TIMESTAMPTZ` | Quando a coleta ocorreu | Obrigatório |
-| `origem` | `VARCHAR(16)` | Como foi registrada | Obrigatório; `rfid`, `manual` ou `inferida` |
+| `origem` | `VARCHAR(16)` | Como a coleta foi registrada. Hoje só `manual` é gerado | Obrigatório; `rfid`, `manual` ou `inferida` |
 | `ocupacao_antes` | `SMALLINT` | Ocupação **antes** do esvaziamento, **em %** | Obrigatório; entre 0 e 100 |
 | `peso_antes_kg` | `NUMERIC(6,3)` | Peso antes da coleta, **em kg** | Opcional; `>= 0` |
 | `created_at` | `TIMESTAMPTZ` | Criação | Obrigatório; padrão `NOW()` |

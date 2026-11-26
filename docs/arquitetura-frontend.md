@@ -220,12 +220,40 @@ Nos casos `esvaziada` e `aguardando`, a última medição continua visível, com
 
 **Ideia central, em uma frase:** o **Laravel calcula** a ocupação; o desenho só **representa** o número recebido. O SVG não mede nada, não calcula volume e não corrige dados. É um **esquema**, não um modelo em escala.
 
-**O que é SVG.** Um desenho feito de texto (formas e coordenadas), que o navegador pinta. Como é texto, o React pode gerar o desenho a partir de números, e ele escala sem perder qualidade.
+**Antes das contas: como um SVG vira desenho.**
+
+- **Não é uma imagem pronta.** A lixeira não vem de um `.png` nem de um `.svg` salvo no projeto (os únicos arquivos de imagem são os da marca, em `src/assets/marca/`). Ela é **escrita à mão no código**, em `VisualizacaoLixeira.tsx`, e **montada no navegador**.
+- **SVG é texto.** Um SVG é uma lista de instruções ("desenhe um retângulo aqui, uma linha ali") com números. O navegador lê o texto e pinta as formas. Por isso é possível gerar o desenho com código e trocar um número para mudar a imagem.
+- **O plano de desenho.** `viewBox="0 0 360 279"` cria uma "folha" de 360 por 279 unidades. O ponto (0, 0) é o canto **superior esquerdo**; o `x` cresce para a direita e o `y` cresce **para baixo**. A folha escala sozinha à largura da tela.
+
+**Um trecho real, para a lixeira "Pequeno"** (260 mm de altura útil, 60 % de ocupação). É o que o navegador recebe, com os números já calculados (o código-fonte usa `X_CENTRO - 44` etc. no lugar dos números prontos):
+
+```xml
+<path d="M 88 46 L 272 46 L 242 241 L 118 241 Z" fill="none" stroke-width="3" />   <!-- corpo -->
+<rect x="136" y="8" width="88" height="30" rx="4" />                               <!-- caixa do sensor -->
+<line x1="180" y1="38" x2="180" y2="133" stroke-dasharray="5 4" />                 <!-- feixe -->
+<g style="transform: translateY(133px)"> <rect x="0" y="0" width="360" height="203" /> </g>  <!-- material -->
+```
+
+- **`<rect>` (retângulo):** `x` e `y` são o canto superior esquerdo; `width` e `height`, o tamanho; `rx`, o arredondamento. A caixa do sensor começa em y = 8 e vai até y = 38, onde fica a face do sensor.
+- **`<line>` (linha):** vai de (`x1`, `y1`) a (`x2`, `y2`). `stroke-dasharray="5 4"` faz o **tracejado** (5 de traço, 4 de vazio). O feixe sai do sensor (y = 38) e desce até a superfície (y = 133).
+- **`<path>` (forma livre):** é uma sequência de comandos. `M` = ir até um ponto, `L` = traçar uma reta até outro ponto, `Z` = fechar a forma. O corpo é um **trapézio**: topo de 88 a 272 (largura 184), fundo de 118 a 242 (largura 124), por isso é mais largo em cima. A onda do material usa `q` e `t`, que desenham curvas suaves.
+- **`<g>` (grupo):** junta formas para movê-las juntas. O material é um retângulo grande dentro de um grupo. `translateY(133px)` o empurra para baixo até a superfície; um recorte (`clipPath`) com o formato do corpo esconde o que passaria para fora da lixeira.
+
+**Como as formas se juntam.** Na ordem de `VisualizacaoLixeira.tsx`, cada uma é pintada por cima da anterior: interior vazio → faixa hachurada da zona morta → **material** → contorno do corpo → tampa → caixa e olhos do sensor → feixe e seta → cotas e textos. Essa ordem é o "empilhamento" do desenho.
+
+**Como o React muda o desenho sem criar outra imagem.** Quando chega uma leitura nova, o React **não gera outro arquivo**: ele executa o componente de novo, e `calcularEsquema` devolve outros números. O React atualiza **só os atributos que mudaram** nos mesmos elementos (por exemplo, `translateY(133px)` vira `translateY(80px)`). O contorno, a tampa e o sensor ficam como estavam.
+
+**Como a porcentagem escolhe a posição.** O material não "cresce": ele **sobe**. A ocupação vira uma fração (60 % = 0,6) e `ySuperficieDe` a transforma num `y` entre o fundo e o limite da zona morta. É esse `y` que vai em `translateY(...)`. A conta está em "Como a porcentagem vira altura", mais abaixo.
+
+**Como o movimento é animado.** São duas animações, ambas de CSS, sem biblioteca: (1) `transition-transform duration-700` faz o grupo do material **deslizar** do `y` antigo ao novo em vez de pular; (2) a onda é um caminho curvo dentro de um grupo com a classe `animate-onda` (`@keyframes onda` em `index.css`), que desliza 60 px na horizontal e recomeça sem emenda. Com `prefers-reduced-motion`, as duas são desligadas.
 
 **Dois arquivos, duas responsabilidades:**
 
-- `features/lixeiras/detalhe/geometria2d.ts` — **onde** cada coisa fica (funções puras, só contas de posição).
-- `features/lixeiras/detalhe/componentes/VisualizacaoLixeira.tsx` — **o desenho** (componente React que usa as posições para montar o SVG).
+- `features/lixeiras/detalhe/geometria2d.ts` — **onde** cada coisa fica (funções puras, só contas de posição; não desenha nada).
+- `features/lixeiras/detalhe/componentes/VisualizacaoLixeira.tsx` — **o desenho** (componente React que escreve as formas do SVG usando essas posições).
+
+Depois disso, as contas abaixo respondem só a uma pergunta: **quais números colocar nesses atributos?**
 
 **Como as posições são calculadas** (`calcularEsquema` em `geometria2d.ts`). Ela recebe `alturaUtilMm`, `zonaMortaMm`, `ocupacaoPct` e `distanciaMm` e devolve um objeto `Esquema` com:
 
@@ -271,7 +299,7 @@ Ocupação 0 % deixa a superfície no fundo; 100 % deixa no limite da zona morta
 | **Feixe** tracejado e seta do sensor até a superfície | **Sim**: acompanha a superfície |
 | Caixa "distância medida" e "ocupação %" | **Sim**: números da última leitura |
 
-**Como o preenchimento é desenhado.** O material é um retângulo recortado pelo formato do corpo (`clipPath`), deslocado para baixo por `translateY(ySuperficie)`. Sobre ele há uma faixa ondulada (a onda, caminho `ONDA`) que se move devagar (classe `animate-onda`). O feixe é uma linha esticada com `scaleY`. As cores são variáveis CSS `--esquema-*` (`index.css`, claras e escuras), por isso o desenho se adapta ao tema sem recalcular.
+**Detalhes do preenchimento.** A faixa ondulada é o caminho `ONDA` (em `VisualizacaoLixeira.tsx`). O feixe é a linha do sensor, esticada ou encolhida com `scaleY` para chegar à superfície. As cores são variáveis CSS `--esquema-*` (`index.css`, claras e escuras), por isso o desenho se adapta ao tema sem recalcular.
 
 **Como reage a novas leituras.**
 
@@ -299,6 +327,9 @@ Depois de enviar uma leitura no Simulador, o envio invalida as consultas de lixe
 **Como demonstrar?** (1) Abrir uma lixeira com dispositivo simulado. (2) Em outra aba, abrir Simulador e enviar 20 %, depois 90 %. (3) Voltar ao detalhe e ver o nível subir e o feixe encurtar. (4) Registrar uma coleta e ver o desenho mudar para o estado "depois da coleta".
 
 **Como explicar ao professor?** "O Laravel manda a ocupação, por exemplo 60 %. O React transforma isso em altura: 0 % é o fundo, 100 % é o limite da zona morta. A função `calcularEsquema` faz a conta; o componente `VisualizacaoLixeira` desenha. O desenho é esquemático: não mede nada, só representa o valor recebido. Quando chega uma leitura nova, o nível desliza para a nova posição."
+
+**Pergunta provável: "Como vocês desenharam essa lixeira? Usaram uma imagem pronta?"**
+"Não usamos imagem. A lixeira é um **SVG escrito por nós, em código**, no arquivo `VisualizacaoLixeira.tsx`. SVG é um texto com formas e números: o corpo é um `path` em forma de trapézio, a tampa e a caixa do sensor são `rect`, os dois 'olhos' do HC-SR04 são `circle`, o feixe é uma `line` tracejada e o material é um `rect` recortado pelo formato do corpo (`clipPath`). O navegador lê esse texto e pinta as formas. As posições vêm de `geometria2d.ts` (`calcularEsquema`): 0 % deixa o material no fundo, 100 % no limite da zona morta. Quando chega uma leitura nova, o React só troca o número do `translateY` do material e o CSS faz o nível deslizar. Por isso não precisamos de uma imagem por nível de ocupação."
 
 ### Gráfico de histórico
 
@@ -375,6 +406,24 @@ A tela deixa claro que são **dados simulados** (faixa tracejada de aviso, selo 
 
 **O que faz?** Mostra onde estão as lixeiras, com estado, ocupação, conectividade e origem. Página: `features/mapa/MapaPage.tsx`.
 
+**As tecnologias, em linguagem simples.**
+
+- **OpenStreetMap (OSM)** é um projeto colaborativo que reúne **dados geográficos** abertos (ruas, prédios, caminhos), mapeados por voluntários. Dado e imagem são coisas diferentes: os **dados** são coordenadas e atributos (uma linha com o nome "Rua X"); as **imagens do mapa** (os *tiles*) são quadradinhos PNG de 256 px, já desenhados a partir desses dados, que os servidores do OSM entregam por região e nível de zoom (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`, em `MapaLeaflet.tsx`). **O RenVia usa só as imagens**: não baixa nem consulta os dados de ruas.
+- **Leaflet** é uma biblioteca JavaScript que **monta o mapa interativo no navegador**: pede os tiles certos, encaixa-os como um mosaico, cuida de arrastar e dar zoom, e posiciona marcadores e linhas a partir de latitude e longitude. Ela **não é fonte de mapa**: depende de alguém fornecer os tiles (aqui, o OSM). **react-leaflet** a encaixa em componentes React (`MapContainer`, `TileLayer`, `Marker`, `Polyline`).
+- **Como o mapa aparece na tela**, de verdade: (1) ao abrir `/mapa`, o navegador baixa o pacote do Leaflet (sob demanda); (2) `MapContainer` cria o mapa e `TileLayer` pede os tiles do OSM para a região visível; (3) a listagem de lixeiras traz `latitude` e `longitude`; (4) `pinosDe` (`pontos.ts`) escolhe os pontos válidos e `MarcadorDoPino` cria um `Marker` em cada coordenada, com o ícone de `marcador.ts` (um HTML do próprio RenVia, com forma, cor e ocupação); (5) o Leaflet converte cada coordenada em posição na tela e a recalcula ao arrastar ou dar zoom; (6) o clique num marcador seleciona a lixeira, e o clique no mapa (com o modo ativo) escolhe o ponto de partida.
+
+**Por que OpenStreetMap e não Google Maps?** Não é que o Google Maps seja inadequado: é uma ótima opção, e a escolha foi pelo encaixe com um MVP acadêmico. Pontos a conferir na documentação oficial de cada um, porque preços e regras mudam:
+
+| Critério | OpenStreetMap + Leaflet (usado) | Google Maps Platform |
+|---|---|---|
+| Custo e condições | Software e dados abertos e gratuitos. Os **servidores públicos de tiles** do OSM têm política de uso própria (uso moderado, atribuição visível, sem garantia de disponibilidade) e não servem para tráfego pesado | Exige conta com faturamento e chave de API; cobrança por uso, com cota gratuita que varia (ver a tabela de preços atual) |
+| Integração | Sem chave, sem cadastro: o mapa aparece com poucas linhas | Chave, projeto e faturamento antes do primeiro mapa |
+| Bibliotecas | Leaflet + react-leaflet (código aberto) | SDK próprio do Google, com bibliotecas React dedicadas |
+| Adequação ao MVP | Boa: simples de configurar e de demonstrar, sem custo para o grupo | Também atenderia, com mais passos de configuração |
+| Evolução | Dá para trocar o provedor de tiles ou hospedar o próprio, e acrescentar roteamento aberto (ver "Por que a ligação não segue ruas") | Recursos prontos (rotas, busca de endereços, satélite), com custo e termos do Google |
+
+Se um dia trocarmos de provedor, as regras (`prioridades.ts`, `pontos.ts`, `distancia.ts`, `ligacao.ts`) **não dependem do Leaflet**; só `MapaLeaflet.tsx`, `marcador.ts` e `SeletorLocalizacao.tsx` o importam.
+
 **Como funciona?**
 
 1. A página usa **duas consultas**: a listagem de lixeiras (`useLixeiras`) e todos os alertas abertos (`useTodosAlertasAbertos`, em `mapa/consulta.ts`).
@@ -420,9 +469,32 @@ Lista vazia: "Nenhuma lixeira precisa de coleta no momento."
 3. `mapa/ligacao.ts` (`montarLigacao`) junta as duas coordenadas. `mapa/distancia.ts` calcula a distância pela **fórmula de Haversine** (distância sobre a esfera, em metros). `mapa/PainelLigacao.tsx` mostra o resultado e o aviso obrigatório.
 4. Tudo fica só na memória do React: nada é enviado ao Laravel nem gravado no navegador.
 
-**Isto NÃO é rota.** A linha não segue ruas nem caminhos, não calcula tempo de caminhada e não indica "melhor caminho". O aviso fixo é: "Ligação indicativa: esta linha mostra a direção até a lixeira, mas não representa um percurso pelas ruas ou caminhos do campus." Não usamos serviço de roteamento porque os caminhos internos do campus no OpenStreetMap são insuficientes e gerariam um trajeto enganoso.
+**Isto NÃO é rota.** A linha não segue ruas nem caminhos, não calcula tempo de caminhada e não indica "melhor caminho". O aviso fixo é: "Ligação indicativa: esta linha mostra a direção até a lixeira, mas não representa um percurso pelas ruas ou caminhos do campus."
 
-**Como explicar ao professor?** "É só uma linha reta com a distância, para dar noção de direção. Não é navegação. Para ser rota de verdade, precisaríamos de um mapa de caminhos do campus confiável."
+**Quatro coisas que parecem uma só.**
+
+| O quê | Como o RenVia faz hoje |
+|---|---|
+| Desenhar uma linha entre duas coordenadas | Sim. `LinhaIndicativa` (`MapaLeaflet.tsx`) usa um `Polyline` do Leaflet com **dois pontos**: origem e destino (`montarLigacao`, `ligacao.ts`) |
+| Calcular a distância em linha reta | Sim. Haversine em `distancia.ts`: só matemática sobre as duas coordenadas, sem consultar nenhum serviço |
+| Calcular um percurso por ruas e caminhos | **Não.** Exigiria um serviço de roteamento (abaixo) |
+| Desenhar esse percurso, sólido ou tracejado | O estilo é só visual (`dashArray="10 9"` e classes em `mapa.css`). Hoje a linha é tracejada e reta; um percurso real também poderia ser tracejado |
+
+**Por que não seguimos ruas e caminhos? (É possível; só não foi feito no MVP.)**
+
+1. **Ver ruas no mapa não é saber rotear.** O mapa visual (os tiles) é uma **imagem**: o navegador vê o desenho de uma rua, mas não sabe que ela existe, para onde leva, se liga a outra ou se é de mão única. Rotear exige **dados**: a rede de ruas e caminhos como um grafo (trechos, cruzamentos, sentidos).
+2. **Mapa visual × serviço de rotas.** O mapa só mostra. Um **serviço de roteamento** recebe origem e destino, procura o melhor caminho nesse grafo e devolve uma **lista de pontos** que formam o percurso (e distância e tempo). Leaflet e OSM-tiles não fazem isso.
+3. **O que seria necessário no RenVia:** (a) um motor de rotas, próprio ou de terceiros; (b) dados de caminhos adequados para a área, que o motor usa para calcular; (c) o frontend (ou o Laravel) pedir a rota e receber a lista de pontos; (d) passar essa lista ao mesmo `Polyline` (hoje com 2 pontos, passaria a ter dezenas), com tratamento para falha, limites de uso e privacidade das coordenadas enviadas. O comentário de `ligacao.ts` já prevê isso: a geometria poderia virar uma lista maior.
+4. **Existem serviços compatíveis com OpenStreetMap:** OSRM, GraphHopper, Valhalla e openrouteservice usam dados do OSM. Podem ser hospedados por nós ou contratados. Os servidores públicos de demonstração têm política de uso própria e não são pensados para produção.
+5. **O Google Maps também faz isso**, com a API de rotas (Routes API), mediante chave e faturamento. Em geral os termos do Google pedem que o resultado seja exibido em mapa do Google, o que mudaria a biblioteca do mapa inteiro. Não testamos a qualidade dos caminhos internos do campus no Google.
+6. **A linha pode continuar tracejada** e acompanhar as ruas: só trocamos os 2 pontos pelos pontos que o serviço devolver.
+7. **Por que não está no MVP.** O marco do MVP é ver a mudança física da lixeira no dashboard; a ligação é um apoio de leitura. Rotear traria um serviço externo (ou um motor próprio), regras de uso e custo, e um resultado que precisa ser confiável.
+8. **A dificuldade extra dentro da FHO.** Um motor só acerta se o grafo tiver os caminhos reais. **Observação do desenvolvimento (17/11/2026), não uma conclusão geral:** num teste pontual com o OSRM público (perfil a pé, dados do OSM), três pares de pontos do campus deram rotas bem mais longas que a linha reta (93 m reto → 282 m; 246 m → 416 m; 202 m → 379 m). As rotas seguiam vias de serviço e estacionamentos, e os pontos eram deslocados 25 a 38 m para a via mais próxima (as lixeiras ficam entre prédios). Na área testada havia pouco caminho de pedestre mapeado. Foram poucos pares, e o openrouteservice **não** foi testado. Para a demonstração, uma rota que parece confiável mas está errada seria pior que uma linha que se declara indicativa. A saída seria mapear melhor os caminhos do campus no OSM (ou montar um grafo próprio verificado) e só então rotear.
+
+**Como explicar ao professor?** "É só uma linha reta com a distância, para dar noção de direção. Não é navegação."
+
+**Pergunta provável: "Por que vocês não fizeram uma rota seguindo os caminhos da faculdade, já que utilizam uma API de mapa?"**
+"É possível, mas exige mais do que mostrar o mapa. O que usamos do OpenStreetMap são imagens do mapa; para traçar caminho precisaríamos de um serviço de roteamento (como OSRM ou GraphHopper, ou a API de rotas do Google) e de dados de caminhos bons para o campus. Fizemos um teste pontual com o OSRM e as rotas ficaram bem mais longas que a linha reta e seguiam só vias de serviço e estacionamentos, então um trajeto desenhado pareceria preciso sem ser. Para o MVP, preferimos uma linha reta que se declara indicativa, com a distância calculada por Haversine, e deixamos o roteamento como evolução: mapear os caminhos do campus e integrar um serviço de rotas."
 
 ### Componentes visuais, tema e formulários
 
@@ -518,7 +590,7 @@ Legenda: **[F]** frontend (React) · **[B]** backend (Laravel) · **[D]** banco 
 "A coleta fecha os alertas e a ocupação operacional é recalculada pelo Laravel. Em lixeira simulada vira 0 %; em lixeira real fica 'aguardando confirmação', porque coleta não é medição. Só uma nova leitura do sensor confirma o nível."
 
 **13. A linha do mapa é uma rota?**
-"Não. É uma linha reta com a distância (fórmula de Haversine) para dar noção de direção. Não segue ruas e não calcula tempo. Os caminhos internos do campus no OpenStreetMap não são completos o bastante para uma rota confiável."
+"Não. É uma linha reta com a distância (fórmula de Haversine) para dar noção de direção. Não segue ruas e não calcula tempo. Rota de verdade é possível, mas exige um serviço de roteamento e bons dados de caminhos; num teste pontual com o OSRM os caminhos do campus deram trajetos pouco confiáveis, então ficou como evolução (detalhes em 'Ligação ilustrativa')."
 
 **14. Como a sessão é mantida? Onde fica a senha?**
 "A sessão é um cookie que o JavaScript não consegue ler. O React não guarda senha nem token. Ao abrir ou recarregar, ele pergunta ao Laravel em `/auth/me` quem está logado."

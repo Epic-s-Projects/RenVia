@@ -21,16 +21,10 @@ use App\Http\Controllers\Api\V1\TelemetriaController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 
-// O prefixo "api" vem do bootstrap/app.php; aqui fica a versão do contrato (§11).
 Route::prefix('v1')->group(function () {
     Route::get('/health', HealthController::class);
 
     // Rotas de dispositivo (ESP32): token próprio, contrato §2.
-    // O throttle vem DEPOIS de "dispositivo": o limite é por dispositivo_id (§4.3), e um
-    // único balde de 10/min vale para todas as rotas do grupo.
-    // Este grupo NÃO passa por sessão, cookie nem CSRF (Etapa 18): o stateful do Sanctum é aplicado
-    // só no grupo de usuários abaixo, nunca em todo o grupo "api" (statefulApi()).
-    // Também NÃO passa por senha.definida nem papel.organizacional (Etapa 24): são regras de usuário.
     Route::middleware(['dispositivo', 'throttle:dispositivo'])->group(function () {
         Route::get('/dispositivo', DispositivoController::class);
         Route::post('/telemetria', TelemetriaController::class)->middleware('corpo.json');

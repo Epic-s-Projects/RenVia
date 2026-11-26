@@ -148,7 +148,7 @@ Nota: o estado da lixeira (Normal, Atenção, Crítico) **não é coluna**. É d
 | `organizacao_id` | `BIGINT` | Organização dona | Obrigatório; FK para `organizacoes(id)` |
 | `codigo` | `VARCHAR(32)` | Código visível, ex.: `ESP32-001` | Obrigatório; único dentro da organização |
 | `tipo` | `VARCHAR(16)` | `real` (hardware) ou `simulado` | Obrigatório; CHECK dos dois valores |
-| `token_hash` | `VARCHAR(255)` | **Hash** do token que autentica o dispositivo na API | Obrigatório; o token em si nunca é guardado |
+| `token_hash` | `VARCHAR(255)` | Versão protegida do token usado pelo ESP32 real para se identificar na API. Nos dispositivos simulados, o Laravel também grava um hash, mas não entrega um token na criação. | Obrigatório; o token em si nunca é guardado |
 | `firmware` | `VARCHAR(32)` | Versão do firmware/software | Obrigatório (sem valor padrão) |
 | `rssi` | `SMALLINT` | Intensidade do sinal Wi-Fi mais recente (dBm; valores negativos) | Opcional: `NULL` antes da primeira telemetria |
 | `ultimo_contato_em` | `TIMESTAMPTZ` | Momento da última comunicação válida | Opcional: `NULL` se nunca se comunicou |

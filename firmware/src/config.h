@@ -1,0 +1,96 @@
+#pragma once
+
+// Configuração FIXA do firmware: pinos, tempos e limites. Nada aqui é segredo.
+// Credenciais e endereço da API ficam em secrets.h (fora do Git).
+//
+// Fontes:
+//   - Pinos: docs/hardware/RenVia_Relatorio_Hardware.pdf, seção 4 (ligações finais).
+//   - HC-SR04: relatório, seção 5, e sketch 06_hcsr04.
+//   - API: docs/api/contrato-telemetria.md (§4.2, §4.3, §5, §7, §8, §12).
+
+#include <stdint.h>
+
+// ---------------------------------------------------------------- versão
+// Enviada no campo "firmware" do envelope (contrato §5.1: string de 1 a 32 caracteres).
+#define FIRMWARE_VERSAO "0.1.0"
+
+// ---------------------------------------------------------------- modo diagnóstico HTTP
+// true  = o firmware NUNCA faz POST (telemetria nem eventos): a fila de leituras só enche e
+//         nada sai dela. Só o comando serial "h" (GET /api/v1/health, sem token e sem gravar
+//         nada) fala com o Laravel. Use para validar rede/IP/porta sem tocar no banco.
+// false = operação normal (telemetria enviada em lotes, README).
+// Para sair do modo diagnóstico: troque para false, recompile e grave de novo.
+constexpr bool MODO_DIAGNOSTICO_HTTP = true;
+
+// Comando "d" (só no modo diagnóstico): GET /api/v1/dispositivo com o token do secrets.h.
+// Valores que a bancada ESPERA na resposta (não são segredo; contrato-telemetria §1.1).
+// Se o token for de outro dispositivo/lixeira, o diagnóstico avisa que NÃO confere.
+#define DIAGNOSTICO_DISPOSITIVO_ESPERADO "ESP32-001"
+#define DIAGNOSTICO_LIXEIRA_ESPERADA "REN-001"
+#define DIAGNOSTICO_TIPO_ESPERADO "real"
+
+// ---------------------------------------------------------------- pinos (PINOUT.md)
+constexpr uint8_t PINO_TRIG = 27;          // HC-SR04 TRIG, ligação direta
+constexpr uint8_t PINO_ECHO = 34;          // HC-SR04 ECHO, via divisor 1 kΩ / 2 kΩ (só entrada)
+constexpr uint8_t PINO_LED_VERMELHO = 4;   // resistor de 330 Ω
+constexpr uint8_t PINO_LED_VERDE = 17;     // resistor de 330 Ω
+constexpr uint8_t PINO_LED_AMARELO = 25;   // resistor de 330 Ω
+// Servo da tampa: NÃO é usado nesta etapa. O pino é mantido em nível baixo, sem pulsos,
+// para a linha de sinal não ficar flutuando (o servo sem pulso fica parado).
+constexpr uint8_t PINO_SERVO = 13;
+
+// ---------------------------------------------------------------- HC-SR04 (sketch 06)
+constexpr uint8_t DISPAROS_POR_MEDICAO = 5;        // disparos por ciclo
+constexpr uint8_t AMOSTRAS_VALIDAS_MINIMAS = 3;    // menos que isso: medição descartada
+constexpr uint32_t TIMEOUT_ECO_US = 25000;         // 25 ms (~4,3 m ida e volta)
+constexpr uint32_t INTERVALO_ENTRE_DISPAROS_MS = 60;  // o HC-SR04 pede >= 60 ms
+
+// ---------------------------------------------------------------- ciclo de medição
+// Padrão local até a API informar configuracao.intervalo_envio_s (contrato §5.6).
+// 900 s é o padrão de lixeiras.intervalo_envio_s no banco.
+constexpr uint32_t INTERVALO_PADRAO_S = 900;
+// Contrato §5.6: ignorar valores da API abaixo de 10 s.
+constexpr uint32_t INTERVALO_MINIMO_ACEITO_S = 10;
+// A primeira medição do boot espera o Wi-Fi (para ter RSSI real) por no máximo este tempo.
+constexpr uint32_t ESPERA_WIFI_PRIMEIRA_MEDICAO_MS = 20000;
+
+// RSSI de uma leitura feita SEM conexão Wi-Fi (store-and-forward).
+// O contrato exige "rssi" em toda leitura (−127 a 0) e não define o valor quando não há
+// conexão no momento da medição. −127 é o piso da faixa e nunca ocorre com a placa conectada
+// (a bancada mediu de −40 a −49 dBm), então marca a leitura como "medida sem Wi-Fi" sem
+// parecer um sinal real. DECISÃO PROVISÓRIA, registrada no README (Limitações).
+constexpr int16_t RSSI_SEM_CONEXAO = -127;
+
+// ---------------------------------------------------------------- fila (store-and-forward)
+// Buffer em RAM; ao encher, descarta a leitura MAIS ANTIGA (contrato §12).
+// 200 leituras = ~50 h no intervalo de 900 s, ~100 min no de 30 s. ~5 KB de RAM.
+constexpr uint16_t CAPACIDADE_FILA = 200;
+// Itens por requisição: o contrato aceita 1 a 50. Cada item do firmware tem ~110 bytes,
+// então 50 itens ficam em ~6 KB, longe do limite de 16384 bytes do corpo.
+constexpr uint8_t TAMANHO_MAXIMO_LOTE = 50;
+constexpr uint16_t TAMANHO_MAXIMO_CORPO = 16384;  // contrato §4.3
+
+// ---------------------------------------------------------------- HTTP
+constexpr uint16_t TIMEOUT_CONEXAO_MS = 5000;
+constexpr uint16_t TIMEOUT_HTTP_MS = 10000;  // contrato §4.3: 10 s sugeridos
+// Rate limit do servidor: 10 requisições/min por dispositivo (contrato §4.3), balde
+// compartilhado com /eventos. 7 s entre envios = no máximo 9 por minuto.
+constexpr uint32_t INTERVALO_MINIMO_ENTRE_ENVIOS_MS = 7000;
+
+// Esperas por tipo de resposta (contrato §4.2 e §12).
+constexpr uint32_t ESPERA_NAO_AUTORIZADO_MS = 60UL * 60UL * 1000UL;  // 401/403: ~1 h
+constexpr uint32_t ESPERA_SEM_INSTALACAO_MS = 15UL * 60UL * 1000UL;  // 409: ~15 min
+constexpr uint32_t ESPERA_ERRO_CONFIGURACAO_MS = 15UL * 60UL * 1000UL;  // 404/405/415
+constexpr uint32_t ESPERA_429_PADRAO_MS = 60UL * 1000UL;  // 429 sem Retry-After
+constexpr uint32_t ESPERA_TEMPORARIA_INICIAL_MS = 5000;   // 5xx/timeout: 5, 10, 20 s...
+constexpr uint32_t ESPERA_CORPO_INVALIDO_MS = 60UL * 1000UL;  // 400/422 antes de tentar de novo
+// 400/422: o contrato manda não reenviar o mesmo corpo em laço e descartar o lote
+// depois de algumas tentativas.
+constexpr uint8_t TENTATIVAS_CORPO_INVALIDO = 3;
+
+// ---------------------------------------------------------------- Wi-Fi e serial
+constexpr uint32_t INTERVALO_VERIFICA_WIFI_MS = 1000;
+// Sem conexão por este tempo: força uma nova tentativa (além do auto-reconnect do core).
+constexpr uint32_t ESPERA_RECONEXAO_WIFI_MS = 30000;
+constexpr uint32_t INTERVALO_STATUS_MS = 10000;  // linha de status no monitor serial
+constexpr uint32_t VELOCIDADE_SERIAL = 115200;

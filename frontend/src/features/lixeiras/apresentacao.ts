@@ -56,14 +56,25 @@ const porCodigo = (a: LixeiraResumo, b: LixeiraResumo) => a.codigo.localeCompare
 const ocupacao = (l: LixeiraResumo) => valorOperacional(visaoOcupacao(l)) ?? -1
 const medidoEm = (l: LixeiraResumo) => (l.ultima_leitura ? Date.parse(l.ultima_leitura.medido_em) : -Infinity)
 
+// Sem comunicação = qualquer conectividade diferente de "online" (offline, nunca comunicou, sem dispositivo).
+const semComunicacao = (l: LixeiraResumo) => conectividadeDe(l) !== 'online'
+
 /**
- * Prioridade: crítico sem comunicação → crítico → atenção sem comunicação → atenção → normal.
- * Dentro de cada grupo, a maior ocupação primeiro; sem leitura por último; empate pelo código.
+ * Prioridade (decisão da equipe, 28/11/2026): crítico → atenção → normal. Dentro do mesmo estado,
+ * a maior ocupação operacional primeiro (sem valor numérico por último, nunca como 0 %). Só se a
+ * ocupação empatar a lixeira SEM COMUNICAÇÃO vem antes da online; depois, código em ordem natural
+ * e, por fim, o id. A conectividade NÃO supera a ocupação: continua visível em cada cartão (selo
+ * Offline, "Leitura há N dias"), mas não muda a posição de uma lixeira com ocupação maior.
  * É uma ordem de leitura da tela, não uma rota de coleta.
  */
 function porPrioridade(a: LixeiraResumo, b: LixeiraResumo): number {
-  const grupo = (l: LixeiraResumo) => PESO_ESTADO[l.estado] * 2 + (emAlertaSemComunicacao(l) ? 1 : 0)
-  return grupo(b) - grupo(a) || ocupacao(b) - ocupacao(a) || porCodigo(a, b)
+  return (
+    PESO_ESTADO[b.estado] - PESO_ESTADO[a.estado] ||
+    ocupacao(b) - ocupacao(a) ||
+    Number(semComunicacao(b)) - Number(semComunicacao(a)) ||
+    porCodigo(a, b) ||
+    a.id - b.id
+  )
 }
 
 export function ordenar(lixeiras: LixeiraResumo[], ordem: Ordem): LixeiraResumo[] {

@@ -1,0 +1,256 @@
+# RenVia — Firmware do ESP32 (MVP)
+
+Firmware 0.1.0 da lixeira RenVia: mede a distância até o lixo com o **HC-SR04** e envia a medição **bruta** para a API Laravel pelo Wi-Fi.
+
+```
+HC-SR04 → ESP32 → Wi-Fi → POST /api/v1/telemetria → Laravel → PostgreSQL → React (dashboard)
+```
+
+O ESP32 **não calcula ocupação**: o Laravel calcula `ocupacao_pct`, estado e alertas a partir de `distancia_mm` e da geometria da lixeira (contrato §9).
+
+**Fora desta etapa:** servo, PIR, OLED, RFID, HX711 (peso), DS18B20 (temperatura) e o endpoint `/eventos`.
+
+Contrato seguido: [`docs/api/contrato-telemetria.md`](../docs/api/contrato-telemetria.md). Pinagem: [`PINOUT.md`](PINOUT.md).
+
+---
+
+## 1. Estrutura
+
+```
+firmware/
+├── platformio.ini            placa, versões fixadas, porta serial
+├── PINOUT.md                 pinagem definitiva e cuidados elétricos
+├── README.md
+├── .gitignore                ignora .pio/ e src/secrets.h
+└── src/
+    ├── main.cpp              setup/loop e as tarefas (Wi-Fi, medição, envio, LEDs, status, comandos)
+    ├── config.h              pinos, tempos e limites (nada secreto)
+    ├── contador_boot.*       boot_count persistente na NVS (Preferences)
+    ├── sensor_distancia.*    HC-SR04: 5 disparos, mediana, conversão para mm
+    ├── fila_leituras.*       buffer em RAM (store-and-forward)
+    ├── cliente_api.*         HTTP/JSON: monta o lote, envia, interpreta a resposta
+    ├── secrets.h.example     modelo de credenciais (versionado, só placeholders)
+    └── secrets.h             credenciais reais (LOCAL, fora do Git)
+```
+
+Os módulos separados permitem acrescentar os outros sensores depois (cada um vira um módulo e campos opcionais da leitura) sem mexer na NVS, na fila nem no HTTP.
+
+## 2. Versões
+
+| Item | Versão | Observação |
+|---|---|---|
+| PlatformIO Core | 6.2.0 | extensão PlatformIO IDE do VS Code |
+| Plataforma | `platformio/espressif32@7.1.3` | fixada; core Arduino-ESP32 2.0.17 |
+| Placa | `esp32dev` | "Espressif ESP32 Dev Module" = "ESP32 Dev Module" da Arduino IDE |
+| ArduinoJson | `bblanchon/ArduinoJson@7.4.2` | única biblioteca externa (montar o JSON e ler a resposta) |
+
+Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória do 0.1.0: RAM 15,5 %, flash 62,6 %.
+
+## 3. Configurar `src/secrets.h`
+
+```bash
+cp src/secrets.h.example src/secrets.h    # e preencha
+```
+
+| Constante | O que é |
+|---|---|
+| `WIFI_SSID`, `WIFI_SENHA` | Rede **2,4 GHz** (o ESP32 não conecta em 5 GHz). |
+| `API_URL_BASE` | `http://<IP do computador>:8000`, sem barra no final. Só `http://` (HTTPS fica para depois, contrato §15.5). |
+| `DISPOSITIVO_TOKEN` | Token do dispositivo **real**, `<id>.<segredo de 43 caracteres>`. Aparece uma única vez, ao criar o dispositivo real no dashboard ou ao rotacioná-lo (Dispositivos → Rotacionar token…). O do ESP32-001 do seed de desenvolvimento está em `backend/storage/app/private/seed-tokens.txt` (fora do Git). |
+
+**O IP muda de rede para rede.** Antes de gravar, confira no computador que roda a API:
+
+```powershell
+ipconfig     # adaptador "Wi-Fi" > Endereço IPv4 (ex.: 192.168.2.166)
+```
+
+Em 27/11/2026 o IP desta máquina era `192.168.2.166` (o `10.24.99.215` usado antes não vale mais). ESP32 e computador precisam estar **na mesma rede**. Se trocar o IP, regrave o firmware.
+
+Na gravação, o firmware confere o formato do token e da URL e mostra `token: formato ok` ou `INVALIDO` no serial, **sem imprimir o token nem a senha do Wi-Fi**.
+
+## 4. Deixar a API acessível ao ESP32
+
+O `php artisan serve` padrão só escuta em `127.0.0.1`: o ESP32 não alcança. Suba a API escutando em todas as interfaces:
+
+```powershell
+cd backend
+php artisan serve --host=0.0.0.0 --port=8000
+```
+
+- O dashboard continua funcionando em `http://localhost:5173` (o proxy do Vite fala com `127.0.0.1:8000`, que também é atendido).
+- **Firewall do Windows:** na primeira vez o Windows pergunta se libera o `php.exe`; aceite para **rede privada**. Ou crie a regra (PowerShell como administrador): `New-NetFirewallRule -DisplayName "RenVia API 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private`. A rede Wi-Fi precisa estar como **Privada** no Windows.
+- Teste do celular na mesma rede: `http://<IP>:8000/api/v1/health` deve responder `{"status":"ok"}`.
+
+> **ATENÇÃO:** a API grava no banco do `backend/.env` (hoje `DB_DATABASE=renvia`, o banco principal). Com a API no ar e o firmware gravado com um token válido, **cada leitura vira uma linha em `leituras`** e o `ultimo_contato_em` do dispositivo é atualizado.
+
+## 5. Compilar e gravar
+
+**VS Code:** abra a pasta `firmware/` (não a raiz do repositório) com a extensão PlatformIO IDE. Barra inferior: ✓ compila, → grava, 🔌 abre o monitor serial.
+
+**Terminal:**
+
+```powershell
+cd firmware
+pio run                         # compila
+pio run -t upload               # grava (detecta a porta sozinho)
+pio run -t upload --upload-port COM5   # se houver mais de uma porta
+pio device monitor              # monitor serial, 115200
+```
+
+(Se `pio` não estiver no PATH: `%USERPROFILE%\.platformio\penv\Scripts\pio.exe`.)
+
+- Se a gravação parar em `Connecting...`, segure o botão **BOOT** da placa até começar.
+- Gravar pelo **cabo USB do computador**. **Nunca** com o carregador ligado ao mesmo tempo (PINOUT.md, Alimentação).
+- Feche o monitor serial antes de gravar (ele ocupa a porta).
+
+### ⚠ Nunca apagar a flash inteira
+
+`pio run -t erase`, "Erase Flash" do PlatformIO ou **"Erase All Flash Before Sketch Upload: Enabled"** na Arduino IDE apagam a **NVS**. O `boot_count` volta a 1 e as leituras novas colidem com as antigas da mesma instalação: o servidor as descarta como `duplicada`, **em silêncio** (contrato §8, regra 4). O upload normal (`pio run -t upload`) **não** apaga a NVS. Gravar os sketches de bancada (01 a 09) pela Arduino IDE também não, desde que essa opção continue **Disabled**.
+
+## 6. Monitor serial
+
+Boot típico:
+
+```
+RenVia firmware 0.1.0 | reset: POWERON (ligou agora)
+[BOOT] boot_count=4 (gravado e conferido na NVS); sequencia recomeca em 0
+[CONFIG] API: http://192.168.2.166:8000/api/v1/telemetria | dispositivo id: 1 | token: formato ok
+[WIFI] conectando em "MinhaRede"...
+[WIFI] conectado | IP 192.168.2.57 | RSSI -45 dBm
+[MEDICAO] boot=4 seq=0 distancia=238 mm (amostras 5/5) rssi=-45 -> fila=1
+[ENVIO] 1 leituras (151 bytes) -> HTTP 200 (processada)
+[CONFIG] intervalo de envio: 900 s -> 30 s (configuracao da lixeira)
+```
+
+Linha de status a cada 10 s:
+
+```
+[STATUS 120s] boot=4 seq=4 fila=0 dist=238 mm rssi=-46 wifi=OK 192.168.2.57 | envio=OK (200 aceitas=1 dup=0 rej=0) | intervalo=30s heap=231000
+```
+
+`seq` é a **próxima** sequência a ser usada. Leitura `rejeitada` aparece destacada com `!!!`, o `erro.codigo` e os `detalhes` da API.
+
+**Comandos** (digite e Enter; monitor em 115200 com "Nova linha"):
+
+| Comando | Faz |
+|---|---|
+| `m` | Mede **agora** e mostra os 5 disparos, os valores ordenados, a mediana e o `distancia_mm`. **Não entra na fila, não é enviado, não consome sequência.** Use para a régua e para medir o fundo vazio. |
+| `s` | Imprime o status agora. |
+| `?` | Ajuda. |
+
+## 7. LEDs
+
+Só um aceso por vez, na prioridade abaixo. Ao ligar, os três acendem por meio segundo (teste de fiação).
+
+| LED | Significa |
+|---|---|
+| **Amarelo** | Transmissão em andamento (sempre) ou leituras aguardando envio (fila não vazia, sem falha). |
+| **Vermelho** | Sem Wi-Fi; última medição falhou (< 3 amostras); último envio falhou por rede/servidor (timeout, 5xx), token (401/403), sem instalação (409), configuração (404/405/415) ou corpo (400/413/422); alguma leitura `rejeitada`; `boot_count` não persistido; `secrets.h` inválido. O motivo aparece no serial. |
+| **Verde** | Wi-Fi conectado, último envio aceito (200 sem rejeitadas) e fila vazia. |
+
+429 (limite de requisições) não acende o vermelho: é espera normal, com o amarelo enquanto houver fila.
+
+## 8. Como funciona
+
+### 8.1 `boot_count` e `sequencia` (idempotência, contrato §8)
+
+- No `setup()`, **antes** de medir: lê `boot_count` da NVS (namespace `renvia`, chave `boot_count`), soma 1, grava, **relê e confere**. Primeiro boot = 1.
+- Se a gravação ou a releitura falhar: LED vermelho, aviso no serial e **nenhuma leitura é enfileirada neste boot** (o contador poderia estar errado).
+- `sequencia` começa em 0 a cada boot e é consumida por **todo** ciclo de medição, inclusive o que falhou (buraco 41, 42, 44 = o ciclo 43 falhou; contrato §10).
+- Cada leitura guarda seu `boot_count` e sua `sequencia` na criação; o reenvio usa **exatamente** os mesmos valores. Nunca há renumeração.
+- Por que NVS e não `RTC_NOINIT_ATTR` (sketches 01 e 09): a memória RTC zera quando a alimentação é cortada.
+- Reset pelo botão EN, queda de energia ou travamento: `boot_count` sobe 1 e `sequencia` volta a 0.
+
+### 8.2 Medição (HC-SR04)
+
+Baseada no sketch `06_hcsr04` (não no `09_integrado`):
+
+1. 5 disparos, ≥ 60 ms entre eles, timeout de eco de 25 ms (`pulseIn` devolve 0 = sem eco).
+2. Menos de **3** amostras válidas: a medição é **descartada** (nenhum item é enviado; contrato §10: nunca inventar 0, 9999 nem a última medida).
+3. Ordena as válidas e tira a **mediana** (com 4 amostras, média das duas centrais).
+4. `distancia_cm = mediana_us × 0,0343 / 2` (som a 343 m/s, ida e volta, como no sketch).
+5. **`distancia_mm = arredondar(distancia_cm × 10)`**, para o inteiro mais próximo (`lroundf`; meio-ponto se afasta do zero). O contrato exige milímetros inteiros.
+6. `leituras_rejeitadas = 5 − amostras válidas` (disparos sem eco). Definição do banco: "medições individuais descartadas no ciclo".
+7. `distancia_desvio_mm` **não é enviado**: o contrato e o banco não definem a fórmula da dispersão; fica para uma decisão própria.
+
+O sensor fica na tampa: o relatório pede medir **só com a tampa fechada**. Como o servo não é usado nesta etapa, a tampa fica fechada; se alguém abrir à mão bem na hora do ciclo, aquela leitura sai errada.
+
+### 8.3 Tempo: modo B (contrato §7)
+
+Cada leitura leva `uptime_ms` (ms desde o boot no instante da medição, 64 bits via `esp_timer`, sem a volta a zero do `millis()`), e o envelope leva `uptime_envio_ms`, **relido a cada tentativa**. O servidor calcula `medido_em = recebido_em − (uptime_envio_ms − uptime_ms)`. Sem NTP, sem fuso, sem relógio no ESP32. Nunca se mistura com `medido_em`.
+
+### 8.4 Ciclo, fila e envio
+
+- **Ciclo:** a primeira medição do boot sai assim que o Wi-Fi conecta (ou em 20 s sem Wi-Fi); depois, uma a cada `intervalo_envio_s`.
+- **Intervalo:** começa em 900 s (padrão do banco) e passa a ser o `configuracao.intervalo_envio_s` de cada resposta 200, ignorando valores < 10 s (contrato §5.6). Fica só em RAM: a cada boot recomeça em 900 s até o primeiro 200 (a primeira medição sai imediatamente de qualquer jeito). Para a demonstração, reduza o intervalo da lixeira no dashboard (seção 10).
+- **Fila (store-and-forward):** buffer em RAM de **200 leituras** (~5 KB). Cheia: descarta a **mais antiga** e avisa no serial.
+- **Lote:** até **50** leituras por requisição, as mais antigas primeiro (~6,4 KB no pior caso, longe dos 16 KB). O corpo é medido antes de enviar e o lote é reduzido se passar de 16384 bytes.
+- **Rate limit:** no mínimo **7 s** entre requisições (≤ 9/min; o servidor permite 10/min por dispositivo, balde compartilhado com `/eventos`).
+- **Timeout:** 5 s para conectar, 10 s para a resposta. A chamada HTTP bloqueia o `loop()` nesse intervalo (limitação aceita no MVP).
+
+| Resposta | O firmware |
+|---|---|
+| 200 | Cada item com `aceita`, `duplicada` ou `rejeitada` sai da fila (os três são finais; `rejeitada` vai ao serial com `!!!`). Item sem resultado correspondente (pelo `indice`, conferindo `boot_count` e `sequencia`) fica e é reenviado. Aplica o intervalo. Havendo fila, manda o próximo lote 7 s depois. 200 com corpo ilegível = temporário (reenviar é seguro). |
+| 401 / 403 | Mantém a fila; nova tentativa em **~1 h** (contrato §4.2). Reiniciar a placa força uma tentativa imediata (mas perde a fila em RAM). |
+| 409 `sem_instalacao_ativa` | Mantém a fila; nova tentativa em **~15 min**. |
+| 429 | Mantém a fila; espera o `Retry-After` (60 s se faltar). |
+| 5xx, timeout, sem resposta | Mantém a fila; espera crescente **5, 10, 20 s…** até o intervalo de envio. Quando o Wi-Fi volta depois de uma falha de rede, tenta na hora. |
+| 413 | Reduz o lote pela metade e tenta de novo. |
+| 400 / 422 | Corpo recusado (bug do firmware): até 3 tentativas com 60 s entre elas, depois **descarta o lote** (contrato §12: não reenviar o mesmo corpo em laço). |
+| 404 / 405 / 415 / outro | Erro de configuração (URL errada etc.): **mantém a fila**, nova tentativa em ~15 min. |
+
+Sem Wi-Fi não há tentativa: as leituras ficam na fila com `rssi = -127` (seção 11) até a conexão voltar.
+
+## 9. Exemplo de corpo enviado
+
+Formato gerado pelo firmware (JSON compacto, quebrado aqui só para leitura). Este corpo, com os mesmos campos e a mesma ordem, foi enviado a uma API real ligada ao `renvia_test` e respondeu 200 com 3 `aceita`:
+
+```json
+{"firmware":"0.1.0","uptime_envio_ms":600000,"leituras":[
+ {"boot_count":1,"sequencia":0,"uptime_ms":540000,"distancia_mm":240,"rssi":-45,"leituras_rejeitadas":0},
+ {"boot_count":1,"sequencia":1,"uptime_ms":570000,"distancia_mm":140,"rssi":-127,"leituras_rejeitadas":2},
+ {"boot_count":1,"sequencia":2,"uptime_ms":600000,"distancia_mm":30,"rssi":-47,"leituras_rejeitadas":1}]}
+```
+
+Cabeçalhos: `Content-Type: application/json`, `Accept: application/json`, `Authorization: Bearer <id>.<segredo>`.
+
+## 10. Roteiro de validação
+
+Faça na ordem. Os passos 6 em diante **gravam no banco do `.env`** (`renvia`).
+
+> **Calibração sem sujar o histórico:** os passos 1 a 5 (e a medição do fundo vazio) podem ser feitos com a API **desligada**: nada é gravado. Mas os ciclos automáticos continuam entrando na fila em RAM (um logo no boot) e **seriam enviados** quando a API subisse. Antes de subir a API, **reinicie a placa (botão EN)**: a fila é descartada e o boot novo começa limpo. O comando `m` nunca entra na fila.
+
+| # | Teste | Como | Esperado |
+|---|---|---|---|
+| 1 | Compila | `pio run` | `SUCCESS` |
+| 2 | Wi-Fi | gravar, abrir o monitor | `[WIFI] conectado` |
+| 3 | IP | idem | `IP 192.168.x.y` no serial |
+| 4 | Régua | objeto plano a 10, 20 e 30 cm; comando `m` em cada | ~100, ~200, ~300 mm (±10 mm) |
+| 5 | Mediana | comando `m` com a mão mexendo / objeto inclinado | valores ordenados, mediana no meio; com < 3 ecos, `DESCARTADA` |
+| 6 | Envio | API no ar (seção 4) | `[ENVIO] ... HTTP 200` |
+| 7 | 200 + aceita | idem | `200 aceitas=1`, LED verde |
+| 8 | PostgreSQL | `select boot_count, sequencia, distancia_mm, ocupacao_pct, medido_em from leituras where instalacao_id = 1 order by medido_em desc limit 5;` | linha nova |
+| 9 | Distância | comparar com o serial | `distancia_mm` igual ao enviado |
+| 10 | Ocupação | `(altura_util_mm − distancia_mm) / (altura_util_mm − zona_morta_mm) × 100`, arredondado e limitado a 0–100 | igual ao `ocupacao_pct` gravado |
+| 11 | Dashboard | encher/esvaziar a lixeira; esperar o próximo ciclo (+ até 30 s de atualização da tela) | ocupação muda |
+| 12 | Reset (botão EN) | apertar e olhar o serial | `boot_count` +1, `seq=0`, reset `EXT` |
+| 13 | Desligar a energia | tirar a alimentação 10 s e religar | `boot_count` +1 (a NVS sobreviveu), reset `POWERON`, nenhuma `duplicada` |
+| 14 | Wi-Fi fora | desligar o roteador/hotspot por alguns ciclos e religar | `[WIFI] CAIU`, `fila` crescendo, LED vermelho; ao voltar, envio do lote e `fila=0` |
+
+No passo 13 o buffer em RAM **não** sobrevive (esperado); o que se valida é a NVS.
+
+**Teste prolongado (1 h):** só no **carregador de 5 V / 2 A** (sem a USB do computador). Para ver o serial sem USB, observe os LEDs e depois confira no banco: leituras a cada intervalo, `boot_count` constante (nenhum reinício) e nenhum buraco grande de `sequencia`. Anotar: reinícios, quedas de Wi-Fi, falhas de medição, temperatura do regulador.
+
+**Para a demonstração:** reduza o intervalo de envio da lixeira no dashboard (Lixeiras → editar → Configurações avançadas, em minutos; ex.: 0,5 = 30 s). O ESP32 adota o novo valor na resposta seguinte. Não é geometria: a alteração é permitida mesmo com leituras. Lembre que offline = sem contato por 3 × intervalo.
+
+## 11. Limitações conhecidas
+
+- **Fila em RAM:** queda de energia ou reinício perde o que não foi transmitido. E o modo B não permitiria reenviar depois do reboot (o uptime zera).
+- **`rssi = -127` em leitura feita sem Wi-Fi (decisão provisória):** o contrato exige `rssi` em toda leitura e não define o valor sem conexão. −127 é o piso da faixa aceita e nunca ocorre com a placa conectada, então marca "medida sem Wi-Fi" sem parecer sinal real. Análises de RSSI devem excluir −127. Constante `RSSI_SEM_CONEXAO` em `config.h`.
+- **HTTP bloqueante:** durante um envio (até ~15 s no pior caso) o `loop()` para; LEDs e medição esperam.
+- **Sem `distancia_desvio_mm`** (fórmula não definida) e **sem eventos** (`boot`, `erro_sensor`, `wifi_reconectado`): ficam para etapa própria.
+- **Sem HTTPS** (contrato §15.5); token trafega em claro na rede local.
+- **Intervalo não persistido:** a cada boot vale 900 s até o primeiro 200 (pendência 15.2 do contrato, decidida assim no MVP).
+- **401/403 esperam ~1 h** (contrato): depois de corrigir o token ou reativar o dispositivo, reinicie a placa para não esperar.
+- **Ocupação depende da geometria cadastrada:** enquanto a altura útil da lixeira não for medida com a tampa fechada e o sensor na posição definitiva, a ocupação do dashboard **não** representa o conteúdo físico, mesmo com a comunicação funcionando.
+- **Tampa aberta durante a medição** gera leitura errada (sem servo/PIR, o firmware não sabe se a tampa está aberta).

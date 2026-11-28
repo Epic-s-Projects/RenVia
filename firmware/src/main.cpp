@@ -1,156 +1,594 @@
+// RenVia — firmware do ESP32, primeiro MVP.
+//
+// HC-SR04 -> ESP32 -> Wi-Fi -> POST /api/v1/telemetria (Laravel) -> PostgreSQL -> dashboard.
+//
+// O firmware só mede e transmite a DISTÂNCIA BRUTA. Ocupação, estado e alertas são
+// calculados pelo Laravel (contrato-telemetria §9).
+//
+// Organização (tarefas não bloqueantes com millis(), como o sketch 09_integrado):
+//   tarefaWifi      conexão e reconexão
+//   tarefaMedicao   um ciclo de medição a cada intervalo_envio_s -> fila
+//   tarefaEnvio     esvazia a fila em lotes, respeitando esperas e o rate limit
+//   tarefaLeds      verde / amarelo / vermelho
+//   tarefaStatus    linha de status a cada 10 s no monitor serial
+//   tarefaComandos  "m" mede na hora (só diagnóstico, não envia), "s" status,
+//                   "h" testa a API (GET /health, somente leitura),
+//                   "d" testa o token (GET /dispositivo; só no modo diagnóstico; o servidor
+//                   atualiza ultimo_contato_em), "?" ajuda
+//
+// MODO_DIAGNOSTICO_HTTP (config.h): true = nenhum POST; a fila só enche (ver config.h).
+//
+// Módulos: config.h (pinos e tempos), contador_boot (NVS), sensor_distancia (HC-SR04),
+// fila_leituras (buffer em RAM), cliente_api (HTTP/JSON).
+
 #include <Arduino.h>
 #include <WiFi.h>
-#include <WiFiMulti.h>
-#include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include <esp_system.h>
+
+#if __has_include("secrets.h")
 #include "secrets.h"
+#else
+#error "Falta src/secrets.h: copie src/secrets.h.example para src/secrets.h e preencha (ver README.md)."
+#endif
 
-// Sensor ultrassônico
-const int TRIG_PIN = 18;
-const int ECHO_PIN = 19;
+#include "cliente_api.h"
+#include "config.h"
+#include "contador_boot.h"
+#include "fila_leituras.h"
+#include "sensor_distancia.h"
 
-// Display OLED
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
-#define OLED_RESET -1
+// ======================================================================= estado
 
-Adafruit_SSD1306 display(
-    SCREEN_WIDTH,
-    SCREEN_HEIGHT,
-    &Wire,
-    OLED_RESET);
+// Situação do último envio, usada nos LEDs e na linha de status.
+enum class SituacaoEnvio : uint8_t {
+  Nenhum,          // ainda não houve envio neste boot
+  Ok,              // 200 sem rejeitadas
+  ComRejeitadas,   // 200 com alguma "rejeitada" (bug do firmware: investigar)
+  FalhaRede,       // timeout, sem resposta, 5xx
+  NaoAutorizado,   // 401 / 403
+  SemInstalacao,   // 409
+  LimiteExcedido,  // 429
+  CorpoInvalido,   // 400 / 413 / 422
+  ErroConfiguracao // 404 / 405 / 415 / inesperado
+};
 
-WiFiMulti wifiMulti;
+uint32_t bootCount = 0;
+bool bootCountValido = false;  // false: a NVS falhou e NADA é enviado neste boot
+bool configuracaoValida = false;
+uint32_t proximaSequencia = 0;  // começa em 0 a cada boot (contrato §8, regra 2)
+uint32_t intervaloEnvioS = INTERVALO_PADRAO_S;
 
-void conectarWiFi()
-{
-  Serial.println();
-  Serial.println("Conectando ao Wi-Fi...");
+FilaLeituras fila;
 
-  while (wifiMulti.run() != WL_CONNECTED)
-  {
-    Serial.print(".");
-    delay(500);
+// Medição
+bool primeiraMedicaoFeita = false;
+uint32_t ultimaMedicaoMs = 0;
+bool ultimaMedicaoValida = false;
+uint16_t ultimaDistanciaMm = 0;
+uint32_t medicoesOk = 0, medicoesFalhas = 0;
+
+// Wi-Fi
+bool wifiConectado = false;
+uint32_t ultimaVerificacaoWifiMs = 0;
+uint32_t ultimaTentativaWifiMs = 0;
+uint32_t quedasWifi = 0;
+
+// Envio
+SituacaoEnvio situacao = SituacaoEnvio::Nenhum;
+bool enviando = false;
+bool houveEnvio = false;
+uint32_t ultimoEnvioMs = 0;
+uint32_t inicioEsperaMs = 0, duracaoEsperaMs = 0;  // espera antes da próxima tentativa
+uint32_t esperaTemporariaMs = ESPERA_TEMPORARIA_INICIAL_MS;
+uint8_t tentativasCorpoInvalido = 0;
+uint16_t tamanhoLote = TAMANHO_MAXIMO_LOTE;
+uint32_t totalAceitas = 0, totalDuplicadas = 0, totalRejeitadas = 0, totalDescartadas = 0;
+char ultimoEnvioTexto[64] = "nenhum";
+
+uint32_t ultimoStatusMs = 0;
+
+// ======================================================================= utilidades
+
+const char *motivoReset(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON: return "POWERON (ligou agora)";
+    case ESP_RST_EXT: return "EXT (botao EN/reset)";
+    case ESP_RST_SW: return "SW (ESP.restart)";
+    case ESP_RST_PANIC: return "PANIC (falha de software)";
+    case ESP_RST_INT_WDT: return "INT_WDT (watchdog)";
+    case ESP_RST_TASK_WDT: return "TASK_WDT (loop travou)";
+    case ESP_RST_WDT: return "WDT (watchdog)";
+    case ESP_RST_BROWNOUT: return "BROWNOUT (TENSAO CAIU: verificar alimentacao!)";
+    case ESP_RST_DEEPSLEEP: return "DEEPSLEEP";
+    default: return "OUTRO";
   }
-
-  Serial.println();
-  Serial.println("Wi-Fi conectado!");
-
-  Serial.print("IP do ESP32: ");
-  Serial.println(WiFi.localIP());
-
-  Serial.print("Sinal (RSSI): ");
-  Serial.print(WiFi.RSSI());
-  Serial.println(" dBm");
-  Serial.println();
 }
 
-void setup()
-{
-  Serial.begin(115200);
-
-  pinMode(TRIG_PIN, OUTPUT);
-  pinMode(ECHO_PIN, INPUT);
-  digitalWrite(TRIG_PIN, LOW);
-
-  Serial.println("RenVia - Inicializando");
-
-  // Inicializar comunicação I2C
-  // SDA = GPIO 21 | SCL = GPIO 22
-  Wire.begin(21, 22);
-
-  // Inicializar OLED
-  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C))
-  {
-    Serial.println("OLED nao encontrado!");
+const char *nomeSituacao(SituacaoEnvio s) {
+  switch (s) {
+    case SituacaoEnvio::Nenhum: return "nenhum";
+    case SituacaoEnvio::Ok: return "OK";
+    case SituacaoEnvio::ComRejeitadas: return "REJEITADAS";
+    case SituacaoEnvio::FalhaRede: return "FALHA_REDE";
+    case SituacaoEnvio::NaoAutorizado: return "NAO_AUTORIZADO";
+    case SituacaoEnvio::SemInstalacao: return "SEM_INSTALACAO";
+    case SituacaoEnvio::LimiteExcedido: return "LIMITE_429";
+    case SituacaoEnvio::CorpoInvalido: return "CORPO_INVALIDO";
+    case SituacaoEnvio::ErroConfiguracao: return "ERRO_CONFIG";
   }
-  else
-  {
-    Serial.println("OLED inicializado!");
-
-    display.clearDisplay();
-    display.setTextSize(1);
-    display.setTextColor(SSD1306_WHITE);
-
-    display.setCursor(0, 10);
-    display.println("RenVia");
-
-    display.setCursor(0, 30);
-    display.println("Sistema iniciado!");
-
-    display.display();
-  }
-
-  // Redes Wi-Fi
-  // wifiMulti.addAP(WIFI_TRABALHO_SSID, WIFI_TRABALHO_SENHA);
-  wifiMulti.addAP(WIFI_CASA_SSID, WIFI_CASA_SENHA);
-
-  conectarWiFi();
-
-  Serial.println("RenVia - HC-SR04 iniciado");
+  return "?";
 }
 
-void loop()
-{
-  // Enviar pulso ao sensor ultrassônico
-  digitalWrite(TRIG_PIN, LOW);
-  delayMicroseconds(2);
+void esperar(uint32_t ms) {
+  inicioEsperaMs = millis();
+  duracaoEsperaMs = ms;
+}
 
-  digitalWrite(TRIG_PIN, HIGH);
-  delayMicroseconds(10);
+bool emEspera() {
+  return (uint32_t)(millis() - inicioEsperaMs) < duracaoEsperaMs;
+}
 
-  digitalWrite(TRIG_PIN, LOW);
+uint32_t esperaRestanteS() {
+  if (!emEspera()) return 0;
+  return (duracaoEsperaMs - (uint32_t)(millis() - inicioEsperaMs)) / 1000;
+}
 
-  // Ler distância
-  unsigned long duracao = pulseIn(ECHO_PIN, HIGH, 30000);
+void iniciarWifi() {
+  WiFi.disconnect();
+  WiFi.begin(WIFI_SSID, WIFI_SENHA);
+  ultimaTentativaWifiMs = millis();
+}
 
-  // Limpar display para atualizar informações
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
+// ======================================================================= tarefas
 
-  // Título
-  display.setCursor(0, 0);
-  display.println("RenVia");
+void tarefaWifi() {
+  if (millis() - ultimaVerificacaoWifiMs < INTERVALO_VERIFICA_WIFI_MS) return;
+  ultimaVerificacaoWifiMs = millis();
 
-  display.drawLine(0, 12, 127, 12, SSD1306_WHITE);
+  const bool conectado = WiFi.status() == WL_CONNECTED;
 
-  // Distância medida
-  display.setCursor(0, 22);
-
-  if (duracao == 0)
-  {
-    Serial.println("Sem leitura / timeout");
-    display.println("Sensor: sem leitura");
+  if (conectado && !wifiConectado) {
+    Serial.printf("[WIFI] conectado | IP %s | RSSI %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    // Voltou a rede: se a última falha foi de rede, esvazia a fila já (contrato §12).
+    if (situacao == SituacaoEnvio::FalhaRede) {
+      duracaoEsperaMs = 0;
+      esperaTemporariaMs = ESPERA_TEMPORARIA_INICIAL_MS;
+    }
   }
-  else
-  {
-    float distanciaCm = duracao * 0.0343f / 2.0f;
+  if (!conectado && wifiConectado) {
+    quedasWifi++;
+    Serial.printf("[WIFI] CAIU (queda #%lu); leituras novas ficam na fila\n", (unsigned long)quedasWifi);
+  }
+  wifiConectado = conectado;
 
-    Serial.print("Distancia: ");
-    Serial.print(distanciaCm);
-    Serial.println(" cm");
+  // O core já tenta reconectar sozinho (setAutoReconnect); isto é um reforço.
+  if (!conectado && millis() - ultimaTentativaWifiMs >= ESPERA_RECONEXAO_WIFI_MS) {
+    Serial.println("[WIFI] sem conexao ha 30 s; nova tentativa");
+    iniciarWifi();
+  }
+}
 
-    display.print("Distancia: ");
-    display.print(distanciaCm, 1);
-    display.println(" cm");
+void tarefaMedicao() {
+  const uint32_t agora = millis();
+  if (!primeiraMedicaoFeita) {
+    // Primeira medição do boot: espera o Wi-Fi (RSSI real) por até 20 s.
+    if (!wifiConectado && agora < ESPERA_WIFI_PRIMEIRA_MEDICAO_MS) return;
+  } else if ((uint64_t)(uint32_t)(agora - ultimaMedicaoMs) < (uint64_t)intervaloEnvioS * 1000ULL) {
+    return;  // 64 bits: intervalo * 1000 não estoura nem com valores enormes vindos da API
+  }
+  primeiraMedicaoFeita = true;
+  ultimaMedicaoMs = agora;
+
+  const MedicaoDistancia m = SensorDistancia::medir();
+  const uint64_t uptime = ClienteApi::uptimeMs();
+  // A sequência é consumida por TODO ciclo, inclusive o que falhou (contrato §10).
+  const uint32_t sequencia = proximaSequencia++;
+
+  ultimaMedicaoValida = m.valida;
+  if (!m.valida) {
+    medicoesFalhas++;
+    Serial.printf("[MEDICAO] seq=%lu FALHOU: so %u de %u amostras validas (minimo %u); nada enviado\n",
+                  (unsigned long)sequencia, m.amostrasValidas, DISPAROS_POR_MEDICAO, AMOSTRAS_VALIDAS_MINIMAS);
+    return;
+  }
+  medicoesOk++;
+  ultimaDistanciaMm = m.distanciaMm;
+
+  int16_t rssi = RSSI_SEM_CONEXAO;
+  if (wifiConectado) {
+    const int lido = WiFi.RSSI();
+    if (lido < 0 && lido >= -127) rssi = (int16_t)lido;
   }
 
-  // Status da conexão Wi-Fi
-  display.setCursor(0, 45);
-
-  if (WiFi.status() == WL_CONNECTED)
-  {
-    display.println("Wi-Fi: Conectado");
-  }
-  else
-  {
-    display.println("Wi-Fi: Offline");
+  if (!bootCountValido) {
+    Serial.printf("[MEDICAO] %u mm, mas NAO enfileirada: boot_count invalido (NVS)\n", m.distanciaMm);
+    return;
   }
 
-  // Atualizar tela
-  display.display();
+  const Leitura leitura = {bootCount, sequencia, uptime, m.distanciaMm, rssi, m.rejeitadas};
+  if (fila.adicionar(leitura)) {
+    Serial.println("[FILA] cheia: a leitura MAIS ANTIGA foi descartada");
+  }
+  Serial.printf("[MEDICAO] boot=%lu seq=%lu distancia=%u mm (amostras %u/%u) rssi=%d -> fila=%u\n",
+                (unsigned long)bootCount, (unsigned long)sequencia, m.distanciaMm, m.amostrasValidas,
+                DISPAROS_POR_MEDICAO, rssi, fila.tamanho());
+}
 
-  delay(1000);
+void registrarResultado(const ResultadoEnvio &r) {
+  switch (r.classe) {
+    case ClasseResposta::Processada: {
+      totalAceitas += r.aceitas;
+      totalDuplicadas += r.duplicadas;
+      totalRejeitadas += r.rejeitadas;
+      situacao = r.rejeitadas > 0 ? SituacaoEnvio::ComRejeitadas : SituacaoEnvio::Ok;
+      esperaTemporariaMs = ESPERA_TEMPORARIA_INICIAL_MS;
+      tentativasCorpoInvalido = 0;
+      duracaoEsperaMs = 0;
+      if (r.semResultado > 0) {
+        Serial.printf("[ENVIO] AVISO: %u itens sem resultado correspondente continuam na fila\n", r.semResultado);
+      }
+      // Contrato §5.6: aplicar o intervalo da lixeira, ignorando valores abaixo de 10 s.
+      if (r.intervaloEnvioS >= INTERVALO_MINIMO_ACEITO_S && r.intervaloEnvioS != intervaloEnvioS) {
+        Serial.printf("[CONFIG] intervalo de envio: %lu s -> %lu s (configuracao da lixeira)\n",
+                      (unsigned long)intervaloEnvioS, (unsigned long)r.intervaloEnvioS);
+        intervaloEnvioS = r.intervaloEnvioS;
+      } else if (r.intervaloEnvioS > 0 && r.intervaloEnvioS < INTERVALO_MINIMO_ACEITO_S) {
+        Serial.printf("[CONFIG] intervalo de %lu s ignorado (minimo %lu s)\n", (unsigned long)r.intervaloEnvioS,
+                      (unsigned long)INTERVALO_MINIMO_ACEITO_S);
+      }
+      snprintf(ultimoEnvioTexto, sizeof(ultimoEnvioTexto), "200 aceitas=%u dup=%u rej=%u", r.aceitas,
+               r.duplicadas, r.rejeitadas);
+      return;
+    }
+    case ClasseResposta::NaoAutorizado:
+      situacao = SituacaoEnvio::NaoAutorizado;
+      esperar(ESPERA_NAO_AUTORIZADO_MS);
+      Serial.println("[ENVIO] TOKEN invalido ou dispositivo desativado: conferir secrets.h e o dashboard. "
+                     "Fila mantida; nova tentativa em ~1 h (ou reinicie a placa).");
+      break;
+    case ClasseResposta::SemInstalacao:
+      situacao = SituacaoEnvio::SemInstalacao;
+      esperar(ESPERA_SEM_INSTALACAO_MS);
+      Serial.println("[ENVIO] dispositivo SEM INSTALACAO ATIVA: instalar em uma lixeira no dashboard. "
+                     "Fila mantida; nova tentativa em ~15 min.");
+      break;
+    case ClasseResposta::LimiteExcedido: {
+      situacao = SituacaoEnvio::LimiteExcedido;
+      const uint32_t ms = r.retryAfterS > 0 ? r.retryAfterS * 1000UL : ESPERA_429_PADRAO_MS;
+      esperar(ms);
+      Serial.printf("[ENVIO] limite de requisicoes (429): aguardando %lu s (Retry-After)\n", (unsigned long)(ms / 1000));
+      break;
+    }
+    case ClasseResposta::CorpoGrande:
+      situacao = SituacaoEnvio::CorpoInvalido;
+      if (tamanhoLote > 1) {
+        tamanhoLote = tamanhoLote / 2;
+        Serial.printf("[ENVIO] corpo grande demais (413): lote reduzido para %u itens\n", tamanhoLote);
+      } else {
+        fila.removerPrimeiras(1);
+        totalDescartadas++;
+        Serial.println("[ENVIO] !!! 413 com 1 item: leitura descartada (bug do firmware)");
+      }
+      break;
+    case ClasseResposta::CorpoInvalido:
+      situacao = SituacaoEnvio::CorpoInvalido;
+      tentativasCorpoInvalido++;
+      Serial.printf("[ENVIO] !!! corpo recusado (%d %s), tentativa %u de %u: bug do firmware\n", r.httpStatus,
+                    r.codigoErro, tentativasCorpoInvalido, TENTATIVAS_CORPO_INVALIDO);
+      if (tentativasCorpoInvalido >= TENTATIVAS_CORPO_INVALIDO) {
+        // Contrato §12: não reenviar o mesmo corpo em laço; descartar após algumas tentativas.
+        fila.removerPrimeiras(r.enviadas);
+        totalDescartadas += r.enviadas;
+        tentativasCorpoInvalido = 0;
+        Serial.printf("[ENVIO] !!! %u leituras DESCARTADAS apos %u tentativas\n", r.enviadas, TENTATIVAS_CORPO_INVALIDO);
+      } else {
+        esperar(ESPERA_CORPO_INVALIDO_MS);
+      }
+      break;
+    case ClasseResposta::ErroConfiguracao:
+      situacao = SituacaoEnvio::ErroConfiguracao;
+      esperar(ESPERA_ERRO_CONFIGURACAO_MS);
+      Serial.printf("[ENVIO] resposta inesperada %d (%s): conferir API_URL_BASE. Fila mantida.\n", r.httpStatus,
+                    r.codigoErro);
+      break;
+    case ClasseResposta::Temporaria: {
+      situacao = SituacaoEnvio::FalhaRede;
+      esperar(esperaTemporariaMs);
+      Serial.printf("[ENVIO] falha temporaria (%d %s): fila mantida; nova tentativa em %lu s\n", r.httpStatus,
+                    r.codigoErro, (unsigned long)(esperaTemporariaMs / 1000));
+      // Espera crescente: 5, 10, 20 s... até o intervalo de envio (contrato §12).
+      const uint64_t teto64 = (uint64_t)intervaloEnvioS * 1000ULL;
+      const uint32_t teto = teto64 > 0xFFFFFFFFULL ? 0xFFFFFFFFUL : (uint32_t)teto64;
+      const uint64_t dobro = (uint64_t)esperaTemporariaMs * 2ULL;
+      esperaTemporariaMs = dobro > teto ? teto : (uint32_t)dobro;
+      if (esperaTemporariaMs < ESPERA_TEMPORARIA_INICIAL_MS) esperaTemporariaMs = ESPERA_TEMPORARIA_INICIAL_MS;
+      break;
+    }
+  }
+  snprintf(ultimoEnvioTexto, sizeof(ultimoEnvioTexto), "%d %s %s", r.httpStatus,
+           ClienteApi::nomeDaClasse(r.classe), r.codigoErro);
+}
+
+void tarefaLeds();
+
+void tarefaEnvio() {
+  // MODO DIAGNOSTICO: nenhum POST, a fila nao e esvaziada (ver config.h).
+  if (MODO_DIAGNOSTICO_HTTP) return;
+  if (fila.vazia() || !wifiConectado || !configuracaoValida || emEspera()) return;
+  // Rate limit do servidor: 10/min. Nunca duas requisições a menos de 7 s.
+  if (houveEnvio && millis() - ultimoEnvioMs < INTERVALO_MINIMO_ENTRE_ENVIOS_MS) return;
+
+  enviando = true;
+  tarefaLeds();  // amarelo durante a transmissão (a chamada bloqueia até 10 s)
+
+  const ResultadoEnvio r = ClienteApi::enviarTelemetria(fila, tamanhoLote);
+
+  enviando = false;
+  houveEnvio = true;
+  ultimoEnvioMs = millis();
+
+  Serial.printf("[ENVIO] %u leituras (%lu bytes) -> HTTP %d (%s)\n", r.enviadas, (unsigned long)r.tamanhoCorpo,
+                r.httpStatus, ClienteApi::nomeDaClasse(r.classe));
+  registrarResultado(r);
+}
+
+void tarefaLeds() {
+  bool vermelho = !bootCountValido || !configuracaoValida || !wifiConectado ||
+                  (primeiraMedicaoFeita && !ultimaMedicaoValida) || situacao == SituacaoEnvio::FalhaRede ||
+                  situacao == SituacaoEnvio::NaoAutorizado || situacao == SituacaoEnvio::SemInstalacao ||
+                  situacao == SituacaoEnvio::CorpoInvalido || situacao == SituacaoEnvio::ErroConfiguracao ||
+                  situacao == SituacaoEnvio::ComRejeitadas;
+  bool amarelo = enviando || (!vermelho && !fila.vazia());
+  if (enviando) vermelho = false;
+  const bool verde = !vermelho && !amarelo && situacao == SituacaoEnvio::Ok;
+
+  digitalWrite(PINO_LED_VERMELHO, vermelho ? HIGH : LOW);
+  digitalWrite(PINO_LED_AMARELO, amarelo ? HIGH : LOW);
+  digitalWrite(PINO_LED_VERDE, verde ? HIGH : LOW);
+}
+
+void tarefaStatus() {
+  if (millis() - ultimoStatusMs < INTERVALO_STATUS_MS) return;
+  ultimoStatusMs = millis();
+
+  char distancia[16];
+  if (ultimaMedicaoValida) {
+    snprintf(distancia, sizeof(distancia), "%u mm", ultimaDistanciaMm);
+  } else {
+    snprintf(distancia, sizeof(distancia), primeiraMedicaoFeita ? "FALHA" : "-");
+  }
+
+  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s rssi=%d wifi=%s %s | envio=%s (%s)",
+                (unsigned long)(millis() / 1000), (unsigned long)bootCount, (unsigned long)proximaSequencia,
+                fila.tamanho(), distancia, wifiConectado ? WiFi.RSSI() : 0, wifiConectado ? "OK" : "--",
+                wifiConectado ? WiFi.localIP().toString().c_str() : "",
+                MODO_DIAGNOSTICO_HTTP ? "DIAGNOSTICO(sem POST)" : nomeSituacao(situacao), ultimoEnvioTexto);
+  if (emEspera()) {
+    Serial.printf(" proxima tentativa em %lus", (unsigned long)esperaRestanteS());
+  }
+  Serial.printf(" | intervalo=%lus heap=%u\n", (unsigned long)intervaloEnvioS, ESP.getFreeHeap());
+}
+
+void imprimirAjuda() {
+  if (MODO_DIAGNOSTICO_HTTP) {
+    Serial.println("[DIAG] comandos: m = medir agora | s = status | h = testar API (GET /health) | "
+                   "d = testar token (GET /dispositivo) | ? = ajuda");
+  } else {
+    Serial.println("[DIAG] comandos: m = medir agora | s = status | h = testar API (GET /health) | ? = ajuda");
+  }
+}
+
+bool mesmoTexto(const char *a, const char *b) {
+  return strcmp(a, b) == 0;
+}
+
+// Comando "d" (SÓ no modo diagnóstico): GET /api/v1/dispositivo com o token do secrets.h.
+// Não é POST e não grava leitura nem evento, mas o servidor ATUALIZA
+// dispositivos.ultimo_contato_em (contrato-telemetria §1.1). O token nunca é impresso.
+void diagnosticoDispositivo() {
+  Serial.println("[AUTH] ---- diagnostico de autenticacao do dispositivo ----");
+
+  if (!MODO_DIAGNOSTICO_HTTP) {
+    Serial.println("[AUTH] comando 'd' so existe com MODO_DIAGNOSTICO_HTTP = true. Nada foi enviado.");
+    return;
+  }
+  if (!configuracaoValida) {
+    Serial.println("[AUTH] FALHA: configuracao invalida (veja a linha [CONFIG] do boot: URL ou token fora do formato). "
+                   "Nada foi enviado.");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[AUTH] FALHA: Wi-Fi desconectado. Aguarde [WIFI] conectado e tente de novo.");
+    return;
+  }
+
+  Serial.println("[AUTH] AVISO: o servidor vai atualizar dispositivos.ultimo_contato_em deste dispositivo.");
+  Serial.printf("[AUTH] GET %s (Authorization: Bearer <oculto>, dispositivo id %s) ...\n",
+                ClienteApi::urlDispositivo(), ClienteApi::idDoDispositivo());
+
+  const ClienteApi::ResultadoDispositivo r = ClienteApi::diagnosticarDispositivo();
+
+  if (r.httpStatus < 0) {
+    Serial.printf("[AUTH] FALHA: nao foi possivel acessar a API (erro %d: %s) em %lu ms\n", r.httpStatus,
+                  ClienteApi::explicarErroHttp(r.httpStatus), (unsigned long)r.duracaoMs);
+    Serial.println("[AUTH] Dica: o comando 'h' testa so a rede; confira IP, porta 8000 e firewall.");
+    return;
+  }
+
+  Serial.printf("[AUTH] codigo HTTP: %d em %lu ms%s%s\n", r.httpStatus, (unsigned long)r.duracaoMs,
+                r.codigoErro[0] != '\0' ? " | erro.codigo=" : "", r.codigoErro);
+
+  switch (r.httpStatus) {
+    case 200:
+      break;  // tratado abaixo
+    case 401:
+      Serial.println("[AUTH] FALHA 401: token AUSENTE ou INVALIDO (id inexistente ou segredo errado). "
+                     "Gere/rotacione o token no dashboard e atualize DISPOSITIVO_TOKEN em secrets.h.");
+      return;
+    case 403:
+      Serial.println("[AUTH] FALHA 403: o token e valido, mas o dispositivo esta DESATIVADO. "
+                     "Peca ao admin para reativa-lo no dashboard.");
+      return;
+    case 404:
+      Serial.println("[AUTH] FALHA 404: a rota nao existe nesse endereco. Confira API_URL_BASE (porta/caminho) "
+                     "e se esse servidor e mesmo o Laravel do RenVia.");
+      return;
+    case 409:
+      Serial.println("[AUTH] 409: token VALIDO (o dispositivo foi autenticado), mas SEM INSTALACAO ATIVA. "
+                     "Instale o dispositivo em uma lixeira no dashboard.");
+      return;
+    case 429:
+      Serial.printf("[AUTH] 429: limite de requisicoes (10/min). Aguarde %lu s e tente de novo.\n",
+                    (unsigned long)(r.retryAfterS > 0 ? r.retryAfterS : 60));
+      return;
+    default:
+      Serial.printf("[AUTH] FALHA: resposta inesperada (HTTP %d). %s\n", r.httpStatus,
+                    r.httpStatus >= 500 ? "Erro interno do Laravel: veja storage/logs/laravel.log." : "Confira a URL base.");
+      return;
+  }
+
+  if (!r.corpoLegivel) {
+    Serial.println("[AUTH] FALHA: HTTP 200, mas a resposta nao tem o formato esperado do contrato (dispositivo/instalacao).");
+    return;
+  }
+
+  Serial.printf("[AUTH] dispositivo: id=%s codigo=%s tipo=%s | instalacao ativa id=%s | lixeira=%s\n", r.dispositivoId,
+                r.dispositivoCodigo, r.dispositivoTipo, r.instalacaoId, r.lixeiraCodigo);
+
+  // O id da resposta deve ser o mesmo que está no token (a parte antes do ponto).
+  const bool idConfere = mesmoTexto(r.dispositivoId, ClienteApi::idDoDispositivo());
+  const bool dispositivoConfere = mesmoTexto(r.dispositivoCodigo, DIAGNOSTICO_DISPOSITIVO_ESPERADO);
+  const bool tipoConfere = mesmoTexto(r.dispositivoTipo, DIAGNOSTICO_TIPO_ESPERADO);
+  const bool lixeiraConfere = mesmoTexto(r.lixeiraCodigo, DIAGNOSTICO_LIXEIRA_ESPERADA);
+
+  Serial.printf("[AUTH] id do token = id da API: %s\n", idConfere ? "SIM" : "NAO");
+  Serial.printf("[AUTH] dispositivo e %s (tipo %s): %s\n", DIAGNOSTICO_DISPOSITIVO_ESPERADO, DIAGNOSTICO_TIPO_ESPERADO,
+                (dispositivoConfere && tipoConfere) ? "SIM" : "NAO");
+  Serial.printf("[AUTH] instalacao ativa na lixeira %s: %s\n", DIAGNOSTICO_LIXEIRA_ESPERADA,
+                lixeiraConfere ? "SIM" : "NAO");
+
+  if (idConfere && dispositivoConfere && tipoConfere && lixeiraConfere) {
+    Serial.println("[AUTH] SUCESSO: token autenticado como ESP32-001, com instalacao ativa na REN-001. "
+                   "Nenhuma leitura foi criada.");
+  } else {
+    Serial.println("[AUTH] ATENCAO: a autenticacao funcionou, mas o dispositivo/lixeira NAO confere com o esperado. "
+                   "Confira o token no secrets.h e a instalacao no dashboard.");
+  }
+}
+
+// Comando "h": confere o Wi-Fi e faz GET /api/v1/health. Endpoint público e somente leitura:
+// não envia token, não envia corpo, não enfileira nada e não consome sequência.
+void diagnosticoHealth() {
+  Serial.println("[HEALTH] ---- diagnostico de conexao com a API ----");
+
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[HEALTH] FALHA: Wi-Fi desconectado. Aguarde a conexao ([WIFI] conectado) e tente de novo.");
+    return;
+  }
+  Serial.printf("[HEALTH] Wi-Fi OK | IP %s | RSSI %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  Serial.printf("[HEALTH] GET %s ...\n", ClienteApi::urlHealth());
+
+  const ClienteApi::ResultadoHealth r =ClienteApi::diagnosticarHealth();
+
+  if (r.httpStatus < 0) {
+    Serial.printf("[HEALTH] FALHA: nao foi possivel acessar a API (erro %d: %s) em %lu ms\n", r.httpStatus,
+                  ClienteApi::explicarErroHttp(r.httpStatus), (unsigned long)r.duracaoMs);
+    Serial.println("[HEALTH] Confira: Laravel rodando com --host=0.0.0.0, IP em API_URL_BASE (secrets.h), "
+                   "mesma rede Wi-Fi e regra de firewall para a porta 8000.");
+    return;
+  }
+
+  Serial.printf("[HEALTH] codigo HTTP: %d em %lu ms\n", r.httpStatus, (unsigned long)r.duracaoMs);
+  Serial.printf("[HEALTH] resposta: %s\n", r.corpo[0] != '\0' ? r.corpo : "(vazia)");
+  if (r.httpStatus == 200) {
+    Serial.println("[HEALTH] SUCESSO: o ESP32 acessou a API Laravel. Nada foi gravado no banco.");
+  } else {
+    Serial.printf("[HEALTH] FALHA: a API respondeu, mas com HTTP %d (esperado 200). Confira a URL base.\n",
+                  r.httpStatus);
+  }
+}
+
+// Comandos do monitor serial (115200, "Nova linha"). Só diagnóstico: nada aqui enfileira,
+// envia telemetria ou consome sequência.
+void tarefaComandos() {
+  if (!Serial.available()) return;
+  const char c = (char)Serial.read();
+  if (c == 'm' || c == 'M') {
+    Serial.println("[DIAG] medicao avulsa (NAO entra na fila, NAO e enviada):");
+    SensorDistancia::medir(true);
+  } else if (c == 's' || c == 'S') {
+    ultimoStatusMs = millis() - INTERVALO_STATUS_MS;  // imprime o status agora
+  } else if (c == 'h' || c == 'H') {
+    diagnosticoHealth();
+  } else if (c == 'd' || c == 'D') {
+    diagnosticoDispositivo();
+  } else if (c == '?') {
+    imprimirAjuda();
+  }
+}
+
+// ======================================================================= setup / loop
+
+void setup() {
+  Serial.begin(VELOCIDADE_SERIAL);
+  delay(300);
+
+  Serial.println();
+  Serial.println("==================================================");
+  Serial.printf("RenVia firmware %s | reset: %s\n", FIRMWARE_VERSAO, motivoReset(esp_reset_reason()));
+  Serial.printf("Chip %s rev %d | heap livre %u bytes\n", ESP.getChipModel(), ESP.getChipRevision(), ESP.getFreeHeap());
+
+  // LEDs: acendem os três por meio segundo (confere a fiação a cada boot).
+  pinMode(PINO_LED_VERMELHO, OUTPUT);
+  pinMode(PINO_LED_VERDE, OUTPUT);
+  pinMode(PINO_LED_AMARELO, OUTPUT);
+  digitalWrite(PINO_LED_VERMELHO, HIGH);
+  digitalWrite(PINO_LED_VERDE, HIGH);
+  digitalWrite(PINO_LED_AMARELO, HIGH);
+
+  // Servo fora do escopo: linha de sinal parada em nível baixo (sem pulsos, o servo não se move).
+  pinMode(PINO_SERVO, OUTPUT);
+  digitalWrite(PINO_SERVO, LOW);
+
+  SensorDistancia::iniciar();
+
+  // 1) boot_count ANTES de qualquer medição ou envio (contrato §8, regra 1).
+  bootCountValido = ContadorBoot::incrementarEPersistir(&bootCount);
+  if (bootCountValido) {
+    Serial.printf("[BOOT] boot_count=%lu (gravado e conferido na NVS); sequencia recomeca em 0\n",
+                  (unsigned long)bootCount);
+  } else {
+    Serial.println("[BOOT] !!! boot_count NAO persistido: este boot NAO envia leituras (LED vermelho)");
+  }
+
+  // 2) Configuração (sem imprimir token nem senha).
+  configuracaoValida = ClienteApi::configurar(API_URL_BASE, DISPOSITIVO_TOKEN);
+  Serial.printf("[CONFIG] API: %s | dispositivo id: %s | token: %s\n", ClienteApi::urlTelemetria(),
+                ClienteApi::idDoDispositivo(), configuracaoValida ? "formato ok" : "INVALIDO");
+  if (MODO_DIAGNOSTICO_HTTP) {
+    Serial.println("[MODO DIAGNOSTICO HTTP] ATIVO: NENHUM POST sera enviado (telemetria/eventos). "
+                   "A fila nao e esvaziada. Digite h + Enter para testar GET /api/v1/health.");
+  }
+
+  delay(500);
+  digitalWrite(PINO_LED_VERMELHO, LOW);
+  digitalWrite(PINO_LED_VERDE, LOW);
+  digitalWrite(PINO_LED_AMARELO, LOW);
+
+  // 3) Wi-Fi por último (começa a puxar corrente).
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  Serial.printf("[WIFI] conectando em \"%s\"...\n", WIFI_SSID);
+  iniciarWifi();
+  imprimirAjuda();
+}
+
+void loop() {
+  tarefaComandos();
+  tarefaWifi();
+  tarefaMedicao();
+  tarefaEnvio();
+  tarefaLeds();
+  tarefaStatus();
+  delay(10);
 }

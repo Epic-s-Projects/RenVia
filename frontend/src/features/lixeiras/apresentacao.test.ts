@@ -5,7 +5,7 @@ import { conectividadeDe, emAlertaSemComunicacao, filtrar, ordenar, resumir } fr
 const l = lixeiraResumo
 
 describe('ordenação por prioridade', () => {
-  it('crítico sem comunicação → crítico → atenção sem comunicação → atenção → normal', () => {
+  it('o estado vem primeiro (crítico → atenção → normal); dentro dele, a maior ocupação, online ou não', () => {
     const lista = [
       l({ id: 1, codigo: 'A-NORMAL', estado: 'normal', ocupacao: 99 }),
       l({ id: 2, codigo: 'B-ATENCAO-ON', estado: 'atencao', ocupacao: 75, conectividade: 'online' }),
@@ -13,7 +13,67 @@ describe('ordenação por prioridade', () => {
       l({ id: 4, codigo: 'D-ATENCAO-OFF', estado: 'atencao', ocupacao: 72, conectividade: 'offline' }),
       l({ id: 5, codigo: 'E-CRITICO-OFF', estado: 'critico', ocupacao: 90, conectividade: 'offline' }),
     ]
-    expect(ordenar(lista, 'prioridade').map((x) => x.codigo)).toEqual(['E-CRITICO-OFF', 'C-CRITICO-ON', 'D-ATENCAO-OFF', 'B-ATENCAO-ON', 'A-NORMAL'])
+    expect(ordenar(lista, 'prioridade').map((x) => x.codigo)).toEqual(['C-CRITICO-ON', 'E-CRITICO-OFF', 'B-ATENCAO-ON', 'D-ATENCAO-OFF', 'A-NORMAL'])
+  })
+
+  it('REN-030 (95 %, crítico, online) vem ANTES de REN-002 e REN-004 (94 %, crítico, offline)', () => {
+    const lista = [
+      l({ id: 2, codigo: 'REN-002', estado: 'critico', ocupacao: 94, conectividade: 'offline' }),
+      l({ id: 4, codigo: 'REN-004', estado: 'critico', ocupacao: 94, conectividade: 'offline' }),
+      l({ id: 22, codigo: 'REN-030', estado: 'critico', ocupacao: 95, conectividade: 'online' }),
+    ]
+    expect(ordenar(lista, 'prioridade').map((x) => x.codigo)).toEqual(['REN-030', 'REN-002', 'REN-004'])
+    // O offline continua identificado: a posição mudou, o dado da conectividade não.
+    expect(conectividadeDe(lista[0]!)).toBe('offline')
+  })
+
+  it('só com a MESMA ocupação e o mesmo estado a lixeira sem comunicação vem antes da online', () => {
+    const lista = [
+      l({ id: 1, codigo: 'REN-001', estado: 'critico', ocupacao: 94, conectividade: 'online' }),
+      l({ id: 2, codigo: 'REN-002', estado: 'critico', ocupacao: 94, conectividade: 'offline' }),
+      l({ id: 3, codigo: 'REN-003', estado: 'critico', ocupacao: 94, conectividade: 'nunca_comunicou' }),
+      l({ id: 4, codigo: 'REN-004', estado: 'critico', ocupacao: 94, conectividade: 'online' }),
+    ]
+    // Sem comunicação primeiro (002, 003, em ordem de código), depois as online (001, 004).
+    expect(ordenar(lista, 'prioridade').map((x) => x.codigo)).toEqual(['REN-002', 'REN-003', 'REN-001', 'REN-004'])
+  })
+
+  it('o estado continua mandando: atenção offline com 80 % não passa crítico online com 91 %; crítico com 91 % passa atenção com 99 %', () => {
+    const lista = [
+      l({ id: 1, codigo: 'ATENCAO-99', estado: 'atencao', ocupacao: 99, conectividade: 'online' }),
+      l({ id: 2, codigo: 'CRITICO-91', estado: 'critico', ocupacao: 91, conectividade: 'online' }),
+      l({ id: 3, codigo: 'ATENCAO-80-OFF', estado: 'atencao', ocupacao: 80, conectividade: 'offline' }),
+    ]
+    expect(ordenar(lista, 'prioridade').map((x) => x.codigo)).toEqual(['CRITICO-91', 'ATENCAO-99', 'ATENCAO-80-OFF'])
+  })
+
+  it('sem ocupação numérica não vira 0 %: fica depois de quem tem número, mesmo 0 %; empate entre elas pela comunicação, código e id', () => {
+    const lista = [
+      l({ id: 10, codigo: 'REN-010', estado: 'atencao', ocupacao: null, conectividade: 'online' }),
+      l({ id: 11, codigo: 'REN-011', estado: 'atencao', ocupacao: null, conectividade: 'offline' }),
+      l({ id: 12, codigo: 'REN-012', estado: 'atencao', ocupacao: 0, conectividade: 'online' }),
+    ]
+    expect(ordenar(lista, 'prioridade').map((x) => x.codigo)).toEqual(['REN-012', 'REN-011', 'REN-010'])
+  })
+
+  it('desempate final: código em ordem natural (REN-2 antes de REN-10) e, por fim, o id', () => {
+    const lista = [
+      l({ id: 30, codigo: 'REN-10', estado: 'critico', ocupacao: 90 }),
+      l({ id: 20, codigo: 'REN-2', estado: 'critico', ocupacao: 90 }),
+      l({ id: 9, codigo: 'REN-2', estado: 'critico', ocupacao: 90 }),
+    ]
+    expect(ordenar(lista, 'prioridade').map((x) => x.id)).toEqual([9, 20, 30])
+  })
+
+  it('a ordem não depende da ordem em que a lista chega', () => {
+    const base = [
+      l({ id: 2, codigo: 'REN-002', estado: 'critico', ocupacao: 94, conectividade: 'offline' }),
+      l({ id: 22, codigo: 'REN-030', estado: 'critico', ocupacao: 95, conectividade: 'online' }),
+      l({ id: 4, codigo: 'REN-004', estado: 'critico', ocupacao: 94, conectividade: 'offline' }),
+    ]
+    const esperado = ['REN-030', 'REN-002', 'REN-004']
+    expect(ordenar(base, 'prioridade').map((x) => x.codigo)).toEqual(esperado)
+    expect(ordenar([...base].reverse(), 'prioridade').map((x) => x.codigo)).toEqual(esperado)
   })
 
   it('dentro do mesmo grupo, maior ocupação primeiro; sem leitura por último; empate pelo código', () => {

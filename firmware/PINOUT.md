@@ -1,0 +1,61 @@
+# RenVia — Pinagem do ESP32
+
+Fonte: `docs/hardware/RenVia_Relatorio_Hardware.pdf` (versão 3, 26/11/2026), seções 3, 4 e 5. Nenhum GPIO deste arquivo foi definido fora do relatório.
+
+**Placa:** ESP32 de 38 pinos (pinos impressos como G4, G13 etc.), montada numa placa de expansão com bornes de parafuso. "Borne 13" = borne ligado ao pino G13. No PlatformIO: `board = esp32dev` ("Espressif ESP32 Dev Module", o mesmo alvo "ESP32 Dev Module" da Arduino IDE usado na bancada).
+
+## Usados pelo firmware 0.1.0 (MVP)
+
+| Componente | Terminal | GPIO | Alimentação | Tensão no pino | Função no firmware | Cuidados elétricos |
+|---|---|---|---|---|---|---|
+| HC-SR04 | TRIG (fio laranja) | **27** | módulo em **5 V** (Wago 5V) / GND | saída do ESP32, 3,3 V | Pulso de 10 µs que dispara a medição | Ligação direta: o HC-SR04 reconhece 3,3 V como nível alto. |
+| HC-SR04 | ECHO (fio amarelo) | **34** | módulo em 5 V | ~3,3 V **depois do divisor** | Entrada: duração do eco (`pulseIn`, timeout de 25 ms) | **Divisor obrigatório**: 1 kΩ em série entre ECHO e o borne 34; 2 kΩ do lado do borne até o GND (fio marrom). O ECHO sai em 5 V e o GPIO34 aguenta 3,3 V. GPIO34 é **só entrada** e não tem pull-up/pull-down interno (o 2 kΩ define o nível). Ver análise abaixo. |
+| LED vermelho | anodo (fio branco) | **4** | pino do ESP32 | 3,3 V | Falha: Wi-Fi, autenticação, sensor, configuração | Resistor de 330 Ω em série (~4 mA). Catodo no GND comum (fio preto). |
+| LED verde | anodo (fio vermelho) | **17** | pino do ESP32 | 3,3 V | Wi-Fi conectado e último envio aceito | Resistor de 330 Ω em série. |
+| LED amarelo | anodo (fio marrom) | **25** | pino do ESP32 | 3,3 V | Transmitindo ou leituras aguardando envio | Resistor de 330 Ω em série. |
+| Servo da tampa | sinal (fio amarelo) | **13** | servo em **5 V** / GND, capacitor de 470–1000 µF ao lado | saída do ESP32, 3,3 V | **Não usado nesta etapa.** O firmware só põe o pino em nível baixo (sem pulsos: o servo não se move e a linha não flutua). | Nunca alimentar o servo pelo 3V3 (derruba o regulador e reinicia o ESP32). |
+
+## Ligados na placa, mas NÃO usados pelo firmware 0.1.0
+
+O firmware não configura estes pinos (ficam como entrada, o padrão do ESP32). As ligações físicas continuam como estão.
+
+| Componente | Terminal | GPIO | Alimentação | Observações do relatório |
+|---|---|---|---|---|
+| OLED SSD1306 128×64 | SDA / SCL (azul / roxo) | 21 / 22 | **3V3** / GND | Endereço I2C 0x3C. |
+| RC522 (RFID) | SDA(SS) / RST (cinza / laranja) | 5 / 14 | **3V3** / GND | **Nunca no 5 V** (queima). IRQ (amarelo) não ligado, ponta isolada. Módulo clone (versão 0x82). |
+| RC522 (RFID) | SCK / MOSI / MISO (roxo / azul / verde) | 18 / 23 / 19 | 3V3 | Barramento SPI. |
+| PIR | OUT (preto) | 26 | **5 V** (vermelho) / GND (laranja) | Ativo em nível alto; 60 s de aquecimento. Instável em 3,3 V. |
+| DS18B20 | DATA (amarelo) | 16 | **3V3** (vermelho) / GND (preto) | Pull-up de 4,7 kΩ entre DATA e **3V3** (no 5 V a linha chegaria ao ESP32 com 5 V). |
+| HX711 | SCK / DT (amarelo / marrom) | 33 / 32 | **3V3** (branco) / GND (verde) | Cores trocadas na bancada. Calibração pendente. |
+
+## Pinos a evitar
+
+- **Não ligar nada** em TXD, RXD (comunicação com o computador), CMD, CLK, SD0, SD1, SD2, SD3 (memória interna; travam a placa).
+- Evitar 0, 2, 12 e 15 (pinos de inicialização).
+- 34 e 35 são do ADC1 e **só entrada**; funcionam com Wi-Fi ligado. O 35 ficou livre (o potenciômetro foi removido).
+
+## Alimentação (relatório, seção 3)
+
+- Uma fonte só: carregador de **5 V e pelo menos 2 A**, pela USB do ESP32. A placa entrega 5 V e 3,3 V nos bornes; os Wagos distribuem.
+- **5 V:** servo, HC-SR04, PIR (e o + do capacitor). **3,3 V:** OLED, RC522, HX711, DS18B20 e o pull-up.
+- A USB do computador serve para gravar e ver o serial; **testes longos no carregador de 2 A**.
+- **Carregador e USB do computador nunca ligados ao mesmo tempo**: o diodo de proteção entre a USB e o pino 5V da placa não foi confirmado.
+
+## Análise do divisor do ECHO (HC-SR04 → GPIO34)
+
+```
+ECHO (0 / 5 V) ──[ 1 kΩ ]──┬── GPIO34
+                           │
+                        [ 2 kΩ ]
+                           │
+                          GND
+```
+
+- Nível alto no pino: 5 V × 2 kΩ / (1 kΩ + 2 kΩ) = **3,33 V**. O ESP32 reconhece nível alto a partir de 0,75 × 3,3 V ≈ 2,5 V e o limite absoluto da entrada é 3,3 V + 0,3 V = 3,6 V: **adequado**, com ~0,27 V de folga no caso típico.
+- Pior caso de tolerância (resistores de 5 % no extremo desfavorável e 5,25 V na USB) chega perto de 3,6 V. Mesmo assim a corrente fica limitada pelo 1 kΩ em série a uma fração de miliampere. **Não é preciso mudar o circuito**; se quiserem conferir, meçam os dois resistores com o multímetro antes de soldar definitivamente.
+- Nível baixo: 0 V. A carga no ECHO é de 3 kΩ (~1,7 mA em 5 V), aceitável para a saída do módulo.
+- **Pendência do relatório (seção 6):** confirmar o ultrassom na base com o divisor **soldado** (régua a 10, 20 e 30 cm). O comando `m` do monitor serial serve para isso (README, roteiro de validação).
+
+## Divergência corrigida
+
+O `main.cpp` anterior (projeto PlatformIO inicial, com OLED) usava TRIG no GPIO18 e ECHO no GPIO19. Esses pinos são SCK e MISO do RC522 na pinagem final. O firmware 0.1.0 usa a pinagem do relatório (TRIG 27, ECHO 34).

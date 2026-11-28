@@ -148,7 +148,7 @@ As funções puras (`apresentacao.ts`, `ocupacao.ts`, `prioridades.ts`, `geometr
 
 **Filtros na URL.** Estado, comunicação, origem, busca, ordem e visão (cartões/lista) ficam na barra de endereço (`?estado=critico&origem=real`). A página lê com `useSearchParams` e valida cada valor (função `valido`). Por isso recarregar ou copiar o link mantém o recorte. A filtragem e a ordenação acontecem no navegador, em `features/lixeiras/apresentacao.ts` (`filtrar`, `ordenar`, `resumir`), porque a lista inteira já foi carregada.
 
-**Ordem "Prioridade":** crítico sem comunicação, crítico, atenção sem comunicação, atenção, normal; dentro de cada grupo, maior ocupação operacional primeiro.
+**Ordem "Prioridade"** (decisão de 28/11/2026): crítico, atenção, normal; dentro do mesmo estado, maior ocupação operacional primeiro (sem valor numérico por último, nunca como 0 %). Só com ocupação igual a lixeira sem comunicação vem antes da online; depois, código em ordem natural e id. A conectividade não supera a ocupação: continua visível no selo Offline e em "Leitura há N dias". A fila de prioridades do mapa tem regra própria (ocupação, alerta aberto mais antigo, código, id).
 
 **Indicadores** (`components/dominio/indicadores.tsx`): `SeloEstado` (Normal/Atenção/Crítico), `SeloOrigem` (REAL com borda sólida; SIMULADO tracejado), `IndicadorConectividade` (Online/Offline), `BarraOcupacao`, `TempoRelativo` ("Leitura há 6 dias").
 

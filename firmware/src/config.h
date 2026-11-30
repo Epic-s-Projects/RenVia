@@ -20,7 +20,7 @@
 //         nada) fala com o Laravel. Use para validar rede/IP/porta sem tocar no banco.
 // false = operação normal (telemetria enviada em lotes, README).
 // Para sair do modo diagnóstico: troque para false, recompile e grave de novo.
-constexpr bool MODO_DIAGNOSTICO_HTTP = true;
+constexpr bool MODO_DIAGNOSTICO_HTTP = false;
 
 // Comando "d" (só no modo diagnóstico): GET /api/v1/dispositivo com o token do secrets.h.
 // Valores que a bancada ESPERA na resposta (não são segredo; contrato-telemetria §1.1).

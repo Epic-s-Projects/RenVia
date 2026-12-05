@@ -41,6 +41,11 @@ constexpr uint8_t PINO_SERVO = 13;
 // DS18B20 (temperatura): DATA no GPIO16, sensor em 3,3 V, pull-up de 4,7 kΩ entre DATA e 3V3.
 // Nunca ligar o sensor ou o pull-up ao 5 V: a linha chegaria ao ESP32 com 5 V (PINOUT.md).
 constexpr uint8_t PINO_DS18B20 = 16;
+// OLED I2C (tela_oled): SDA no GPIO21 e SCL no GPIO22 (os pinos I2C padrão do ESP32 DevKit),
+// módulo em 3,3 V e GND comum. Pull-ups do I2C: módulos SSD1306 costumam trazê-los, mas o relatório
+// de hardware não confirma isso (o Wire também liga os pull-ups internos do ESP32).
+constexpr uint8_t PINO_OLED_SDA = 21;
+constexpr uint8_t PINO_OLED_SCL = 22;
 
 // ---------------------------------------------------------------- DS18B20 (sensor_temperatura)
 // A leitura é uma máquina de estados NÃO bloqueante: a conversão (750 ms em 12 bits) roda no
@@ -113,3 +118,29 @@ constexpr uint32_t INTERVALO_VERIFICA_WIFI_MS = 1000;
 constexpr uint32_t ESPERA_RECONEXAO_WIFI_MS = 30000;
 constexpr uint32_t INTERVALO_STATUS_MS = 10000;  // linha de status no monitor serial
 constexpr uint32_t VELOCIDADE_SERIAL = 115200;
+
+// ---------------------------------------------------------------- OLED (tela_oled)
+// A tela é OPCIONAL: sem ela (ausente, solta ou muda) o firmware mede e envia normalmente.
+// Controlador: SSD1306 128x64 (o mesmo do firmware antigo da bancada, commit d096c35).
+constexpr uint8_t LARGURA_OLED = 128;
+constexpr uint8_t ALTURA_OLED = 64;
+// Módulos SSD1306 vêm em 0x3C ou 0x3D. A inicialização sonda os dois (0x3C primeiro) e usa o
+// que responder; o endereço escolhido aparece no monitor serial.
+constexpr uint8_t ENDERECO_OLED_PRINCIPAL = 0x3C;
+constexpr uint8_t ENDERECO_OLED_ALTERNATIVO = 0x3D;
+// Texto fixo do cabeçalho: identifica ESTA caixa montada (rótulo físico, não vem do servidor).
+// Se o ESP32 for instalado em outra lixeira, mude aqui.
+#define OLED_IDENTIFICACAO "REN-001"
+// A tela é redesenhada no máximo a cada tanto (um quadro leva ~30 ms de I2C a 400 kHz) e só se
+// o conteúdo mudou; mesmo sem mudança, um quadro novo a cada REDESENHO_FORCADO_OLED_MS.
+constexpr uint32_t INTERVALO_OLED_MS = 1000;
+constexpr uint32_t REDESENHO_FORCADO_OLED_MS = 10000;
+// A abertura (nome, versão e moldura nas 4 bordas) fica este tempo na tela antes do painel.
+constexpr uint32_t ABERTURA_OLED_MS = 3000;
+// Tela dada como perdida após este número de quadros seguidos sem ACK; depois disso, uma nova
+// sondagem a cada INTERVALO_REDETECCAO_OLED_MS (cabo solto, tela ligada depois do boot...).
+constexpr uint8_t FALHAS_OLED_PARA_PERDER = 3;
+constexpr uint32_t INTERVALO_REDETECCAO_OLED_MS = 30000;
+// Tempo máximo de espera do barramento por transferência. O padrão do core é 50 ms: com SDA
+// travada em nível baixo, cada byte custaria isso. 20 ms limita o estrago.
+constexpr uint16_t TIMEOUT_I2C_MS = 20;

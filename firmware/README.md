@@ -8,7 +8,7 @@ HC-SR04 → ESP32 → Wi-Fi → POST /api/v1/telemetria → Laravel → PostgreS
 
 O ESP32 **não calcula ocupação**: o Laravel calcula `ocupacao_pct`, estado e alertas a partir de `distancia_mm` e da geometria da lixeira (contrato §9).
 
-**Fora desta etapa:** servo, PIR, OLED, RFID, HX711 (peso) e o endpoint `/eventos`. A temperatura (DS18B20, seção 8.5) é **opcional**: sem sensor ou com leitura inválida, a leitura sai só com a distância.
+**Fora desta etapa:** servo, PIR, RFID, HX711 (peso) e o endpoint `/eventos`. A temperatura (DS18B20, seção 8.5) é **opcional**: sem sensor ou com leitura inválida, a leitura sai só com a distância. A tela OLED (seção 8.6) também é **opcional** e só mostra valores que o firmware já tem; sem ela nada muda.
 
 Contrato seguido: [`docs/api/contrato-telemetria.md`](../docs/api/contrato-telemetria.md). Pinagem: [`PINOUT.md`](PINOUT.md).
 
@@ -29,6 +29,7 @@ firmware/
     ├── sensor_distancia.*    HC-SR04: 5 disparos, mediana, conversão para mm
     ├── sensor_temperatura.*  DS18B20: máquina de estados não bloqueante (GPIO16)
     ├── temperatura_regras.h  validação pura da temperatura (85,0, −127, faixa), conferida por static_assert
+    ├── tela_oled.*           OLED SSD1306 I2C (GPIO21/22), opcional: só mostra valores já existentes
     ├── fila_leituras.*       buffer em RAM (store-and-forward)
     ├── cliente_api.*         HTTP/JSON: monta o lote, envia, interpreta a resposta
     ├── secrets.h.example     modelo de credenciais (versionado, só placeholders)
@@ -47,8 +48,11 @@ Os módulos separados permitem acrescentar os outros sensores depois (cada um vi
 | ArduinoJson | `bblanchon/ArduinoJson@7.4.2` | montar o JSON e ler a resposta |
 | OneWire | `paulstoffregen/OneWire@2.3.8` | protocolo 1-Wire do DS18B20 |
 | DallasTemperature | `milesburton/DallasTemperature@4.0.6` | comandos e leitura (com CRC) do DS18B20 |
+| Adafruit SSD1306 | `adafruit/Adafruit SSD1306@2.5.17` | driver da OLED (a mesma biblioteca do firmware antigo da bancada, `d096c35`) |
+| Adafruit GFX | `adafruit/Adafruit GFX Library@1.12.6` | texto e linhas na OLED (a 2.0.0 é um major recente: não usada) |
+| Adafruit BusIO | `adafruit/Adafruit BusIO@1.17.4` | dependência I2C das duas acima |
 
-Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória: RAM 15,6 % (51.060 B), flash 63,4 % (830.757 B) com o DS18B20 (antes: 15,5 % e 62,8 %).
+Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória (compilação da 0.2.0 com OLED): RAM 15,8 % (51.660 B), flash 65,9 % (863.417 B). Sem a OLED eram 15,6 % (51.060 B) e 63,4 % (830.773 B): a tela custa ~600 B de RAM estática e ~32,6 KB de flash. O buffer de vídeo (1 KB) só é alocado no heap se a tela for encontrada.
 
 ## 3. Configurar `src/secrets.h`
 
@@ -129,7 +133,7 @@ RenVia firmware 0.1.0 | reset: POWERON (ligou agora)
 Linha de status a cada 10 s:
 
 ```
-[STATUS 120s] boot=4 seq=4 fila=0 dist=238 mm rssi=-46 wifi=OK 192.168.2.57 | envio=OK (200 aceitas=1 dup=0 rej=0) | intervalo=30s heap=231000
+[STATUS 120s] boot=4 seq=4 fila=0 dist=238 mm rssi=-46 wifi=OK 192.168.2.57 oled=ok | envio=OK (200 aceitas=1 dup=0 rej=0) | intervalo=30s heap=231000
 ```
 
 `seq` é a **próxima** sequência a ser usada. Leitura `rejeitada` aparece destacada com `!!!`, o `erro.codigo` e os `detalhes` da API.
@@ -218,6 +222,32 @@ Módulo `sensor_temperatura.*` (regras de validação em `temperatura_regras.h`)
 - **Regras conferidas pelo compilador:** os casos de `temperatura_regras.h` (85,0, 84,96, −127, 127,9, ±125/−55, NaN, infinito...) são `static_assert`: se uma regra for quebrada, o firmware não compila.
 - **O `boot_count`, a `sequencia`, a NVS, os GPIOs e o intervalo não foram tocados.**
 
+### 8.6 Tela OLED (I2C, GPIO21/GPIO22)
+
+Módulo `tela_oled.*`. Ligação: SDA no GPIO21, SCL no GPIO22, módulo no **3V3** e GND comum (PINOUT.md). Controlador **SSD1306 128×64**, com a biblioteca Adafruit usada no firmware antigo da bancada (commit `d096c35`: `Wire.begin(21, 22)`, `begin(SSD1306_SWITCHCAPVCC, 0x3C)`).
+
+**Só mostra, nunca decide.** A tela recebe, a cada volta do `loop()`, valores que o firmware já tem (última distância válida, última temperatura válida, Wi-Fi, situação do último envio). Não mede, não envia, não enfileira, não consome sequência e **não calcula ocupação**: isso continua sendo do Laravel. Nenhuma senha, token, IP ou MAC é mostrado.
+
+```
+REN-001            v0.2.0      y=0    cabeçalho (rótulo fixo OLED_IDENTIFICACAO e versão)
+Dist.          101 mm          y=11   tamanho 2: última medição VÁLIDA do HC-SR04; "---" se não houver
+Temp.          24.6°C          y=27   tamanho 2: DS18B20 válido e com até 30 s; "---" se ausente/inválido
+WiFi: conectado                y=44   ou "desconectado"
+Envio: OK                      y=54   aguardando, OK, falha de rede, nao autorizado, sem instalacao...
+```
+
+**Geometria (128×64 px, fonte padrão 5×7 em célula de 6×8; tamanho 2 = célula 12×16).** Os descendentes (`g`, `p`, `q`, `y`) usam a 8ª linha da célula, então a célula inteira tem de caber e não encostar na de baixo. As posições ficam em `namespace Layout` (`tela_oled.cpp`) e **`static_assert`** trava: nada acima do topo nem abaixo de y=63, nenhuma célula tocando a outra, valor nunca invadindo o rótulo, linha de texto com no máximo 21 colunas. Mover uma linha e criar sobreposição ou corte faz o firmware **não compilar**. Sem linhas decorativas. A primeira versão (0.2.0 de bancada) tinha a linha "Envio" em y=57: a célula ia até y=64 (fora da tela, descendentes cortados) e encostava na linha do Wi-Fi.
+
+**Abertura de diagnóstico.** Ao ligar, a tela mostra por 3 s ("RenVia", versão e **uma moldura de 1 px nas quatro bordas**). Serve para validar o painel no hardware: quatro bordas visíveis = área 128×64 inteira e alinhada; sem a borda de baixo = painel menor (ex.: 128×32); borda direita faltando, deslocada ou ruído na lateral = suspeita de **SH1106**.
+
+- **Opcional de verdade.** `iniciar()` sonda o I2C (0x3C, depois 0x3D) com um `beginTransmission`/`endTransmission`: sem tela é um NACK imediato, o firmware registra `[OLED] nenhuma tela...` e segue. O buffer de vídeo nem é alocado. A cada 30 s sonda de novo (cabo solto, tela ligada depois do boot).
+- **Não trava o `loop()`.** Depois da abertura, a tela é atualizada no máximo uma vez por segundo, e só se o texto mudou (ou a cada 10 s, por segurança). Um quadro leva ~30 ms de I2C a 400 kHz. Antes de cada quadro há um teste de ACK; 3 quadros seguidos sem resposta dão a tela por perdida (`[OLED] tela sem resposta...`) e o desenho para. O tempo máximo de espera do barramento por transferência é 20 ms (`TIMEOUT_I2C_MS`; o padrão do core é 50 ms).
+- **Endereço não presumido:** o endereço realmente encontrado aparece no serial (`[OLED] tela encontrada em 0x3C`). Se fosse 0x3D, o firmware usa esse e avisa.
+- **Atualidade dos valores:** a distância é a da última medição do ciclo (a cada `intervalo_envio_s`; 30 s com o intervalo atual, 900 s se a API não tiver informado outro): entre medições o valor na tela não muda. A tela não faz medições extras, para não alterar o ciclo do HC-SR04. Durante um envio HTTP (até ~15 s) a tela também espera.
+- **Fonte sem acentos:** a fonte padrão da Adafruit é ASCII/CP437; por isso os textos da tela não têm acento (o grau é o caractere CP437 0xF8).
+- **Se a imagem sair deslocada ou com "lixo" nas bordas:** o módulo pode ser um **SH1106** vendido como "SSD1306" (o código do projeto presume SSD1306). Não corrigir no escuro: registrar o que o serial mostrou e decidir a biblioteca (U8g2 cobre os dois).
+- Os GPIOs, o `boot_count`, a `sequencia`, a NVS, a fila e o cliente HTTP **não foram tocados**.
+
 ## 9. Exemplo de corpo enviado
 
 Formato gerado pelo firmware (JSON compacto, quebrado aqui só para leitura). Este corpo, com os mesmos campos e a mesma ordem, foi enviado a uma API real ligada ao `renvia_test` e respondeu 200 com 3 `aceita`:
@@ -266,7 +296,8 @@ No passo 13 o buffer em RAM **não** sobrevive (esperado); o que se valida é a 
 
 - **Fila em RAM:** queda de energia ou reinício perde o que não foi transmitido. E o modo B não permitiria reenviar depois do reboot (o uptime zera).
 - **`rssi = -127` em leitura feita sem Wi-Fi (decisão provisória):** o contrato exige `rssi` em toda leitura e não define o valor sem conexão. −127 é o piso da faixa aceita e nunca ocorre com a placa conectada, então marca "medida sem Wi-Fi" sem parecer sinal real. Análises de RSSI devem excluir −127. Constante `RSSI_SEM_CONEXAO` em `config.h`.
-- **HTTP bloqueante:** durante um envio (até ~15 s no pior caso) o `loop()` para; LEDs e medição esperam.
+- **HTTP bloqueante:** durante um envio (até ~15 s no pior caso) o `loop()` para; LEDs, medição e a atualização da OLED esperam.
+- **OLED sem validação de hardware ainda:** a integração (seção 8.6) compila e foi revisada, mas só vale depois do teste físico; a versão do firmware segue 0.2.0 até lá. O rótulo `REN-001` da tela é fixo no `config.h` (não vem do servidor): trocando a lixeira onde o ESP32 está instalado, a tela continuaria mostrando o antigo até alguém editar a constante.
 - **Sem `distancia_desvio_mm`** (fórmula não definida) e **sem eventos** (`boot`, `erro_sensor`, `wifi_reconectado`): ficam para etapa própria. Em particular, falha do DS18B20 hoje só aparece no serial: o contrato (§10) prevê um evento `erro_sensor` com `ds18b20`, ainda não enviado.
 - **Temperatura durante o envio HTTP:** o `loop()` para até ~15 s e a leitura do DS18B20 espera junto; a tolerância de 30 s cobre isso, e depois a leitura sai sem temperatura.
 - **Sem HTTPS** (contrato §15.5); token trafega em claro na rede local.

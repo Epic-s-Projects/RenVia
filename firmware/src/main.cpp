@@ -13,6 +13,8 @@
 //   tarefaEnvio    esvazia a fila em lotes, respeitando esperas e o rate limit
 //   tarefaLeds      verde / amarelo / vermelho
 //   tarefaStatus    linha de status a cada 10 s no monitor serial
+//   TelaOled::atualizar  mostra distância, temperatura, Wi-Fi e envio na OLED (tela_oled); OPCIONAL:
+//                   sem a tela o firmware se comporta exatamente igual
 //   tarefaComandos  "m" mede na hora (só diagnóstico, não envia), "s" status,
 //                   "t" estado do sensor de temperatura (só imprime), "h" testa a API (GET /health, somente leitura),
 //                   "d" testa o token (GET /dispositivo; só no modo diagnóstico; o servidor
@@ -21,7 +23,7 @@
 // MODO_DIAGNOSTICO_HTTP (config.h): true = nenhum POST; a fila só enche (ver config.h).
 //
 // Módulos: config.h (pinos e tempos), contador_boot (NVS), sensor_distancia (HC-SR04),
-// sensor_temperatura (DS18B20) com temperatura_regras.h (validação pura),
+// sensor_temperatura (DS18B20) com temperatura_regras.h (validação pura), tela_oled (OLED I2C),
 // fila_leituras (buffer em RAM), cliente_api (HTTP/JSON).
 
 #include <Arduino.h>
@@ -41,6 +43,7 @@
 #include "sensor_distancia.h"
 #include "sensor_temperatura.h"
 #include "temperatura_regras.h"
+#include "tela_oled.h"
 
 // ======================================================================= estado
 
@@ -122,6 +125,37 @@ const char *nomeSituacao(SituacaoEnvio s) {
     case SituacaoEnvio::ErroConfiguracao: return "ERRO_CONFIG";
   }
   return "?";
+}
+
+// Situação do envio em até 14 caracteres, para a OLED ("Envio: <texto>" cabe em 21 colunas).
+const char *textoEnvioParaTela(SituacaoEnvio s) {
+  if (MODO_DIAGNOSTICO_HTTP) return "diagnostico";  // nenhum POST neste modo
+  switch (s) {
+    case SituacaoEnvio::Nenhum: return "aguardando";
+    case SituacaoEnvio::Ok: return "OK";
+    case SituacaoEnvio::ComRejeitadas: return "rejeitadas";
+    case SituacaoEnvio::FalhaRede: return "falha de rede";
+    case SituacaoEnvio::NaoAutorizado: return "nao autorizado";
+    case SituacaoEnvio::SemInstalacao: return "sem instalacao";
+    case SituacaoEnvio::LimiteExcedido: return "limite (429)";
+    case SituacaoEnvio::CorpoInvalido: return "corpo invalido";
+    case SituacaoEnvio::ErroConfiguracao: return "erro de config";
+  }
+  return "---";
+}
+
+// Só repassa à tela o que o firmware já sabe. Nada é medido nem calculado aqui.
+void tarefaTela() {
+  const AmostraTemperatura t = SensorTemperatura::ultimaValida();
+  const DadosTela dados = {
+      primeiraMedicaoFeita && ultimaMedicaoValida,  // distância: só a última medição válida
+      ultimaDistanciaMm,
+      t.valida,
+      t.decimos,
+      wifiConectado,
+      textoEnvioParaTela(situacao),
+  };
+  TelaOled::atualizar(dados);
 }
 
 void esperar(uint32_t ms) {
@@ -383,10 +417,10 @@ void tarefaStatus() {
     snprintf(temperatura, sizeof(temperatura), "%s C", valor);
   }
 
-  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s temp=%s rssi=%d wifi=%s %s | envio=%s (%s)",
+  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s temp=%s rssi=%d wifi=%s %s oled=%s | envio=%s (%s)",
                 (unsigned long)(millis() / 1000), (unsigned long)bootCount, (unsigned long)proximaSequencia,
                 fila.tamanho(), distancia, temperatura, wifiConectado ? WiFi.RSSI() : 0, wifiConectado ? "OK" : "--",
-                wifiConectado ? WiFi.localIP().toString().c_str() : "",
+                wifiConectado ? WiFi.localIP().toString().c_str() : "", TelaOled::situacao(),
                 MODO_DIAGNOSTICO_HTTP ? "DIAGNOSTICO(sem POST)" : nomeSituacao(situacao), ultimoEnvioTexto);
   if (emEspera()) {
     Serial.printf(" proxima tentativa em %lus", (unsigned long)esperaRestanteS());
@@ -582,6 +616,8 @@ void setup() {
   // DS18B20: procura o sensor e já dispara a 1ª conversão (sem bloquear). Sem sensor, o firmware
   // segue só com distância. Fica ANTES da NVS e do Wi-Fi só para a 1ª leitura estar pronta cedo.
   SensorTemperatura::iniciar();
+  // OLED (opcional): sonda o I2C e mostra a abertura. Sem tela, só registra no serial e segue.
+  TelaOled::iniciar();
 
   // 1) boot_count ANTES de qualquer medição ou envio (contrato §8, regra 1).
   bootCountValido = ContadorBoot::incrementarEPersistir(&bootCount);
@@ -622,5 +658,6 @@ void loop() {
   tarefaEnvio();
   tarefaLeds();
   tarefaStatus();
+  tarefaTela();
   delay(10);
 }

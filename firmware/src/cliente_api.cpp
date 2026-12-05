@@ -7,10 +7,11 @@
 #include <esp_timer.h>
 
 #include "config.h"
+#include "temperatura_regras.h"
 
 namespace {
 
-String url;           // <API_URL_BASE>/api/v1/telemetria
+String url;          // <API_URL_BASE>/api/v1/telemetria
 String urlSaude;      // <API_URL_BASE>/api/v1/health (diagnóstico, público)
 String urlRotaDispositivo;  // <API_URL_BASE>/api/v1/dispositivo (diagnóstico, autenticado)
 String autorizacao;   // "Bearer <id>.<segredo>" — NUNCA imprimir
@@ -78,6 +79,14 @@ void montarCorpo(const FilaLeituras &fila, uint16_t n, String &corpo) {
     item["distancia_mm"] = l.distanciaMm;
     item["rssi"] = l.rssi;
     item["leituras_rejeitadas"] = l.rejeitadas;
+    if (l.temTemperatura) {
+      // Número JSON EXATO a partir de décimos ("27.4", nunca "27.399999"); sem temperatura
+      // válida o campo é OMITIDO, nunca enviado como null, 0, 85 ou -127 (contrato §5.1).
+      // serialized(): o ArduinoJson copia este texto para o documento, então o buffer local basta.
+      char temperatura[12];
+      const int tamanho = TemperaturaRegras::formatarDecimos(l.temperaturaDecimos, temperatura, sizeof(temperatura));
+      item["temperatura_c"] = serialized(temperatura, (size_t)tamanho);
+    }
   }
   corpo = "";
   serializeJson(doc, corpo);

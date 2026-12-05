@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { ErroApi, ErroConexao } from '@/api/cliente'
 import type { LixeiraDetalhe } from '@/api/tipos'
 import { Moldura } from '@/components/dominio/Moldura'
-import { IndicadorConectividade, SeloEstado, SeloOrigem, TempoRelativo } from '@/components/dominio/indicadores'
+import { IndicadorConectividade, SeloEstado, SeloOrigem } from '@/components/dominio/indicadores'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { LinhaAlerta } from '@/features/alertas/componentes/LinhaAlerta'
@@ -28,6 +28,7 @@ import { CartaoLocalizacao } from '@/features/mapa/CartaoLocalizacao'
 import { AvisoOcupacao } from '../componentes/OcupacaoOperacional'
 import { visaoOcupacao } from '../ocupacao'
 import { CartaoGeometria, CartaoInstalacao, CartaoUltimaLeitura, Secao } from './componentes/Cartoes'
+import { MedicoesRecentes } from './componentes/MedicoesRecentes'
 import { MedidorOcupacao } from './componentes/MedidorOcupacao'
 import { VisualizacaoLixeira } from './componentes/VisualizacaoLixeira'
 import { useLixeira } from './consulta'
@@ -170,7 +171,6 @@ function ConteudoDetalhe({
     )
   }
 
-  const leitura = lixeira.ultima_leitura
   const dispositivo = lixeira.instalacao_ativa?.dispositivo ?? null
   const semComunicacao = dispositivo === null || dispositivo.conectividade !== 'online'
   const alertaSemComunicacao = lixeira.estado !== 'normal' && semComunicacao
@@ -178,6 +178,9 @@ function ConteudoDetalhe({
   // confirmação depois de coleta real). A última medição (`leitura`) segue disponível, como histórico.
   const visao = visaoOcupacao(lixeira)
   const aguardando = visao.tipo === 'aguardando'
+  // As medições do sensor (temperatura, Wi-Fi, distância) são anteriores à coleta quando a ocupação operacional
+  // já não é a medida: o painel de medições esmaece e avisa, para não parecerem de agora.
+  const depoisDaColeta = visao.tipo === 'esvaziada' || aguardando
 
   return (
     <div className="space-y-6">
@@ -224,14 +227,14 @@ function ConteudoDetalhe({
       <section
         aria-label="Situação atual"
         className={cn(
-          'grid gap-6 rounded-xl border bg-card p-5 shadow-cartao-leve sm:p-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-10',
+          'grid gap-6 rounded-xl border bg-card p-5 shadow-cartao-leve sm:p-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-10',
           alertaSemComunicacao ? 'border-barra-critico/60 ring-2 ring-status-critico/35' : 'border-border',
         )}
       >
         <MedidorOcupacao visao={visao} estado={lixeira.estado} limiares={lixeira.limiares} />
 
-        <dl className="grid content-start gap-x-6 gap-y-4 sm:grid-cols-2">
-          <div>
+        <div className="grid content-start gap-x-6 gap-y-4 sm:grid-cols-2">
+          <dl>
             <dt className="text-xs text-muted-foreground">Estado</dt>
             <dd className="mt-1.5 flex items-center gap-2">
               <SeloEstado estado={lixeira.estado} />
@@ -248,28 +251,25 @@ function ConteudoDetalhe({
                 ? 'Normal significa que não há alertas abertos; a ocupação atual ainda não foi confirmada.'
                 : 'Calculado pelos alertas abertos.'}
             </dd>
-          </div>
-          <div>
+          </dl>
+          <dl>
             <dt className="text-xs text-muted-foreground">Conectividade</dt>
             <dd className="mt-1.5 text-sm">
               <IndicadorConectividade dispositivo={dispositivo} />
             </dd>
             <dd className="mt-1 text-xs text-muted-foreground">É independente do estado.</dd>
-          </div>
-          <div className="sm:col-span-2">
-            <dt className="text-xs text-muted-foreground">Última medição do sensor</dt>
-            <dd className="mt-1 text-sm font-medium">
-              {leitura ? <TempoRelativo iso={leitura.medido_em} detalhe={`por ${leitura.dispositivo.codigo}`} /> : <span className="text-muted-foreground">Nenhuma leitura</span>}
-            </dd>
-          </div>
-        </dl>
+          </dl>
+          <MedicoesRecentes lixeira={lixeira} depoisDaColeta={depoisDaColeta} faixaDeComunicacaoVisivel={alertaSemComunicacao} className="sm:col-span-2" />
+        </div>
 
         <AvisoOcupacao className="lg:col-span-2" visao={visao} />
 
         {alertaSemComunicacao && (
           <p className="flex items-start gap-1.5 rounded-md bg-status-critico/15 px-3 py-2 text-[13px] leading-snug font-medium text-critico-fg lg:col-span-2">
             <RadioTower className="mt-px size-4 shrink-0" aria-hidden />
-            Sem comunicação com o dispositivo: o nível real pode ser maior que o último medido.
+            {lixeira.origem === 'simulado'
+              ? 'Sem comunicação com o dispositivo simulado: os dados simulados podem estar desatualizados.'
+              : 'Sem comunicação com o dispositivo: o nível real pode ser maior que o último medido.'}
           </p>
         )}
       </section>

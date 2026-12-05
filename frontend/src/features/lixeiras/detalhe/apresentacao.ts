@@ -59,3 +59,44 @@ export function leituraDeOutroDispositivo(l: Pick<LixeiraDetalhe, 'instalacao_at
   if (!leitura) return false
   return l.instalacao_ativa?.dispositivo.id !== leitura.dispositivo.id
 }
+
+/** Número em pt-BR com casas fixas; `null` (dado que não existe) vira "—", nunca 0. */
+export function formatarNumero(v: number | null, casas = 0): string {
+  return v === null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
+}
+
+/**
+ * Valor que o firmware grava em `rssi` quando mede SEM conexão Wi-Fi (`RSSI_SEM_CONEXAO` em firmware/src/config.h):
+ * o contrato exige `rssi` em toda leitura (−127 a 0) e o piso da faixa nunca ocorre com a placa conectada.
+ * Mostrar "−127 dBm" como se fosse um sinal real enganaria quem lê.
+ */
+export const RSSI_SEM_WIFI = -127
+
+export type SinalWifi =
+  | { tipo: 'dbm'; valor: number }
+  /** Medida sem Wi-Fi no instante (fila do store-and-forward): não é um sinal. */
+  | { tipo: 'sem_wifi' }
+  | { tipo: 'ausente' }
+
+export function sinalWifi(rssi: number | null): SinalWifi {
+  if (rssi === null) return { tipo: 'ausente' }
+  if (rssi === RSSI_SEM_WIFI) return { tipo: 'sem_wifi' }
+  return { tipo: 'dbm', valor: rssi }
+}
+
+/**
+ * Por que as medições do cartão principal NÃO devem ser lidas como "agora". Só quem já está nos dados decide
+ * (nenhum limite de tempo inventado: "online" é a conectividade que o Laravel já calcula).
+ *  - `antes_da_coleta`: a coleta é posterior à medição (Etapa 35);
+ *  - `outro_dispositivo`: a leitura veio de um dispositivo diferente do instalado hoje;
+ *  - `sem_comunicacao`: o dispositivo instalado não está online (ou não há dispositivo).
+ * `null` = nada a ressalvar (a idade da medição aparece de qualquer forma).
+ */
+export type RessalvaMedicoes = 'antes_da_coleta' | 'outro_dispositivo' | 'sem_comunicacao' | null
+
+export function ressalvaDasMedicoes(l: Pick<LixeiraDetalhe, 'instalacao_ativa'>, leitura: Leitura, depoisDaColeta: boolean): RessalvaMedicoes {
+  if (depoisDaColeta) return 'antes_da_coleta'
+  if (leituraDeOutroDispositivo(l, leitura)) return 'outro_dispositivo'
+  if (l.instalacao_ativa?.dispositivo.conectividade !== 'online') return 'sem_comunicacao'
+  return null
+}

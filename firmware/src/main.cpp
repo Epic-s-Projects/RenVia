@@ -7,18 +7,21 @@
 //
 // Organização (tarefas não bloqueantes com millis(), como o sketch 09_integrado):
 //   tarefaWifi      conexão e reconexão
-//   tarefaMedicao   um ciclo de medição a cada intervalo_envio_s -> fila
-//   tarefaEnvio     esvazia a fila em lotes, respeitando esperas e o rate limit
+//   tarefaMedicao   um ciclo de medição a cada intervalo_envio_s -> fila (distância + temperatura,
+//                   se houver leitura válida do DS18B20; a distância nunca depende dela)
+//   SensorTemperatura::atualizar  máquina de estados NÃO bloqueante do DS18B20 (sensor_temperatura)
+//   tarefaEnvio    esvazia a fila em lotes, respeitando esperas e o rate limit
 //   tarefaLeds      verde / amarelo / vermelho
 //   tarefaStatus    linha de status a cada 10 s no monitor serial
 //   tarefaComandos  "m" mede na hora (só diagnóstico, não envia), "s" status,
-//                   "h" testa a API (GET /health, somente leitura),
+//                   "t" estado do sensor de temperatura (só imprime), "h" testa a API (GET /health, somente leitura),
 //                   "d" testa o token (GET /dispositivo; só no modo diagnóstico; o servidor
 //                   atualiza ultimo_contato_em), "?" ajuda
 //
 // MODO_DIAGNOSTICO_HTTP (config.h): true = nenhum POST; a fila só enche (ver config.h).
 //
 // Módulos: config.h (pinos e tempos), contador_boot (NVS), sensor_distancia (HC-SR04),
+// sensor_temperatura (DS18B20) com temperatura_regras.h (validação pura),
 // fila_leituras (buffer em RAM), cliente_api (HTTP/JSON).
 
 #include <Arduino.h>
@@ -36,6 +39,8 @@
 #include "contador_boot.h"
 #include "fila_leituras.h"
 #include "sensor_distancia.h"
+#include "sensor_temperatura.h"
+#include "temperatura_regras.h"
 
 // ======================================================================= estado
 
@@ -205,13 +210,25 @@ void tarefaMedicao() {
     return;
   }
 
-  const Leitura leitura = {bootCount, sequencia, uptime, m.distanciaMm, rssi, m.rejeitadas};
+  // Temperatura: opcional. Só acompanha a leitura se o DS18B20 tem uma leitura VÁLIDA e recente;
+  // ausente, inválida (85,0, −127, fora da faixa) ou velha = sem temperatura_c, e a distância
+  // segue normalmente.
+  const AmostraTemperatura t = SensorTemperatura::ultimaValida();
+
+  const Leitura leitura = {bootCount, sequencia, uptime, m.distanciaMm, rssi, m.rejeitadas, t.valida, t.decimos};
   if (fila.adicionar(leitura)) {
     Serial.println("[FILA] cheia: a leitura MAIS ANTIGA foi descartada");
   }
-  Serial.printf("[MEDICAO] boot=%lu seq=%lu distancia=%u mm (amostras %u/%u) rssi=%d -> fila=%u\n",
+
+  char temperatura[16] = "sem";
+  if (t.valida) {
+    char valor[12];
+    TemperaturaRegras::formatarDecimos(t.decimos, valor, sizeof(valor));
+    snprintf(temperatura, sizeof(temperatura), "%s C", valor);
+  }
+  Serial.printf("[MEDICAO] boot=%lu seq=%lu distancia=%u mm (amostras %u/%u) rssi=%d temp=%s -> fila=%u\n",
                 (unsigned long)bootCount, (unsigned long)sequencia, m.distanciaMm, m.amostrasValidas,
-                DISPAROS_POR_MEDICAO, rssi, fila.tamanho());
+                DISPAROS_POR_MEDICAO, rssi, temperatura, fila.tamanho());
 }
 
 void registrarResultado(const ResultadoEnvio &r) {
@@ -358,9 +375,17 @@ void tarefaStatus() {
     snprintf(distancia, sizeof(distancia), primeiraMedicaoFeita ? "FALHA" : "-");
   }
 
-  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s rssi=%d wifi=%s %s | envio=%s (%s)",
+  char temperatura[16] = "--";
+  const AmostraTemperatura t = SensorTemperatura::ultimaValida();
+  if (t.valida) {
+    char valor[12];
+    TemperaturaRegras::formatarDecimos(t.decimos, valor, sizeof(valor));
+    snprintf(temperatura, sizeof(temperatura), "%s C", valor);
+  }
+
+  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s temp=%s rssi=%d wifi=%s %s | envio=%s (%s)",
                 (unsigned long)(millis() / 1000), (unsigned long)bootCount, (unsigned long)proximaSequencia,
-                fila.tamanho(), distancia, wifiConectado ? WiFi.RSSI() : 0, wifiConectado ? "OK" : "--",
+                fila.tamanho(), distancia, temperatura, wifiConectado ? WiFi.RSSI() : 0, wifiConectado ? "OK" : "--",
                 wifiConectado ? WiFi.localIP().toString().c_str() : "",
                 MODO_DIAGNOSTICO_HTTP ? "DIAGNOSTICO(sem POST)" : nomeSituacao(situacao), ultimoEnvioTexto);
   if (emEspera()) {
@@ -371,10 +396,11 @@ void tarefaStatus() {
 
 void imprimirAjuda() {
   if (MODO_DIAGNOSTICO_HTTP) {
-    Serial.println("[DIAG] comandos: m = medir agora | s = status | h = testar API (GET /health) | "
+    Serial.println("[DIAG] comandos: m = medir agora | t = temperatura | s = status | h = testar API (GET /health) | "
                    "d = testar token (GET /dispositivo) | ? = ajuda");
   } else {
-    Serial.println("[DIAG] comandos: m = medir agora | s = status | h = testar API (GET /health) | ? = ajuda");
+    Serial.println("[DIAG] comandos: m = medir agora | t = temperatura | s = status | "
+                   "h = testar API (GET /health) | ? = ajuda");
   }
 }
 
@@ -516,6 +542,8 @@ void tarefaComandos() {
   if (c == 'm' || c == 'M') {
     Serial.println("[DIAG] medicao avulsa (NAO entra na fila, NAO e enviada):");
     SensorDistancia::medir(true);
+  } else if (c == 't' || c == 'T') {
+    SensorTemperatura::imprimirDiagnostico();  // só imprime o estado; não converte, não enfileira
   } else if (c == 's' || c == 'S') {
     ultimoStatusMs = millis() - INTERVALO_STATUS_MS;  // imprime o status agora
   } else if (c == 'h' || c == 'H') {
@@ -551,6 +579,9 @@ void setup() {
   digitalWrite(PINO_SERVO, LOW);
 
   SensorDistancia::iniciar();
+  // DS18B20: procura o sensor e já dispara a 1ª conversão (sem bloquear). Sem sensor, o firmware
+  // segue só com distância. Fica ANTES da NVS e do Wi-Fi só para a 1ª leitura estar pronta cedo.
+  SensorTemperatura::iniciar();
 
   // 1) boot_count ANTES de qualquer medição ou envio (contrato §8, regra 1).
   bootCountValido = ContadorBoot::incrementarEPersistir(&bootCount);
@@ -586,6 +617,7 @@ void setup() {
 void loop() {
   tarefaComandos();
   tarefaWifi();
+  SensorTemperatura::atualizar();  // antes da medição: a leitura pronta já está disponível
   tarefaMedicao();
   tarefaEnvio();
   tarefaLeds();

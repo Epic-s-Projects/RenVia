@@ -4,7 +4,7 @@ Fonte: `docs/hardware/RenVia_Relatorio_Hardware.pdf` (versão 3, 26/11/2026), se
 
 **Placa:** ESP32 de 38 pinos (pinos impressos como G4, G13 etc.), montada numa placa de expansão com bornes de parafuso. "Borne 13" = borne ligado ao pino G13. No PlatformIO: `board = esp32dev` ("Espressif ESP32 Dev Module", o mesmo alvo "ESP32 Dev Module" da Arduino IDE usado na bancada).
 
-## Usados pelo firmware 0.1.0 (MVP)
+## Usados pelo firmware 0.2.0 (MVP + DS18B20)
 
 | Componente | Terminal | GPIO | Alimentação | Tensão no pino | Função no firmware | Cuidados elétricos |
 |---|---|---|---|---|---|---|
@@ -13,9 +13,10 @@ Fonte: `docs/hardware/RenVia_Relatorio_Hardware.pdf` (versão 3, 26/11/2026), se
 | LED vermelho | anodo (fio branco) | **4** | pino do ESP32 | 3,3 V | Falha: Wi-Fi, autenticação, sensor, configuração | Resistor de 330 Ω em série (~4 mA). Catodo no GND comum (fio preto). |
 | LED verde | anodo (fio vermelho) | **17** | pino do ESP32 | 3,3 V | Wi-Fi conectado e último envio aceito | Resistor de 330 Ω em série. |
 | LED amarelo | anodo (fio marrom) | **25** | pino do ESP32 | 3,3 V | Transmitindo ou leituras aguardando envio | Resistor de 330 Ω em série. |
+| DS18B20 | DATA (amarelo) | **16** | módulo em **3V3** (vermelho) / GND (preto) | 3,3 V (linha com pull-up de 4,7 kΩ ao 3V3) | Temperatura (opcional): conversão não bloqueante a cada 10 s; `temperatura_c` só vai no JSON se a leitura for válida. | Pull-up de 4,7 kΩ entre DATA e **3V3** (no 5 V a linha chegaria ao ESP32 com 5 V). Sem o pull-up o sensor não é achado (o firmware avisa e segue só com distância). |
 | Servo da tampa | sinal (fio amarelo) | **13** | servo em **5 V** / GND, capacitor de 470–1000 µF ao lado | saída do ESP32, 3,3 V | **Não usado nesta etapa.** O firmware só põe o pino em nível baixo (sem pulsos: o servo não se move e a linha não flutua). | Nunca alimentar o servo pelo 3V3 (derruba o regulador e reinicia o ESP32). |
 
-## Ligados na placa, mas NÃO usados pelo firmware 0.1.0
+## Ligados na placa, mas NÃO usados pelo firmware 0.2.0
 
 O firmware não configura estes pinos (ficam como entrada, o padrão do ESP32). As ligações físicas continuam como estão.
 
@@ -25,7 +26,6 @@ O firmware não configura estes pinos (ficam como entrada, o padrão do ESP32). 
 | RC522 (RFID) | SDA(SS) / RST (cinza / laranja) | 5 / 14 | **3V3** / GND | **Nunca no 5 V** (queima). IRQ (amarelo) não ligado, ponta isolada. Módulo clone (versão 0x82). |
 | RC522 (RFID) | SCK / MOSI / MISO (roxo / azul / verde) | 18 / 23 / 19 | 3V3 | Barramento SPI. |
 | PIR | OUT (preto) | 26 | **5 V** (vermelho) / GND (laranja) | Ativo em nível alto; 60 s de aquecimento. Instável em 3,3 V. |
-| DS18B20 | DATA (amarelo) | 16 | **3V3** (vermelho) / GND (preto) | Pull-up de 4,7 kΩ entre DATA e **3V3** (no 5 V a linha chegaria ao ESP32 com 5 V). |
 | HX711 | SCK / DT (amarelo / marrom) | 33 / 32 | **3V3** (branco) / GND (verde) | Cores trocadas na bancada. Calibração pendente. |
 
 ## Pinos a evitar
@@ -58,4 +58,4 @@ ECHO (0 / 5 V) ──[ 1 kΩ ]──┬── GPIO34
 
 ## Divergência corrigida
 
-O `main.cpp` anterior (projeto PlatformIO inicial, com OLED) usava TRIG no GPIO18 e ECHO no GPIO19. Esses pinos são SCK e MISO do RC522 na pinagem final. O firmware 0.1.0 usa a pinagem do relatório (TRIG 27, ECHO 34).
+O `main.cpp` anterior (projeto PlatformIO inicial, com OLED) usava TRIG no GPIO18 e ECHO no GPIO19. Esses pinos são SCK e MISO do RC522 na pinagem final. O firmware (desde a 0.1.0) usa a pinagem do relatório (TRIG 27, ECHO 34).

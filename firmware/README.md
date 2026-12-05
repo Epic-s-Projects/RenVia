@@ -1,6 +1,6 @@
 # RenVia — Firmware do ESP32 (MVP)
 
-Firmware 0.1.0 da lixeira RenVia: mede a distância até o lixo com o **HC-SR04** e envia a medição **bruta** para a API Laravel pelo Wi-Fi.
+Firmware 0.2.0 da lixeira RenVia: mede a distância até o lixo com o **HC-SR04**, lê a temperatura com o **DS18B20** (opcional) e envia as medições **brutas** para a API Laravel pelo Wi-Fi.
 
 ```
 HC-SR04 → ESP32 → Wi-Fi → POST /api/v1/telemetria → Laravel → PostgreSQL → React (dashboard)
@@ -8,7 +8,7 @@ HC-SR04 → ESP32 → Wi-Fi → POST /api/v1/telemetria → Laravel → PostgreS
 
 O ESP32 **não calcula ocupação**: o Laravel calcula `ocupacao_pct`, estado e alertas a partir de `distancia_mm` e da geometria da lixeira (contrato §9).
 
-**Fora desta etapa:** servo, PIR, OLED, RFID, HX711 (peso), DS18B20 (temperatura) e o endpoint `/eventos`.
+**Fora desta etapa:** servo, PIR, OLED, RFID, HX711 (peso) e o endpoint `/eventos`. A temperatura (DS18B20, seção 8.5) é **opcional**: sem sensor ou com leitura inválida, a leitura sai só com a distância.
 
 Contrato seguido: [`docs/api/contrato-telemetria.md`](../docs/api/contrato-telemetria.md). Pinagem: [`PINOUT.md`](PINOUT.md).
 
@@ -27,6 +27,8 @@ firmware/
     ├── config.h              pinos, tempos e limites (nada secreto)
     ├── contador_boot.*       boot_count persistente na NVS (Preferences)
     ├── sensor_distancia.*    HC-SR04: 5 disparos, mediana, conversão para mm
+    ├── sensor_temperatura.*  DS18B20: máquina de estados não bloqueante (GPIO16)
+    ├── temperatura_regras.h  validação pura da temperatura (85,0, −127, faixa), conferida por static_assert
     ├── fila_leituras.*       buffer em RAM (store-and-forward)
     ├── cliente_api.*         HTTP/JSON: monta o lote, envia, interpreta a resposta
     ├── secrets.h.example     modelo de credenciais (versionado, só placeholders)
@@ -42,9 +44,11 @@ Os módulos separados permitem acrescentar os outros sensores depois (cada um vi
 | PlatformIO Core | 6.2.0 | extensão PlatformIO IDE do VS Code |
 | Plataforma | `platformio/espressif32@7.1.3` | fixada; core Arduino-ESP32 2.0.17 |
 | Placa | `esp32dev` | "Espressif ESP32 Dev Module" = "ESP32 Dev Module" da Arduino IDE |
-| ArduinoJson | `bblanchon/ArduinoJson@7.4.2` | única biblioteca externa (montar o JSON e ler a resposta) |
+| ArduinoJson | `bblanchon/ArduinoJson@7.4.2` | montar o JSON e ler a resposta |
+| OneWire | `paulstoffregen/OneWire@2.3.8` | protocolo 1-Wire do DS18B20 |
+| DallasTemperature | `milesburton/DallasTemperature@4.0.6` | comandos e leitura (com CRC) do DS18B20 |
 
-Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória do 0.1.0: RAM 15,5 %, flash 62,6 %.
+Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória: RAM 15,6 % (51.060 B), flash 63,4 % (830.757 B) com o DS18B20 (antes: 15,5 % e 62,8 %).
 
 ## 3. Configurar `src/secrets.h`
 
@@ -135,6 +139,7 @@ Linha de status a cada 10 s:
 | Comando | Faz |
 |---|---|
 | `m` | Mede **agora** e mostra os 5 disparos, os valores ordenados, a mediana e o `distancia_mm`. **Não entra na fila, não é enviado, não consome sequência.** Use para a régua e para medir o fundo vazio. |
+| `t` | Estado do DS18B20: sensor achado ou ausente, ROM, última temperatura válida e sua idade, última conversão bruta, contadores. **Só imprime**: não converte, não entra na fila, não consome sequência. |
 | `s` | Imprime o status agora. |
 | `?` | Ajuda. |
 
@@ -201,6 +206,18 @@ Cada leitura leva `uptime_ms` (ms desde o boot no instante da medição, 64 bits
 
 Sem Wi-Fi não há tentativa: as leituras ficam na fila com `rssi = -127` (seção 11) até a conexão voltar.
 
+### 8.5 Temperatura (DS18B20, GPIO16)
+
+Módulo `sensor_temperatura.*` (regras de validação em `temperatura_regras.h`). Ligação: DATA no GPIO16, sensor no **3V3**, GND e **pull-up de 4,7 kΩ entre DATA e 3V3** (nunca no 5 V; PINOUT.md).
+
+- **Não bloqueia.** O `loop()` chama `SensorTemperatura::atualizar()` a cada volta. Uma máquina de estados dispara a conversão (12 bits, 750 ms, feita pelo próprio sensor), segue o `loop()` normal e só lê o resultado depois de 800 ms. Uma conversão nova começa a cada 10 s, **independente** do intervalo de envio.
+- **A temperatura acompanha a leitura de distância, nunca a comanda.** No ciclo de medição o firmware pergunta pela última temperatura **válida e com no máximo 30 s**. Se houver, entra como `temperatura_c`; se não houver, o campo é **omitido** (nunca `null`, `0`, `85` ou `-127`). Falha da temperatura não impede a leitura de distância.
+- **Valor inválido nunca é enviado:** `85,0` (valor de fábrica do sensor: conversão não feita ou sensor reiniciado), `-127` (sensor mudo ou CRC ruim), `NaN`, fora de −55 a 125 °C (inclui 127,9, alimentação insuficiente) e infinitos. O valor sai com 1 casa decimal, montado a partir de décimos inteiros (`27.4`, não `27.399999`).
+- **Sensor ausente não é erro:** o firmware avisa uma vez no serial (`[TEMP] DS18B20 NAO detectado...`), segue só com distância e procura de novo a cada 30 s (custo de ~1 ms). Depois de 3 leituras inválidas seguidas o sensor é dado como ausente e a busca recomeça (uma leitura antiga não finge que o sensor está vivo).
+- **Detecção própria:** não usa `DallasTemperature::begin()`, que espera até 150 ms sem sensor. A resolução é gravada só no scratchpad (RAM do sensor), nunca na EEPROM dele.
+- **Regras conferidas pelo compilador:** os casos de `temperatura_regras.h` (85,0, 84,96, −127, 127,9, ±125/−55, NaN, infinito...) são `static_assert`: se uma regra for quebrada, o firmware não compila.
+- **O `boot_count`, a `sequencia`, a NVS, os GPIOs e o intervalo não foram tocados.**
+
 ## 9. Exemplo de corpo enviado
 
 Formato gerado pelo firmware (JSON compacto, quebrado aqui só para leitura). Este corpo, com os mesmos campos e a mesma ordem, foi enviado a uma API real ligada ao `renvia_test` e respondeu 200 com 3 `aceita`:
@@ -211,6 +228,8 @@ Formato gerado pelo firmware (JSON compacto, quebrado aqui só para leitura). Es
  {"boot_count":1,"sequencia":1,"uptime_ms":570000,"distancia_mm":140,"rssi":-127,"leituras_rejeitadas":2},
  {"boot_count":1,"sequencia":2,"uptime_ms":600000,"distancia_mm":30,"rssi":-47,"leituras_rejeitadas":1}]}
 ```
+
+Com o DS18B20 lendo, cada item ganha `"temperatura_c":27.4` (depois de `leituras_rejeitadas`); sem leitura válida o campo não existe. O contrato aceita o campo desde a v1 (§5.1), então a API não muda.
 
 Cabeçalhos: `Content-Type: application/json`, `Accept: application/json`, `Authorization: Bearer <id>.<segredo>`.
 
@@ -248,7 +267,8 @@ No passo 13 o buffer em RAM **não** sobrevive (esperado); o que se valida é a 
 - **Fila em RAM:** queda de energia ou reinício perde o que não foi transmitido. E o modo B não permitiria reenviar depois do reboot (o uptime zera).
 - **`rssi = -127` em leitura feita sem Wi-Fi (decisão provisória):** o contrato exige `rssi` em toda leitura e não define o valor sem conexão. −127 é o piso da faixa aceita e nunca ocorre com a placa conectada, então marca "medida sem Wi-Fi" sem parecer sinal real. Análises de RSSI devem excluir −127. Constante `RSSI_SEM_CONEXAO` em `config.h`.
 - **HTTP bloqueante:** durante um envio (até ~15 s no pior caso) o `loop()` para; LEDs e medição esperam.
-- **Sem `distancia_desvio_mm`** (fórmula não definida) e **sem eventos** (`boot`, `erro_sensor`, `wifi_reconectado`): ficam para etapa própria.
+- **Sem `distancia_desvio_mm`** (fórmula não definida) e **sem eventos** (`boot`, `erro_sensor`, `wifi_reconectado`): ficam para etapa própria. Em particular, falha do DS18B20 hoje só aparece no serial: o contrato (§10) prevê um evento `erro_sensor` com `ds18b20`, ainda não enviado.
+- **Temperatura durante o envio HTTP:** o `loop()` para até ~15 s e a leitura do DS18B20 espera junto; a tolerância de 30 s cobre isso, e depois a leitura sai sem temperatura.
 - **Sem HTTPS** (contrato §15.5); token trafega em claro na rede local.
 - **Intervalo não persistido:** a cada boot vale 900 s até o primeiro 200 (pendência 15.2 do contrato, decidida assim no MVP).
 - **401/403 esperam ~1 h** (contrato): depois de corrigir o token ou reativar o dispositivo, reinicie a placa para não esperar.

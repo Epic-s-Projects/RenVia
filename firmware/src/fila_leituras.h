@@ -13,7 +13,12 @@ struct Leitura {
   uint16_t distanciaMm;
   int16_t rssi;
   uint8_t rejeitadas;    // leituras_rejeitadas
+  // Temperatura do DS18B20 (opcional): só entra no JSON com temTemperatura = true. A ordem dos
+  // campos mantém o tamanho da struct em 24 bytes (sem aumentar a fila de 200 leituras).
+  bool temTemperatura;
+  int16_t temperaturaDecimos;  // décimos de °C (274 = 27,4 °C); ignorado se temTemperatura = false
 };
+static_assert(sizeof(Leitura) == 24, "Leitura deveria continuar com 24 bytes (ordem dos campos)");
 
 // Fila em RAM (store-and-forward). A posição 0 é sempre a leitura MAIS ANTIGA.
 // Limitação aceita no MVP: some se a alimentação cair ou a placa reiniciar

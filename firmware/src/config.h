@@ -12,7 +12,7 @@
 
 // ---------------------------------------------------------------- versão
 // Enviada no campo "firmware" do envelope (contrato §5.1: string de 1 a 32 caracteres).
-#define FIRMWARE_VERSAO "0.1.0"
+#define FIRMWARE_VERSAO "0.2.0"  // 0.2.0: integração do DS18B20 (temperatura_c opcional)
 
 // ---------------------------------------------------------------- modo diagnóstico HTTP
 // true  = o firmware NUNCA faz POST (telemetria nem eventos): a fila de leituras só enche e
@@ -38,6 +38,25 @@ constexpr uint8_t PINO_LED_AMARELO = 25;   // resistor de 330 Ω
 // Servo da tampa: NÃO é usado nesta etapa. O pino é mantido em nível baixo, sem pulsos,
 // para a linha de sinal não ficar flutuando (o servo sem pulso fica parado).
 constexpr uint8_t PINO_SERVO = 13;
+// DS18B20 (temperatura): DATA no GPIO16, sensor em 3,3 V, pull-up de 4,7 kΩ entre DATA e 3V3.
+// Nunca ligar o sensor ou o pull-up ao 5 V: a linha chegaria ao ESP32 com 5 V (PINOUT.md).
+constexpr uint8_t PINO_DS18B20 = 16;
+
+// ---------------------------------------------------------------- DS18B20 (sensor_temperatura)
+// A leitura é uma máquina de estados NÃO bloqueante: a conversão (750 ms em 12 bits) roda no
+// próprio sensor enquanto o loop() segue medindo distância, enviando e piscando LEDs.
+constexpr uint8_t RESOLUCAO_DS18B20_BITS = 12;  // 0,0625 °C por passo; conversão de até 750 ms
+constexpr uint32_t MARGEM_CONVERSAO_DS18B20_MS = 50;  // folga sobre os 750 ms do datasheet
+// De quanto em quanto tempo uma conversão nova começa (independe do intervalo de envio).
+constexpr uint32_t INTERVALO_TEMPERATURA_MS = 10000;
+// Uma leitura mais velha que isto NÃO acompanha a medição de distância (vira "sem temperatura").
+// 3 conversões seguidas perdidas (por exemplo, durante um envio HTTP longo) ainda são toleradas.
+constexpr uint32_t IDADE_MAXIMA_TEMPERATURA_MS = 30000;
+// Leituras inválidas seguidas (CRC ruim, −127, 85,0, fora da faixa) até dar o sensor por
+// ausente e voltar a procurá-lo no barramento.
+constexpr uint8_t FALHAS_TEMPERATURA_PARA_REDETECTAR = 3;
+// Sensor ausente: nova procura a cada tanto (custa ~1 ms sem sensor; o fio pode ter só soltado).
+constexpr uint32_t INTERVALO_REDETECCAO_TEMPERATURA_MS = 30000;
 
 // ---------------------------------------------------------------- HC-SR04 (sketch 06)
 constexpr uint8_t DISPAROS_POR_MEDICAO = 5;        // disparos por ciclo

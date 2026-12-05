@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { leitura, lixeiraDetalhe } from '@/test/fabricas'
-import { exemploDeCalculo, leituraDeOutroDispositivo, rotuloFirmware, rotuloPeso, temCoordenadasReais } from './apresentacao'
+import { exemploDeCalculo, formatarNumero, leituraDeOutroDispositivo, RSSI_SEM_WIFI, ressalvaDasMedicoes, rotuloFirmware, rotuloPeso, sinalWifi, temCoordenadasReais } from './apresentacao'
 
 describe('peso: nulo nunca vira "0 kg"', () => {
   it('sem calibração na instalação ativa', () => {
@@ -62,5 +62,34 @@ describe('exemploDeCalculo (como a ocupação nasce da distância)', () => {
 
   it('sem leitura, sem exemplo', () => {
     expect(exemploDeCalculo(geometria, null)).toBeNull()
+  })
+})
+
+describe('medições do cartão principal: RSSI, formatação e ressalvas', () => {
+  it('formatarNumero: pt-BR com casas fixas; null vira "—", nunca 0; 0 é valor', () => {
+    expect(formatarNumero(24.6, 1)).toBe('24,6')
+    expect(formatarNumero(24, 1)).toBe('24,0')
+    expect(formatarNumero(101)).toBe('101')
+    expect(formatarNumero(0)).toBe('0')
+    expect(formatarNumero(null, 1)).toBe('—')
+  })
+
+  it('sinalWifi: ausente, −127 (medida sem Wi-Fi) e dBm real são três casos distintos', () => {
+    expect(sinalWifi(null)).toEqual({ tipo: 'ausente' })
+    expect(sinalWifi(RSSI_SEM_WIFI)).toEqual({ tipo: 'sem_wifi' })
+    expect(sinalWifi(-49)).toEqual({ tipo: 'dbm', valor: -49 })
+    expect(sinalWifi(-126)).toEqual({ tipo: 'dbm', valor: -126 })
+  })
+
+  it('ressalvaDasMedicoes: coleta > outro dispositivo > sem comunicação > nenhuma', () => {
+    const base = lixeiraDetalhe()
+    const online = lixeiraDetalhe({ instalacao_ativa: { ...base.instalacao_ativa!, dispositivo: { ...base.instalacao_ativa!.dispositivo, conectividade: 'online' } } })
+    const l = leitura()
+    expect(ressalvaDasMedicoes(online, l, false)).toBeNull()
+    expect(ressalvaDasMedicoes(online, l, true)).toBe('antes_da_coleta')
+    expect(ressalvaDasMedicoes(base, l, false)).toBe('sem_comunicacao') // nunca comunicou
+    expect(ressalvaDasMedicoes(online, leitura({ tipo: 'simulado' }), false)).toBe('outro_dispositivo')
+    // coleta vence qualquer outra ressalva
+    expect(ressalvaDasMedicoes(base, leitura({ tipo: 'simulado' }), true)).toBe('antes_da_coleta')
   })
 })

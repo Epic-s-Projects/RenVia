@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatarDataHora } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
-import { exemploDeCalculo, leituraDeOutroDispositivo, rotuloFirmware, rotuloPeso } from '../apresentacao'
+import { exemploDeCalculo, formatarNumero, leituraDeOutroDispositivo, rotuloFirmware, rotuloPeso } from '../apresentacao'
 import { visaoOcupacao } from '../../ocupacao'
 
 export function Secao({
@@ -72,8 +72,7 @@ export function Dado({
   )
 }
 
-const numero = (v: number | null, casas = 0) =>
-  v === null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
+const numero = formatarNumero
 
 // ── Última leitura: bruto × derivado ────────────────────────────────────────
 

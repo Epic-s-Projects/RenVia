@@ -92,7 +92,10 @@ class TelemetriaService
 
     /**
      * @param  array{leituras: list<mixed>, firmware?: string, uptime_envio_ms?: int}  $envelope
-     * @return array{recebido_em: CarbonImmutable, resumo: array<string, int>, resultados: list<array<string, mixed>>}
+     * `alertas_avaliados` é false só quando a avaliação dos alertas FALHOU neste lote (Etapa 17: as leituras
+     * são gravadas mesmo assim). Quem devolve o estado da lixeira ao dispositivo precisa saber disso.
+     *
+     * @return array{recebido_em: CarbonImmutable, resumo: array<string, int>, resultados: list<array<string, mixed>>, alertas_avaliados: bool}
      */
     public function processar(Dispositivo $dispositivo, Instalacao $instalacao, array $envelope): array
     {
@@ -139,7 +142,7 @@ class TelemetriaService
         // envio. É a ordem das linhas no INSERT (e, portanto, dos ids).
         usort($candidatas, fn (array $a, array $b) => ($a['medido_em'] <=> $b['medido_em']) ?: ($a['indice'] <=> $b['indice']));
 
-        [$inseridas, $falhas] = $this->gravar($dispositivo, $instalacao, $candidatas, $envelope['firmware'] ?? null);
+        [$inseridas, $falhas, $alertasAvaliados] = $this->gravar($dispositivo, $instalacao, $candidatas, $envelope['firmware'] ?? null);
 
         foreach ($candidatas as $candidata) {
             $indice = $candidata['indice'];
@@ -172,7 +175,42 @@ class TelemetriaService
                 'rejeitadas' => $status['rejeitada'] ?? 0,
             ],
             'resultados' => array_values($resultados),
+            'alertas_avaliados' => $alertasAvaliados,
         ];
+    }
+
+    /**
+     * Estado de ocupação da LIXEIRA do dispositivo para devolver na resposta (campo `lixeira.estado`,
+     * contrato-telemetria §5.6.1; os LEDs do firmware dependem dele). É o estado DERIVADO DOS ALERTAS ABERTOS
+     * (`AlertaService::situacao()`, com a histerese e os limiares da lixeira), lido DEPOIS do commit: nunca
+     * recalculado a partir de uma leitura isolada.
+     *
+     * Devolve null (o campo não vai na resposta) quando o estado NÃO pode ser afirmado, porque null nunca
+     * pode virar "normal" no dispositivo:
+     * - a avaliação dos alertas falhou neste lote (o estado lido seria o anterior às leituras);
+     * - o lote não trouxe nenhuma leitura reconhecida (aceita ou duplicada): só rejeitadas não confirmam
+     *   nada, e uma lixeira que nunca recebeu leitura válida também é "normal" por derivação (§12.1);
+     * - a consulta falhou (o 200 do lote não pode virar 500: as leituras já estão gravadas).
+     *
+     * @param  array{resumo: array<string, int>, alertas_avaliados: bool}  $resultado  o retorno de processar()
+     */
+    public function estadoParaDispositivo(Lixeira $lixeira, array $resultado): ?string
+    {
+        if (! $resultado['alertas_avaliados']
+            || ($resultado['resumo']['aceitas'] + $resultado['resumo']['duplicadas']) === 0) {
+            return null;
+        }
+
+        try {
+            return $this->alertas->situacao($lixeira)['estado'];
+        } catch (Throwable $e) {
+            Log::error('Telemetria: não foi possível ler o estado da lixeira para a resposta; o campo foi omitido.', [
+                'lixeira_id' => $lixeira->id,
+                'erro' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
     }
 
     /**
@@ -242,12 +280,13 @@ class TelemetriaService
      * Transação curta: lock do dispositivo → lock da lixeira → maior medido_em conhecido →
      * INSERT → rssi/firmware → alertas (savepoint) → commit.
      *
-     * @return array{0: array<string, int>, 1: array<string, true>} chaves inseridas (=> id) e chaves com falha de persistência
+     * @return array{0: array<string, int>, 1: array<string, true>, 2: bool} chaves inseridas (=> id), chaves com falha
+     *                                                                       de persistência e se os alertas foram avaliados (false: a avaliação falhou)
      */
     private function gravar(Dispositivo $dispositivo, Instalacao $instalacao, array $candidatas, ?string $firmware): array
     {
         if ($candidatas === [] && $firmware === null) {
-            return [[], []];
+            return [[], [], true];
         }
 
         return DB::transaction(function () use ($dispositivo, $instalacao, $candidatas, $firmware) {
@@ -260,6 +299,7 @@ class TelemetriaService
             $inseridas = [];
             $falhas = [];
             $atualizar = [];
+            $alertasAvaliados = true;
 
             if ($candidatas !== []) {
                 // Etapa 17: os alertas pertencem à LIXEIRA, não ao dispositivo. O lock da lixeira
@@ -294,7 +334,7 @@ class TelemetriaService
                     $atualizar['rssi'] = $maisRecente['linha']['rssi'];
                 }
 
-                $this->avaliarAlertas($lixeira, $candidatas, $inseridas);
+                $alertasAvaliados = $this->avaliarAlertas($lixeira, $candidatas, $inseridas);
             }
 
             // Contrato §5.7: se enviado e diferente do atual.
@@ -308,7 +348,7 @@ class TelemetriaService
                 Dispositivo::whereKey($dispositivo->id)->toBase()->update($atualizar);
             }
 
-            return [$inseridas, $falhas];
+            return [$inseridas, $falhas, $alertasAvaliados];
         });
     }
 
@@ -323,8 +363,10 @@ class TelemetriaService
      *
      * Exceção: deadlock/serialização (SQLSTATE classe 40) e conexão (classe 08) invalidam a
      * transação inteira, e não dá para seguir sem os alertas. Continuam virando 500.
+     *
+     * Devolve false só quando a avaliação falhou e foi engolida (para a resposta não afirmar um estado).
      */
-    private function avaliarAlertas(Lixeira $lixeira, array $candidatas, array $inseridas): void
+    private function avaliarAlertas(Lixeira $lixeira, array $candidatas, array $inseridas): bool
     {
         $aceitas = [];
 
@@ -339,11 +381,13 @@ class TelemetriaService
         }
 
         if ($aceitas === []) {
-            return;
+            return true;
         }
 
         try {
             DB::transaction(fn () => $this->alertas->avaliar($lixeira, $aceitas));
+
+            return true;
         } catch (Throwable $e) {
             if ($e instanceof QueryException && in_array(substr(self::sqlstate($e), 0, 2), ['08', '40'], true)) {
                 throw $e;
@@ -354,6 +398,8 @@ class TelemetriaService
                 'leituras' => array_column($aceitas, 'id'),
                 'erro' => $e->getMessage(),
             ]);
+
+            return false;
         }
     }
 

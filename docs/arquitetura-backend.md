@@ -159,6 +159,7 @@ São três camadas, cada uma suficiente para barrar:
 
 **Pontos que valem explicar:**
 - **Duplicatas:** a chave é `(instalacao_id, boot_count, sequencia)`. Se o ESP32 reenviar, o banco ignora (`ON CONFLICT DO NOTHING`) e o item volta `duplicada`. O primeiro `recebido_em` é preservado.
+- **Estado de ocupação na resposta (`lixeira.estado`):** depois do commit, `TelemetriaService::estadoParaDispositivo()` lê o estado derivado dos alertas abertos da lixeira do dispositivo autenticado (`AlertaService::situacao()`) e o controller o acrescenta à resposta 200 (contrato-telemetria §5.6.1). É só leitura, sem nova regra: a histerese e os limiares continuam sendo do `AlertaService`. O campo é omitido (nunca `normal`) quando o lote só teve `rejeitada`, quando a avaliação dos alertas falhou ou quando a leitura do estado falhou. Usado pelos LEDs do firmware.
 - **Tempo:** `RegraDeTempo` aceita no máximo 30 dias para trás (dispositivo real) e 5 minutos para frente. O limite vem do **tipo do dispositivo no banco**, nunca do corpo.
 - **Concorrência:** a gravação roda numa **transação** que trava a linha do dispositivo e depois a da lixeira (`FOR UPDATE`), sempre nessa ordem.
 - **Alertas** são avaliados na mesma transação (item 3.7). Se a avaliação falhar, as leituras ficam gravadas e o erro vai para o log.

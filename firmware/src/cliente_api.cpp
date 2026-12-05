@@ -146,6 +146,14 @@ void processarResultados(JsonDocument &doc, FilaLeituras &fila, ResultadoEnvio &
 
   const long intervalo = doc["configuracao"]["intervalo_envio_s"] | 0L;
   r.intervaloEnvioS = intervalo > 0 ? (uint32_t)intervalo : 0;
+
+  // Estado da lixeira calculado pelo Laravel (contrato §5.6.1). Campo ausente (ou null) = a API não afirmou
+  // nada: nada muda. Presente mas que não seja um dos três textos (outro tipo, valor novo) = DESCONHECIDO.
+  // O firmware nunca deduz "normal" de uma resposta sem estado.
+  if (!doc["lixeira"]["estado"].isNull()) {
+    r.estadoPresente = true;
+    r.estadoNivel = EstadoOcupacao::interpretar(doc["lixeira"]["estado"] | (const char *)nullptr);
+  }
 }
 
 }  // namespace
@@ -376,6 +384,7 @@ ResultadoEnvio enviarTelemetria(FilaLeituras &fila, uint16_t maxItens) {
   filtro["resultados"][0]["erro"]["codigo"] = true;
   filtro["resultados"][0]["erro"]["detalhes"] = true;
   filtro["configuracao"]["intervalo_envio_s"] = true;
+  filtro["lixeira"]["estado"] = true;
   filtro["erro"]["codigo"] = true;
 
   JsonDocument doc;

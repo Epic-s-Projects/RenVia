@@ -32,6 +32,8 @@ constexpr bool MODO_DIAGNOSTICO_HTTP = false;
 // ---------------------------------------------------------------- pinos (PINOUT.md)
 constexpr uint8_t PINO_TRIG = 27;          // HC-SR04 TRIG, ligação direta
 constexpr uint8_t PINO_ECHO = 34;          // HC-SR04 ECHO, via divisor 1 kΩ / 2 kΩ (só entrada)
+// LEDs de ESTADO DA LIXEIRA (estado_ocupacao.h): verde = normal, amarelo = atenção, vermelho = crítico.
+// Um por vez; todos apagados quando o estado é desconhecido ou expirou. NÃO indicam Wi-Fi nem envio (OLED e serial).
 constexpr uint8_t PINO_LED_VERMELHO = 4;   // resistor de 330 Ω
 constexpr uint8_t PINO_LED_VERDE = 17;     // resistor de 330 Ω
 constexpr uint8_t PINO_LED_AMARELO = 25;   // resistor de 330 Ω
@@ -118,6 +120,14 @@ constexpr uint32_t INTERVALO_VERIFICA_WIFI_MS = 1000;
 constexpr uint32_t ESPERA_RECONEXAO_WIFI_MS = 30000;
 constexpr uint32_t INTERVALO_STATUS_MS = 10000;  // linha de status no monitor serial
 constexpr uint32_t VELOCIDADE_SERIAL = 115200;
+
+// ---------------------------------------------------------------- LEDs de estado (estado_ocupacao.h)
+// O estado confirmado pelo Laravel (campo lixeira.estado da resposta de telemetria) vale FATOR x o intervalo de
+// envio atual (3 x 30 s = 90 s no bancada). Sem nova confirmação nesse prazo, os LEDs apagam: um verde antigo
+// não pode ficar aceso com Wi-Fi caído, sensor sem leitura ou API fora do ar. Mesmo fator do online/offline do backend.
+constexpr uint8_t FATOR_EXPIRACAO_ESTADO = 3;
+// Autoteste do comando serial "l": cada LED (verde, amarelo, vermelho) fica aceso este tempo.
+constexpr uint32_t PASSO_AUTOTESTE_LEDS_MS = 2000;
 
 // ---------------------------------------------------------------- OLED (tela_oled)
 // A tela é OPCIONAL: sem ela (ausente, solta ou muda) o firmware mede e envia normalmente.

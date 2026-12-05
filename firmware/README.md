@@ -30,6 +30,7 @@ firmware/
     ├── sensor_temperatura.*  DS18B20: máquina de estados não bloqueante (GPIO16)
     ├── temperatura_regras.h  validação pura da temperatura (85,0, −127, faixa), conferida por static_assert
     ├── tela_oled.*           OLED SSD1306 I2C (GPIO21/22), opcional: só mostra valores já existentes
+    ├── estado_ocupacao.h     LEDs de estado da lixeira: interpretação de `lixeira.estado`, expiração e autoteste, conferidos por static_assert
     ├── fila_leituras.*       buffer em RAM (store-and-forward)
     ├── cliente_api.*         HTTP/JSON: monta o lote, envia, interpreta a resposta
     ├── secrets.h.example     modelo de credenciais (versionado, só placeholders)
@@ -52,7 +53,7 @@ Os módulos separados permitem acrescentar os outros sensores depois (cada um vi
 | Adafruit GFX | `adafruit/Adafruit GFX Library@1.12.6` | texto e linhas na OLED (a 2.0.0 é um major recente: não usada) |
 | Adafruit BusIO | `adafruit/Adafruit BusIO@1.17.4` | dependência I2C das duas acima |
 
-Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória (compilação da 0.2.0 com OLED): RAM 15,8 % (51.660 B), flash 65,9 % (863.417 B). Sem a OLED eram 15,6 % (51.060 B) e 63,4 % (830.773 B): a tela custa ~600 B de RAM estática e ~32,6 KB de flash. O buffer de vídeo (1 KB) só é alocado no heap se a tela for encontrada.
+Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória (compilação da 0.2.0 com OLED): RAM 15,8 % (51.668 B), flash 66,0 % (865.101 B; com os LEDs de estado e o autoteste). Sem a OLED eram 15,6 % (51.060 B) e 63,4 % (830.773 B): a tela custa ~600 B de RAM estática e ~32,6 KB de flash. O buffer de vídeo (1 KB) só é alocado no heap se a tela for encontrada.
 
 ## 3. Configurar `src/secrets.h`
 
@@ -133,7 +134,7 @@ RenVia firmware 0.1.0 | reset: POWERON (ligou agora)
 Linha de status a cada 10 s:
 
 ```
-[STATUS 120s] boot=4 seq=4 fila=0 dist=238 mm rssi=-46 wifi=OK 192.168.2.57 oled=ok | envio=OK (200 aceitas=1 dup=0 rej=0) | intervalo=30s heap=231000
+[STATUS 120s] boot=4 seq=4 fila=0 dist=238 mm rssi=-46 wifi=OK 192.168.2.57 oled=ok nivel=normal(12s) | envio=OK (200 aceitas=1 dup=0 rej=0) | intervalo=30s heap=231000
 ```
 
 `seq` é a **próxima** sequência a ser usada. Leitura `rejeitada` aparece destacada com `!!!`, o `erro.codigo` e os `detalhes` da API.
@@ -145,26 +146,36 @@ Linha de status a cada 10 s:
 | `m` | Mede **agora** e mostra os 5 disparos, os valores ordenados, a mediana e o `distancia_mm`. **Não entra na fila, não é enviado, não consome sequência.** Use para a régua e para medir o fundo vazio. |
 | `t` | Estado do DS18B20: sensor achado ou ausente, ROM, última temperatura válida e sua idade, última conversão bruta, contadores. **Só imprime**: não converte, não entra na fila, não consome sequência. |
 | `s` | Imprime o status agora. |
+| `l` | **Autoteste dos LEDs** (seção 7): verde, amarelo e vermelho, 2 s cada, um de cada vez. **Só mexe nos LEDs**: não mede, não entra na fila, não consome sequência, não chama a API e não toca em alertas nem no estado confirmado. Ao terminar volta ao estado confirmado pelo Laravel, ou apaga tudo se não houver estado válido. |
 | `?` | Ajuda. |
 
-## 7. LEDs
+## 7. LEDs (estado da lixeira)
 
-Só um aceso por vez, na prioridade abaixo. Ao ligar, os três acendem por meio segundo (teste de fiação).
+Os três LEDs indicam **só o estado de ocupação da lixeira**, e **quem decide o estado é o Laravel**: o firmware não calcula ocupação, limiares nem histerese. Wi-Fi e resultado do envio continuam na **OLED** e no **monitor serial** (linha `[STATUS]`), não nos LEDs.
 
-| LED | Significa |
-|---|---|
-| **Amarelo** | Transmissão em andamento (sempre) ou leituras aguardando envio (fila não vazia, sem falha). |
-| **Vermelho** | Sem Wi-Fi; última medição falhou (< 3 amostras); último envio falhou por rede/servidor (timeout, 5xx), token (401/403), sem instalação (409), configuração (404/405/415) ou corpo (400/413/422); alguma leitura `rejeitada`; `boot_count` não persistido; `secrets.h` inválido. O motivo aparece no serial. |
-| **Verde** | Wi-Fi conectado, último envio aceito (200 sem rejeitadas) e fila vazia. |
+| LED (GPIO) | Estado (`lixeira.estado`) | Quando |
+|---|---|---|
+| **Verde** (17) | `normal` | Nenhum alerta de nível aberto na lixeira (ocupação abaixo do limiar de atenção, ou já fechou pela histerese). |
+| **Amarelo** (25) | `atencao` | Alerta de atenção aberto, sem crítico (limiares padrão: abre em 70 %, fecha abaixo de 65 %). |
+| **Vermelho** (4) | `critico` | Alerta crítico aberto (limiares padrão: abre em 90 %, fecha abaixo de 85 %). |
+| nenhum | desconhecido | Sem estado confirmado: logo depois do boot, resposta sem o campo, valor não reconhecido, falha de rede/HTTP, estado **expirado**. |
 
-429 (limite de requisições) não acende o vermelho: é espera normal, com o amarelo enquanto houver fila.
+- **Um LED por vez, no máximo.** Sem estado, **todos apagados**: nunca verde por padrão. Resposta sem estado, falha de comunicação e resposta inválida não são "normal".
+- **Expiração:** o estado vale `FATOR_EXPIRACAO_ESTADO × intervalo` (3 × 30 s = 90 s) contados da resposta 200 que o trouxe. Sem nova confirmação, os LEDs apagam (`[NIVEL] estado '...' EXPIROU`). Um HC-SR04 sem leitura válida, Wi-Fi caído ou API fora do ar chegam, portanto, a LEDs apagados em até ~90 s.
+- **A cada boot** começa desconhecido (nada na NVS): ao ligar, os três acendem por meio segundo (teste de fiação) e apagam até o Laravel confirmar o estado, normalmente no primeiro envio.
+- **Histerese vem do servidor:** com a lixeira em atenção, 69 % continua amarelo (fecha abaixo de 65 %); em crítico, 89 % continua vermelho (fecha abaixo de 85 %). Partindo de normal, 69 % é verde, 70 % amarelo e 90 % vermelho. O LED mostra o estado **dos alertas**, não a faixa em que a última leitura caiu.
+- **Estado atrasado de propósito:** só muda quando chega a resposta de um envio (a cada ~30 s). Uma leitura retroativa (fila descarregada) não altera o estado, porque o Laravel só avalia alertas das leituras mais novas que as já conhecidas.
+- **Serial:** `[NIVEL] estado da lixeira (Laravel): normal -> atencao` a cada mudança e `nivel=atencao(12s)` (ou `nivel=--`) no `[STATUS]`.
+- **Autoteste (`l`):** ver a tabela de comandos. Serve para conferir **fiação e cores** (verde, amarelo, vermelho, nessa ordem) sem depender de nenhum estado nem encher a lixeira.
+
+O contrato do campo é o `docs/api/contrato-telemetria.md` §5.6.1. As regras puras (tradução do texto, expiração com volta do `millis()`, saída dos LEDs e autoteste) estão em `estado_ocupacao.h` e são conferidas por `static_assert` a cada build.
 
 ## 8. Como funciona
 
 ### 8.1 `boot_count` e `sequencia` (idempotência, contrato §8)
 
 - No `setup()`, **antes** de medir: lê `boot_count` da NVS (namespace `renvia`, chave `boot_count`), soma 1, grava, **relê e confere**. Primeiro boot = 1.
-- Se a gravação ou a releitura falhar: LED vermelho, aviso no serial e **nenhuma leitura é enfileirada neste boot** (o contador poderia estar errado).
+- Se a gravação ou a releitura falhar: aviso no serial (e, sem envio, nunca há estado: LEDs apagados) e **nenhuma leitura é enfileirada neste boot** (o contador poderia estar errado).
 - `sequencia` começa em 0 a cada boot e é consumida por **todo** ciclo de medição, inclusive o que falhou (buraco 41, 42, 44 = o ciclo 43 falhou; contrato §10).
 - Cada leitura guarda seu `boot_count` e sua `sequencia` na criação; o reenvio usa **exatamente** os mesmos valores. Nunca há renumeração.
 - Por que NVS e não `RTC_NOINIT_ATTR` (sketches 01 e 09): a memória RTC zera quando a alimentação é cortada.
@@ -277,16 +288,29 @@ Faça na ordem. Os passos 6 em diante **gravam no banco do `.env`** (`renvia`).
 | 4 | Régua | objeto plano a 10, 20 e 30 cm; comando `m` em cada | ~100, ~200, ~300 mm (±10 mm) |
 | 5 | Mediana | comando `m` com a mão mexendo / objeto inclinado | valores ordenados, mediana no meio; com < 3 ecos, `DESCARTADA` |
 | 6 | Envio | API no ar (seção 4) | `[ENVIO] ... HTTP 200` |
-| 7 | 200 + aceita | idem | `200 aceitas=1`, LED verde |
+| 7 | 200 + aceita | idem | `200 aceitas=1` (e `[NIVEL] ... -> normal` com o LED verde, se a lixeira está em estado normal) |
 | 8 | PostgreSQL | `select boot_count, sequencia, distancia_mm, ocupacao_pct, medido_em from leituras where instalacao_id = 1 order by medido_em desc limit 5;` | linha nova |
 | 9 | Distância | comparar com o serial | `distancia_mm` igual ao enviado |
 | 10 | Ocupação | `(altura_util_mm − distancia_mm) / (altura_util_mm − zona_morta_mm) × 100`, arredondado e limitado a 0–100 | igual ao `ocupacao_pct` gravado |
 | 11 | Dashboard | encher/esvaziar a lixeira; esperar o próximo ciclo (+ até 30 s de atualização da tela) | ocupação muda |
 | 12 | Reset (botão EN) | apertar e olhar o serial | `boot_count` +1, `seq=0`, reset `EXT` |
 | 13 | Desligar a energia | tirar a alimentação 10 s e religar | `boot_count` +1 (a NVS sobreviveu), reset `POWERON`, nenhuma `duplicada` |
-| 14 | Wi-Fi fora | desligar o roteador/hotspot por alguns ciclos e religar | `[WIFI] CAIU`, `fila` crescendo, LED vermelho; ao voltar, envio do lote e `fila=0` |
+| 14 | Wi-Fi fora | desligar o roteador/hotspot por alguns ciclos e religar | `[WIFI] CAIU`, `fila` crescendo (o estado nos LEDs expira em ~90 s e eles apagam); ao voltar, envio do lote e `fila=0` |
 
 No passo 13 o buffer em RAM **não** sobrevive (esperado); o que se valida é a NVS.
+
+**LEDs de estado (seção 7).** Passos 15 a 20. Só o 15 não gera nenhuma leitura; os demais seguem o ciclo normal de telemetria (que grava no banco como sempre).
+
+| # | Teste | Como | Esperado |
+|---|---|---|---|
+| 15 | Autoteste | comando `l` | verde 2 s, amarelo 2 s, vermelho 2 s, depois `[TESTE LED] fim`. Nenhum `[MEDICAO]` nem `[ENVIO]` novo, `fila` e `seq` iguais |
+| 16 | Boot sem estado | apertar EN e olhar os LEDs | os três acendem ~0,5 s e apagam; **nenhum** LED aceso até o primeiro `[NIVEL]`. `nivel=--` no `[STATUS]` |
+| 17 | Estado confirmado | esperar o primeiro envio 200 | `[NIVEL] ... desconhecido -> <estado>` e **só** o LED desse estado aceso (compare com a ocupação e os alertas no dashboard) |
+| 18 | Expiração | derrubar a API ou o Wi-Fi e esperar > 90 s | `[NIVEL] estado '...' EXPIROU` e todos os LEDs apagam; ao voltar, o LED volta no envio seguinte |
+| 19 | Autoteste restaura | com estado confirmado, `l` | depois dos 6 s volta ao LED do estado (e, sem estado, apaga tudo) |
+| 20 | Cada estado com leitura REAL | ver o aviso abaixo | LED verde → amarelo → vermelho conforme os alertas abertos, e a histerese descendo |
+
+**Passo 20 grava leituras REAIS na REN-001 e pode abrir alertas reais.** Não existe leitura "de mentira" para a REN-001: o simulador do dashboard só aceita dispositivo `simulado`, e é proibido enviar telemetria manual com o token do ESP32 (nenhum dado simulado como REAL). A única forma honesta é medir um objeto de verdade: ponha uma superfície plana na frente do HC-SR04 na distância que corresponde ao percentual desejado **segundo a calibração REAL da REN-001** (a atual, lida em Lixeiras → REN-001 → editar: `altura_util_mm` e `zona_morta_mm`), pela fórmula `distância = altura_util − (ocupação ÷ 100) × (altura_util − zona_morta)`. Confira no dashboard o `ocupacao_pct` gravado (e o estado) antes de dar o teste por feito, e lembre que essas leituras ficam no histórico real. Para só conferir fiação e cores, o `l` basta.
 
 **Teste prolongado (1 h):** só no **carregador de 5 V / 2 A** (sem a USB do computador). Para ver o serial sem USB, observe os LEDs e depois confira no banco: leituras a cada intervalo, `boot_count` constante (nenhum reinício) e nenhum buraco grande de `sequencia`. Anotar: reinícios, quedas de Wi-Fi, falhas de medição, temperatura do regulador.
 
@@ -297,6 +321,7 @@ No passo 13 o buffer em RAM **não** sobrevive (esperado); o que se valida é a 
 - **Fila em RAM:** queda de energia ou reinício perde o que não foi transmitido. E o modo B não permitiria reenviar depois do reboot (o uptime zera).
 - **`rssi = -127` em leitura feita sem Wi-Fi (decisão provisória):** o contrato exige `rssi` em toda leitura e não define o valor sem conexão. −127 é o piso da faixa aceita e nunca ocorre com a placa conectada, então marca "medida sem Wi-Fi" sem parecer sinal real. Análises de RSSI devem excluir −127. Constante `RSSI_SEM_CONEXAO` em `config.h`.
 - **HTTP bloqueante:** durante um envio (até ~15 s no pior caso) o `loop()` para; LEDs, medição e a atualização da OLED esperam.
+- **LEDs de estado sem validação de hardware ainda:** a leitura do campo `lixeira.estado` e o apagar/expirar foram verificados no backend (testes de resposta) e por `static_assert` das regras puras, mas o trecho que lê o JSON no ESP32 só roda de verdade no teste físico (passos 15 a 20). O LED só muda quando chega uma resposta 200 com o campo, a cada ~30 s; um estado que mudou no servidor leva até um ciclo para aparecer. Com Wi-Fi, API ou HC-SR04 sem resposta por mais de 3 × o intervalo, os LEDs apagam (e a causa está na OLED e no serial, não nos LEDs).
 - **OLED sem validação de hardware ainda:** a integração (seção 8.6) compila e foi revisada, mas só vale depois do teste físico; a versão do firmware segue 0.2.0 até lá. O rótulo `REN-001` da tela é fixo no `config.h` (não vem do servidor): trocando a lixeira onde o ESP32 está instalado, a tela continuaria mostrando o antigo até alguém editar a constante.
 - **Sem `distancia_desvio_mm`** (fórmula não definida) e **sem eventos** (`boot`, `erro_sensor`, `wifi_reconectado`): ficam para etapa própria. Em particular, falha do DS18B20 hoje só aparece no serial: o contrato (§10) prevê um evento `erro_sensor` com `ds18b20`, ainda não enviado.
 - **Temperatura durante o envio HTTP:** o `loop()` para até ~15 s e a leitura do DS18B20 espera junto; a tolerância de 30 s cobre isso, e depois a leitura sai sem temperatura.

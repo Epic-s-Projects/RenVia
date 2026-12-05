@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "estado_ocupacao.h"
 #include "fila_leituras.h"
 
 // POST /api/v1/telemetria (contrato §5). Este módulo monta o lote a partir da fila,
@@ -32,6 +33,10 @@ struct ResultadoEnvio {
   uint32_t retryAfterS;      // cabeçalho Retry-After (0 = não veio)
   uint32_t tamanhoCorpo;     // bytes enviados
   char codigoErro[40];       // erro.codigo da resposta de erro ("" se não houver)
+  // lixeira.estado da resposta 200 (contrato §5.6.1). estadoPresente = a API mandou o campo; estadoNivel é o
+  // texto traduzido (Desconhecido se não for um dos três valores). Sem o campo: estadoPresente = false.
+  bool estadoPresente;
+  EstadoOcupacao::Nivel estadoNivel;
 };
 
 namespace ClienteApi {

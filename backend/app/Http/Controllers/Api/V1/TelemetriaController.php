@@ -26,14 +26,26 @@ class TelemetriaController extends Controller
             $request->validated(),
         );
 
-        // 200 = requisição processada, mesmo que algum item seja duplicada ou rejeitada (§5.5).
-        return response()->json([
+        $corpo = [
             'resumo' => $resultado['resumo'],
             'resultados' => $resultado['resultados'],
             'configuracao' => [
                 'intervalo_envio_s' => $instalacao->lixeira->intervalo_envio_s,
             ],
-            'recebido_em' => $resultado['recebido_em']->format(TelemetriaService::FORMATO_RESPOSTA),
-        ], 200, [], JSON_UNESCAPED_UNICODE);
+        ];
+
+        // Campo ADITIVO (contrato §5.6.1): estado de ocupação da lixeira onde ESTE dispositivo está instalado
+        // (a instalação vem do token, nunca do corpo), já lido depois do processamento. Sem estado confiável
+        // o campo simplesmente não vai: o firmware nunca deve tomar a ausência por "normal".
+        $estado = $telemetria->estadoParaDispositivo($instalacao->lixeira, $resultado);
+
+        if ($estado !== null) {
+            $corpo['lixeira'] = ['estado' => $estado];
+        }
+
+        $corpo['recebido_em'] = $resultado['recebido_em']->format(TelemetriaService::FORMATO_RESPOSTA);
+
+        // 200 = requisição processada, mesmo que algum item seja duplicada ou rejeitada (§5.5).
+        return response()->json($corpo, 200, [], JSON_UNESCAPED_UNICODE);
     }
 }

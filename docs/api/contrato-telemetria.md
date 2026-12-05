@@ -258,6 +258,7 @@ Exatamente **um** entre `medido_em` e `uptime_ms` por item. **Não enviar** `ocu
               "detalhes": {"distancia_mm": ["O campo distancia_mm deve ser um número inteiro."]}}}
   ],
   "configuracao": {"intervalo_envio_s": 900},
+  "lixeira": {"estado": "atencao"},
   "recebido_em": "2026-10-10T14:31:02Z"
 }
 ```
@@ -267,6 +268,7 @@ Exatamente **um** entre `medido_em` e `uptime_ms` por item. **Não enviar** `ocu
 | `resumo` | Contagens; `recebidas = aceitas + duplicadas + rejeitadas`. |
 | `resultados[]` | Um por item enviado, na ordem do envio; `indice` parte de 0. `boot_count` e `sequencia` repetem o enviado (`null` se o item não os trouxe como inteiros). `erro` só em `rejeitada`. |
 | `configuracao.intervalo_envio_s` | Intervalo de envio da lixeira (§5.6). |
+| `lixeira.estado` | **Opcional (aditivo).** Estado de ocupação da lixeira onde o dispositivo está instalado: `"normal"`, `"atencao"` ou `"critico"` (§5.6.1). **Ausente quando o servidor não pode afirmá-lo**: ausência NUNCA significa `normal`. |
 | `recebido_em` | Hora do servidor (UTC, sem fração). Diagnóstico; o contrato não define uso para acertar relógio (§7.3). |
 
 ### 5.4 Status por item (todos finais)
@@ -291,7 +293,23 @@ Duplicata é 200 (não 409) porque o caso típico é "a API gravou, a resposta s
 
 ### 5.6 `configuracao.intervalo_envio_s`
 
-Vem de `lixeiras.intervalo_envio_s` (inteiro > 0, padrão 900): permite mudar a frequência sem regravar o firmware. Só esse campo é devolvido (limiares de alerta não: o alerta é do backend). O firmware deve manter um valor padrão local se o campo faltar e **ignorar valores abaixo de 10 s** (recomendação). Quando/como aplicar o valor (e se persistir na NVS) é decisão do firmware: **PENDENTE** (§15, 15.2).
+Vem de `lixeiras.intervalo_envio_s` (inteiro > 0, padrão 900): permite mudar a frequência sem regravar o firmware. Só esse campo vem em `configuracao` (limiares de alerta não: o alerta é do backend; o resultado dele, o estado, vem em `lixeira.estado`, §5.6.1). O firmware deve manter um valor padrão local se o campo faltar e **ignorar valores abaixo de 10 s** (recomendação). Quando/como aplicar o valor (e se persistir na NVS) é decisão do firmware: **PENDENTE** (§15, 15.2).
+
+### 5.6.1 `lixeira.estado` (estado de ocupação para os LEDs do firmware)
+
+Campo **aditivo e opcional** da resposta 200 (compatível, §11): o firmware 0.2.0 usa para acender **um LED por estado** (verde `normal`, amarelo `atencao`, vermelho `critico`) sem conhecer ocupação, limiares nem histerese.
+
+```json
+"lixeira": {"estado": "critico"}
+```
+
+- **Valores:** exatamente `normal`, `atencao` ou `critico` (minúsculas, sem acento). Nada além de `estado` é devolvido: nem ocupação, nem limiares, nem o código da lixeira.
+- **Origem:** o estado **derivado dos alertas abertos** da lixeira (CLAUDE.md §12.1: crítico aberto = `critico`; só atenção aberta = `atencao`; nenhum = `normal`), lido **depois** do commit do lote (`AlertaService::situacao()`). Respeita os limiares e a histerese da própria lixeira e nunca é recalculado a partir de uma leitura isolada: com a histerese, 69 % depois de `atencao` continua `atencao` (fecha abaixo de 65 %), e 89 % depois de `critico` continua `critico` (fecha abaixo de 85 %); partindo de `normal`, 69 % é `normal`, 70 % abre `atencao` e 90 % abre `critico` (limiares padrão 70/90/5).
+- **De qual lixeira:** a da **instalação ativa do dispositivo autenticado** (o mesmo `instalacao` que o token resolve), nunca um valor vindo do corpo. Dois dispositivos em lixeiras diferentes recebem cada um o estado da sua.
+- **Duplicidade e rejeição:** um lote com ao menos uma `aceita` ou `duplicada` traz o estado atual (reenvio após resposta perdida recebe o estado, sem reavaliar nada). Um lote só com `rejeitada` **não traz o campo**: nada foi confirmado, e uma lixeira que nunca recebeu leitura válida também resulta em `normal` por derivação, o que não pode acender o LED verde.
+- **O campo também é omitido** se a avaliação dos alertas falhou neste lote (as leituras são gravadas mesmo assim, Etapa 17; o estado lido seria o anterior a elas) ou se a leitura do estado falhou (a resposta continua 200; a falha vai para o log).
+- **Leituras retroativas** não mudam o estado (a fronteira temporal do §12.1 as deixa só no histórico).
+- **O que o firmware faz** (`firmware/src/estado_ocupacao.h`): o estado vale **3 × `intervalo_envio_s`** a partir da resposta que o trouxe (90 s com 30 s); sem nova confirmação, os três LEDs apagam. Campo ausente, valor fora dos três, resposta inválida, falha de rede e qualquer resposta que não seja 200 **não acendem LED nenhum** e nunca viram `normal`. A cada boot o estado começa desconhecido (nada é guardado na NVS). Clientes que não conhecem o campo o ignoram (§1).
 
 ### 5.7 Erros da requisição inteira
 
@@ -487,7 +505,7 @@ O dispositivo envia **só dado bruto** (`distancia_mm`, `peso_raw`, `temperatura
 
 | Resposta | Ação |
 |---|---|
-| 200 | Remover da fila todo item `aceita`, `duplicada` ou `rejeitada` (log nas rejeitadas). Aplicar `configuracao.intervalo_envio_s` (§5.6). Havendo fila, enviar o próximo lote. |
+| 200 | Remover da fila todo item `aceita`, `duplicada` ou `rejeitada` (log nas rejeitadas). Aplicar `configuracao.intervalo_envio_s` (§5.6) e, se vier, `lixeira.estado` (§5.6.1; sem o campo, nada muda). Havendo fila, enviar o próximo lote. |
 | 400 / 413 / 415 / 422 | Bug do firmware: registrar. 413: reduzir o lote. Não reenviar o mesmo corpo em loop; descartar o lote após algumas tentativas. |
 | 401 / 403 | Manter a fila; tentar de novo a cada ~1 h. |
 | 409 | Manter a fila; *backoff* longo (ex.: 15 min). |

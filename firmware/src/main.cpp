@@ -11,11 +11,12 @@
 //                   se houver leitura válida do DS18B20; a distância nunca depende dela)
 //   SensorTemperatura::atualizar  máquina de estados NÃO bloqueante do DS18B20 (sensor_temperatura)
 //   tarefaEnvio    esvazia a fila em lotes, respeitando esperas e o rate limit
-//   tarefaLeds      verde / amarelo / vermelho
+//   tarefaLeds      LEDs = ESTADO DA LIXEIRA calculado pelo Laravel (verde normal, amarelo atenção, vermelho
+//                   crítico; um por vez; todos apagados sem estado confirmado ou expirado) e autoteste "l"
 //   tarefaStatus    linha de status a cada 10 s no monitor serial
 //   TelaOled::atualizar  mostra distância, temperatura, Wi-Fi e envio na OLED (tela_oled); OPCIONAL:
 //                   sem a tela o firmware se comporta exatamente igual
-//   tarefaComandos  "m" mede na hora (só diagnóstico, não envia), "s" status,
+//   tarefaComandos  "m" mede na hora (só diagnóstico, não envia), "s" status, "l" autoteste dos LEDs,
 //                   "t" estado do sensor de temperatura (só imprime), "h" testa a API (GET /health, somente leitura),
 //                   "d" testa o token (GET /dispositivo; só no modo diagnóstico; o servidor
 //                   atualiza ultimo_contato_em), "?" ajuda
@@ -39,6 +40,7 @@
 #include "cliente_api.h"
 #include "config.h"
 #include "contador_boot.h"
+#include "estado_ocupacao.h"
 #include "fila_leituras.h"
 #include "sensor_distancia.h"
 #include "sensor_temperatura.h"
@@ -47,7 +49,7 @@
 
 // ======================================================================= estado
 
-// Situação do último envio, usada nos LEDs e na linha de status.
+// Situação do último envio, usada na OLED e na linha de status (os LEDs NÃO a mostram: ver estado da lixeira).
 enum class SituacaoEnvio : uint8_t {
   Nenhum,          // ainda não houve envio neste boot
   Ok,              // 200 sem rejeitadas
@@ -81,9 +83,17 @@ uint32_t ultimaVerificacaoWifiMs = 0;
 uint32_t ultimaTentativaWifiMs = 0;
 uint32_t quedasWifi = 0;
 
+// Estado da lixeira (lixeira.estado da resposta 200 do Laravel). Começa DESCONHECIDO a cada boot: nada vem
+// da NVS, então os LEDs só acendem depois de uma confirmação real do servidor.
+EstadoOcupacao::Nivel nivelConfirmado = EstadoOcupacao::Nivel::Desconhecido;
+uint32_t nivelConfirmadoMs = 0;  // millis() da resposta que o confirmou (base da expiração)
+
+// Autoteste dos LEDs (comando "l"): não mede, não enfileira, não envia.
+bool autotesteLedsAtivo = false;
+uint32_t autotesteLedsInicioMs = 0;
+
 // Envio
 SituacaoEnvio situacao = SituacaoEnvio::Nenhum;
-bool enviando = false;
 bool houveEnvio = false;
 uint32_t ultimoEnvioMs = 0;
 uint32_t inicioEsperaMs = 0, duracaoEsperaMs = 0;  // espera antes da próxima tentativa
@@ -265,6 +275,28 @@ void tarefaMedicao() {
                 DISPAROS_POR_MEDICAO, rssi, temperatura, fila.tamanho());
 }
 
+// Aceita o estado que o Laravel acabou de confirmar. Desconhecido (valor que o firmware não reconhece) APAGA
+// os LEDs na hora: o servidor disse que o estado mudou para algo que não sei mostrar, e manter a cor antiga
+// seria afirmar o que não foi confirmado.
+void adotarNivel(EstadoOcupacao::Nivel novo) {
+  using EstadoOcupacao::Nivel;
+  if (novo == Nivel::Desconhecido) {
+    if (nivelConfirmado != Nivel::Desconhecido) {
+      Serial.println("[NIVEL] a resposta trouxe um estado que o firmware nao reconhece: LEDs apagados");
+    } else {
+      Serial.println("[NIVEL] AVISO: estado da resposta nao reconhecido; LEDs continuam apagados");
+    }
+    nivelConfirmado = Nivel::Desconhecido;
+    return;
+  }
+  if (novo != nivelConfirmado) {
+    Serial.printf("[NIVEL] estado da lixeira (Laravel): %s -> %s\n", EstadoOcupacao::nome(nivelConfirmado),
+                  EstadoOcupacao::nome(novo));
+  }
+  nivelConfirmado = novo;
+  nivelConfirmadoMs = millis();
+}
+
 void registrarResultado(const ResultadoEnvio &r) {
   switch (r.classe) {
     case ClasseResposta::Processada: {
@@ -289,6 +321,9 @@ void registrarResultado(const ResultadoEnvio &r) {
       }
       snprintf(ultimoEnvioTexto, sizeof(ultimoEnvioTexto), "200 aceitas=%u dup=%u rej=%u", r.aceitas,
                r.duplicadas, r.rejeitadas);
+      // Estado da lixeira: SÓ de uma resposta 200 que o trouxe. Falha de rede, 4xx/5xx e resposta ilegível
+      // nunca chegam aqui com estado, então não mudam nada (o estado anterior só expira com o tempo).
+      if (r.estadoPresente) adotarNivel(r.estadoNivel);
       return;
     }
     case ClasseResposta::NaoAutorizado:
@@ -360,8 +395,6 @@ void registrarResultado(const ResultadoEnvio &r) {
            ClienteApi::nomeDaClasse(r.classe), r.codigoErro);
 }
 
-void tarefaLeds();
-
 void tarefaEnvio() {
   // MODO DIAGNOSTICO: nenhum POST, a fila nao e esvaziada (ver config.h).
   if (MODO_DIAGNOSTICO_HTTP) return;
@@ -369,12 +402,8 @@ void tarefaEnvio() {
   // Rate limit do servidor: 10/min. Nunca duas requisições a menos de 7 s.
   if (houveEnvio && millis() - ultimoEnvioMs < INTERVALO_MINIMO_ENTRE_ENVIOS_MS) return;
 
-  enviando = true;
-  tarefaLeds();  // amarelo durante a transmissão (a chamada bloqueia até 10 s)
-
   const ResultadoEnvio r = ClienteApi::enviarTelemetria(fila, tamanhoLote);
 
-  enviando = false;
   houveEnvio = true;
   ultimoEnvioMs = millis();
 
@@ -383,19 +412,50 @@ void tarefaEnvio() {
   registrarResultado(r);
 }
 
+// LEDs = estado da lixeira confirmado pelo Laravel, um por vez; nada aceso sem estado válido.
+// Wi-Fi e resultado do envio ficam na OLED e no serial (não nos LEDs).
 void tarefaLeds() {
-  bool vermelho = !bootCountValido || !configuracaoValida || !wifiConectado ||
-                  (primeiraMedicaoFeita && !ultimaMedicaoValida) || situacao == SituacaoEnvio::FalhaRede ||
-                  situacao == SituacaoEnvio::NaoAutorizado || situacao == SituacaoEnvio::SemInstalacao ||
-                  situacao == SituacaoEnvio::CorpoInvalido || situacao == SituacaoEnvio::ErroConfiguracao ||
-                  situacao == SituacaoEnvio::ComRejeitadas;
-  bool amarelo = enviando || (!vermelho && !fila.vazia());
-  if (enviando) vermelho = false;
-  const bool verde = !vermelho && !amarelo && situacao == SituacaoEnvio::Ok;
+  using namespace EstadoOcupacao;
+  const uint32_t agora = millis();
 
-  digitalWrite(PINO_LED_VERMELHO, vermelho ? HIGH : LOW);
-  digitalWrite(PINO_LED_AMARELO, amarelo ? HIGH : LOW);
-  digitalWrite(PINO_LED_VERDE, verde ? HIGH : LOW);
+  // Expiração: sem nova confirmação em FATOR x intervalo, o estado deixa de valer.
+  if (nivelConfirmado != Nivel::Desconhecido &&
+      expirou(agora, nivelConfirmadoMs, intervaloEnvioS, FATOR_EXPIRACAO_ESTADO)) {
+    Serial.printf("[NIVEL] estado '%s' EXPIROU (sem confirmacao do Laravel ha mais de %lu s): LEDs apagados\n",
+                  nome(nivelConfirmado), (unsigned long)(prazoMs(intervaloEnvioS, FATOR_EXPIRACAO_ESTADO) / 1000ULL));
+    nivelConfirmado = Nivel::Desconhecido;
+  }
+
+  // Autoteste: tem prioridade enquanto dura; ao acabar, volta sozinho ao estado válido (ou apaga tudo).
+  if (autotesteLedsAtivo && !autotesteEmAndamento(agora - autotesteLedsInicioMs, PASSO_AUTOTESTE_LEDS_MS)) {
+    autotesteLedsAtivo = false;
+    Serial.printf("[TESTE LED] fim do autoteste. LEDs: %s\n",
+                  nivelConfirmado == Nivel::Desconhecido ? "todos apagados (sem estado valido)"
+                                                         : "voltam ao estado confirmado");
+  }
+
+  const Leds leds = autotesteLedsAtivo ? ledsDoAutoteste(agora - autotesteLedsInicioMs, PASSO_AUTOTESTE_LEDS_MS)
+                                       : ledsDoNivel(nivelConfirmado);
+  digitalWrite(PINO_LED_VERDE, leds.verde ? HIGH : LOW);
+  digitalWrite(PINO_LED_AMARELO, leds.amarelo ? HIGH : LOW);
+  digitalWrite(PINO_LED_VERMELHO, leds.vermelho ? HIGH : LOW);
+}
+
+// Comando "l": percorre verde, amarelo e vermelho. Só mexe nos LEDs: não mede, não enfileira, não consome
+// sequência, não chama a API e não toca nos alertas nem no estado confirmado.
+void iniciarAutotesteLeds() {
+  using EstadoOcupacao::Nivel;
+  if (autotesteLedsAtivo) {
+    Serial.println("[TESTE LED] ja em andamento; aguarde o fim");
+    return;
+  }
+  autotesteLedsAtivo = true;
+  autotesteLedsInicioMs = millis();
+  Serial.printf("[TESTE LED] verde, amarelo e vermelho, %lu s cada. NAO mede, NAO enfileira, NAO envia nada. "
+                "Depois: %s\n",
+                (unsigned long)(PASSO_AUTOTESTE_LEDS_MS / 1000),
+                nivelConfirmado == Nivel::Desconhecido ? "todos apagados (nao ha estado valido)"
+                                                       : "volta ao estado confirmado pelo Laravel");
 }
 
 void tarefaStatus() {
@@ -417,10 +477,17 @@ void tarefaStatus() {
     snprintf(temperatura, sizeof(temperatura), "%s C", valor);
   }
 
-  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s temp=%s rssi=%d wifi=%s %s oled=%s | envio=%s (%s)",
+  // Estado da lixeira nos LEDs: "--" sem estado válido; senão o nível e há quantos segundos o Laravel o confirmou.
+  char nivel[32] = "--";
+  if (nivelConfirmado != EstadoOcupacao::Nivel::Desconhecido) {
+    snprintf(nivel, sizeof(nivel), "%s(%lus)", EstadoOcupacao::nome(nivelConfirmado),
+             (unsigned long)((uint32_t)(millis() - nivelConfirmadoMs) / 1000));
+  }
+
+  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s temp=%s rssi=%d wifi=%s %s oled=%s nivel=%s | envio=%s (%s)",
                 (unsigned long)(millis() / 1000), (unsigned long)bootCount, (unsigned long)proximaSequencia,
                 fila.tamanho(), distancia, temperatura, wifiConectado ? WiFi.RSSI() : 0, wifiConectado ? "OK" : "--",
-                wifiConectado ? WiFi.localIP().toString().c_str() : "", TelaOled::situacao(),
+                wifiConectado ? WiFi.localIP().toString().c_str() : "", TelaOled::situacao(), nivel,
                 MODO_DIAGNOSTICO_HTTP ? "DIAGNOSTICO(sem POST)" : nomeSituacao(situacao), ultimoEnvioTexto);
   if (emEspera()) {
     Serial.printf(" proxima tentativa em %lus", (unsigned long)esperaRestanteS());
@@ -430,10 +497,10 @@ void tarefaStatus() {
 
 void imprimirAjuda() {
   if (MODO_DIAGNOSTICO_HTTP) {
-    Serial.println("[DIAG] comandos: m = medir agora | t = temperatura | s = status | h = testar API (GET /health) | "
-                   "d = testar token (GET /dispositivo) | ? = ajuda");
+    Serial.println("[DIAG] comandos: m = medir agora | t = temperatura | s = status | l = autoteste dos LEDs | "
+                   "h = testar API (GET /health) | d = testar token (GET /dispositivo) | ? = ajuda");
   } else {
-    Serial.println("[DIAG] comandos: m = medir agora | t = temperatura | s = status | "
+    Serial.println("[DIAG] comandos: m = medir agora | t = temperatura | s = status | l = autoteste dos LEDs | "
                    "h = testar API (GET /health) | ? = ajuda");
   }
 }
@@ -580,6 +647,8 @@ void tarefaComandos() {
     SensorTemperatura::imprimirDiagnostico();  // só imprime o estado; não converte, não enfileira
   } else if (c == 's' || c == 'S') {
     ultimoStatusMs = millis() - INTERVALO_STATUS_MS;  // imprime o status agora
+  } else if (c == 'l' || c == 'L') {
+    iniciarAutotesteLeds();
   } else if (c == 'h' || c == 'H') {
     diagnosticoHealth();
   } else if (c == 'd' || c == 'D') {
@@ -600,7 +669,8 @@ void setup() {
   Serial.printf("RenVia firmware %s | reset: %s\n", FIRMWARE_VERSAO, motivoReset(esp_reset_reason()));
   Serial.printf("Chip %s rev %d | heap livre %u bytes\n", ESP.getChipModel(), ESP.getChipRevision(), ESP.getFreeHeap());
 
-  // LEDs: acendem os três por meio segundo (confere a fiação a cada boot).
+  // LEDs: acendem os três por meio segundo (confere a fiação a cada boot). Depois ficam APAGADOS até o Laravel
+  // confirmar o estado da lixeira (nada de verde por padrão).
   pinMode(PINO_LED_VERMELHO, OUTPUT);
   pinMode(PINO_LED_VERDE, OUTPUT);
   pinMode(PINO_LED_AMARELO, OUTPUT);
@@ -625,7 +695,7 @@ void setup() {
     Serial.printf("[BOOT] boot_count=%lu (gravado e conferido na NVS); sequencia recomeca em 0\n",
                   (unsigned long)bootCount);
   } else {
-    Serial.println("[BOOT] !!! boot_count NAO persistido: este boot NAO envia leituras (LED vermelho)");
+    Serial.println("[BOOT] !!! boot_count NAO persistido: este boot NAO envia leituras (sem estado da lixeira: LEDs apagados)");
   }
 
   // 2) Configuração (sem imprimir token nem senha).

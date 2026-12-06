@@ -5,6 +5,7 @@
 #include <Wire.h>
 
 #include "config.h"
+#include "ocupacao_regras.h"
 #include "temperatura_regras.h"
 
 namespace {
@@ -26,28 +27,30 @@ constexpr int16_t COLUNAS = LARGURA_OLED / CELULA_LARGURA_1;  // 21 caracteres p
 
 // Linhas, de cima para baixo (y do topo da célula). Sem linhas decorativas.
 constexpr int16_t CABECALHO_Y = 0;     // tamanho 1: REN-001 ........ v0.2.0
-constexpr int16_t DISTANCIA_Y = 11;    // tamanho 2: valor grande; o rótulo vai à esquerda
+constexpr int16_t OCUPACAO_Y = 11;    // tamanho 2: valor grande; o rótulo vai à esquerda
 constexpr int16_t TEMPERATURA_Y = 27;  // tamanho 2
 constexpr int16_t WIFI_Y = 44;         // tamanho 1
 constexpr int16_t ENVIO_Y = 54;        // tamanho 1 (última linha da célula = 61, folga de 2 px)
 constexpr int16_t ROTULO_DESLOCAMENTO_Y = 3;  // rótulo (tamanho 1) centrado na linha de tamanho 2
 
-constexpr int16_t ROTULO_LARGURA = 5 * CELULA_LARGURA_1;  // "Dist." / "Temp."
+constexpr int16_t ROTULO_LARGURA = 5 * CELULA_LARGURA_1;  // "Ocup." / "Temp."
 constexpr int16_t VALOR_X_MINIMO = 36;                    // o valor nunca começa antes disto
-constexpr int16_t VALOR_MAXIMO_CARACTERES = 7;            // "4300 mm", "-55.0°C", "125.0°C"
+constexpr int16_t VALOR_MAXIMO_CARACTERES = 7;            // "-55.0°C", "125.0°C" (a ocupação "100%" tem 4)
 constexpr int16_t VALOR_LARGURA_MAXIMA = VALOR_MAXIMO_CARACTERES * 2 * CELULA_LARGURA_1;
 
 static_assert(COLUNAS >= 21, "a linha de texto precisa de 21 colunas");
 static_assert(COLUNAS * CELULA_LARGURA_1 <= LARGURA_OLED, "linha de texto mais larga que a tela");
 static_assert(CABECALHO_Y >= 0, "cabecalho acima da tela");
-static_assert(CABECALHO_Y + CELULA_ALTURA_1 <= DISTANCIA_Y, "cabecalho encosta na distancia");
-static_assert(DISTANCIA_Y + CELULA_ALTURA_2 <= TEMPERATURA_Y, "distancia encosta na temperatura");
+static_assert(CABECALHO_Y + CELULA_ALTURA_1 <= OCUPACAO_Y, "cabecalho encosta na ocupacao");
+static_assert(OCUPACAO_Y + CELULA_ALTURA_2 <= TEMPERATURA_Y, "ocupacao encosta na temperatura");
 static_assert(TEMPERATURA_Y + CELULA_ALTURA_2 <= WIFI_Y, "temperatura encosta no Wi-Fi");
 static_assert(WIFI_Y + CELULA_ALTURA_1 < ENVIO_Y, "Wi-Fi encosta no envio (precisa de folga)");
 static_assert(ENVIO_Y + CELULA_ALTURA_1 <= ALTURA_OLED, "envio ultrapassa a borda de baixo");
 static_assert(ROTULO_DESLOCAMENTO_Y + CELULA_ALTURA_1 <= CELULA_ALTURA_2, "rotulo sai da linha do valor");
 static_assert(ROTULO_LARGURA <= VALOR_X_MINIMO, "rotulo invade a area do valor");
 static_assert(VALOR_X_MINIMO + VALOR_LARGURA_MAXIMA <= LARGURA_OLED, "valor mais largo que a tela");
+static_assert(OcupacaoRegras::caracteresDoTexto(100) * 2 * CELULA_LARGURA_1 <= LARGURA_OLED - ROTULO_LARGURA, "ocupacao 100% invade o rotulo");
+static_assert(OcupacaoRegras::caracteresDoTexto(100) <= VALOR_MAXIMO_CARACTERES, "ocupacao mais larga que o valor maximo");
 }  // namespace Layout
 
 enum class Estado : uint8_t {
@@ -69,12 +72,18 @@ uint32_t inicioAberturaMs = 0;
 // Os textos de um quadro. Comparar com o quadro anterior evita redesenhar (e ocupar o
 // barramento) quando nada mudou.
 struct Quadro {
-  char distancia[10];
+  char ocupacao[10];
   char temperatura[10];
   char wifi[Layout::COLUNAS + 1];  // cabe numa linha: o que passar de 21 caracteres é cortado no texto
   char envio[Layout::COLUNAS + 1];
 };
 Quadro quadroAnterior;
+
+// Aviso temporário (mostrarAviso): substitui as linhas de Wi-Fi e envio até avisoFimMs.
+bool avisoAtivo = false;
+uint32_t avisoFimMs = 0;
+char avisoLinha1[Layout::COLUNAS + 1] = "";
+char avisoLinha2[Layout::COLUNAS + 1] = "";
 
 // Presente = alguém responde (ACK) no endereço. Não bloqueia: sem dispositivo é um NACK rápido,
 // e com o barramento travado o limite é o TIMEOUT_I2C_MS.
@@ -145,10 +154,10 @@ void textoADireita(const char *texto, uint8_t tamanho, int16_t y) {
 
 void montarQuadro(const DadosTela &d, Quadro *q) {
   memset(q, 0, sizeof(*q));
-  if (d.distanciaValida) {
-    snprintf(q->distancia, sizeof(q->distancia), "%u mm", d.distanciaMm);
+  if (d.ocupacaoValida && OcupacaoRegras::temValor(d.ocupacaoPct)) {
+    snprintf(q->ocupacao, sizeof(q->ocupacao), "%d%%", (int)d.ocupacaoPct);
   } else {
-    snprintf(q->distancia, sizeof(q->distancia), "---");
+    snprintf(q->ocupacao, sizeof(q->ocupacao), "--%%");
   }
   if (d.temperaturaValida) {
     char valor[8];  // pior caso de int16 em décimos: "-3276.8"
@@ -156,6 +165,12 @@ void montarQuadro(const DadosTela &d, Quadro *q) {
     snprintf(q->temperatura, sizeof(q->temperatura), "%s%cC", valor, (char)0xF8);  // 0xF8 = grau (CP437)
   } else {
     snprintf(q->temperatura, sizeof(q->temperatura), "---");
+  }
+  if (avisoAtivo) {
+    // O aviso ocupa as duas linhas de baixo; ocupação e temperatura continuam visíveis.
+    snprintf(q->wifi, sizeof(q->wifi), "%s", avisoLinha1);
+    snprintf(q->envio, sizeof(q->envio), "%s", avisoLinha2);
+    return;
   }
   snprintf(q->wifi, sizeof(q->wifi), "WiFi: %s", d.wifiConectado ? "conectado" : "desconectado");
   snprintf(q->envio, sizeof(q->envio), "Envio: %s", d.envio != nullptr ? d.envio : "---");
@@ -176,9 +191,9 @@ void desenhar(const Quadro &q) {
 
   // Valores grandes (tamanho 2) com o rótulo pequeno à esquerda.
   display.setTextSize(1);
-  display.setCursor(0, Layout::DISTANCIA_Y + Layout::ROTULO_DESLOCAMENTO_Y);
-  display.print("Dist.");
-  textoADireita(q.distancia, 2, Layout::DISTANCIA_Y);
+  display.setCursor(0, Layout::OCUPACAO_Y + Layout::ROTULO_DESLOCAMENTO_Y);
+  display.print("Ocup.");
+  textoADireita(q.ocupacao, 2, Layout::OCUPACAO_Y);
 
   display.setTextSize(1);
   display.setCursor(0, Layout::TEMPERATURA_Y + Layout::ROTULO_DESLOCAMENTO_Y);
@@ -237,6 +252,11 @@ void atualizar(const DadosTela &dados) {
     ultimoQuadroMs = agora - INTERVALO_OLED_MS;  // o primeiro painel sai já nesta volta
   }
 
+  // O aviso temporário acaba sozinho; o quadro seguinte já volta ao painel normal (o texto muda, então redesenha).
+  if (avisoAtivo && (int32_t)(agora - avisoFimMs) >= 0) {
+    avisoAtivo = false;
+  }
+
   if (agora - ultimoQuadroMs < INTERVALO_OLED_MS) return;
   ultimoQuadroMs = agora;
 
@@ -261,6 +281,34 @@ void atualizar(const DadosTela &dados) {
   desenhar(quadro);
   quadroAnterior = quadro;
   ultimoDesenhoMs = agora;
+  jaDesenhou = true;
+}
+
+void mostrarAviso(const char *linha1, const char *linha2, uint32_t duracaoMs) {
+  snprintf(avisoLinha1, sizeof(avisoLinha1), "%s", linha1 != nullptr ? linha1 : "");
+  snprintf(avisoLinha2, sizeof(avisoLinha2), "%s", linha2 != nullptr ? linha2 : "");
+  avisoFimMs = millis() + duracaoMs;
+  avisoAtivo = true;
+
+  // Sem tela, ou ainda na abertura (o painel não pode sobrescrevê-la): o aviso fica guardado e aparece quando a tela
+  // desenhar. Com a tela ativa, desenha agora; sem ACK, desiste (a tela será dada por perdida pelo caminho normal).
+  if (estado != Estado::Ativa || emAbertura || !sondar(endereco)) return;
+
+  Quadro quadro;
+  if (jaDesenhou) {
+    quadro = quadroAnterior;  // mantém ocupação e temperatura do último painel
+  } else {
+    memset(&quadro, 0, sizeof(quadro));
+    snprintf(quadro.ocupacao, sizeof(quadro.ocupacao), "--%%");
+    snprintf(quadro.temperatura, sizeof(quadro.temperatura), "---");
+  }
+  snprintf(quadro.wifi, sizeof(quadro.wifi), "%s", avisoLinha1);
+  snprintf(quadro.envio, sizeof(quadro.envio), "%s", avisoLinha2);
+  desenhar(quadro);
+  quadroAnterior = quadro;
+  const uint32_t agora = millis();
+  ultimoDesenhoMs = agora;
+  ultimoQuadroMs = agora;
   jaDesenhou = true;
 }
 

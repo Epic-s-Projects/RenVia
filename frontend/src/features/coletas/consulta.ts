@@ -12,6 +12,8 @@ export function useColetas(lixeiraId: number, pagina: number) {
     queryFn: ({ signal }) =>
       api.get<ListaColetas>(`/api/v1/lixeiras/${lixeiraId}/coletas`, { pagina, por_pagina: POR_PAGINA_COLETAS }, signal),
     placeholderData: keepPreviousData,
+    // Coletas por RFID nascem no servidor, sem ação na tela: o histórico se atualiza sozinho (só com a aba visível).
+    refetchInterval: 10_000,
   })
 }
 

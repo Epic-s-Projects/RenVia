@@ -9,11 +9,16 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Registro de coletas (esvaziamentos) da origem `manual` (Etapa 20).
+ * Registro de coletas (esvaziamentos) das origens `manual` (Etapa 20) e `rfid` (Etapa 41).
  *
- * `rfid` e `inferida` ficam fora: a primeira depende de RFID validado em hardware (e de POST /eventos,
- * que já registra o rfid_lido), a segunda do limiar de queda sustentada, que ainda é palpite, sem
- * dados reais para calibrar.
+ * `inferida` fica fora: depende do limiar de queda sustentada, que ainda é palpite, sem dados reais
+ * para calibrar.
+ *
+ * As duas origens passam pelo MESMO núcleo (`registrar()`): deduplicação, snapshot, regra das duas
+ * coletas sem medição e resolução dos alertas existem em um lugar só. A diferença é quem chama:
+ * a coleta manual vem da sessão de um usuário (ColetaController); a coleta por RFID vem do evento
+ * `rfid_lido` de um dispositivo (EventoService), que já identificou o cartão e o usuário e grava o
+ * evento na MESMA transação (evento_id e tag_rfid_uid, exigidos por chk_coletas_rfid_dados).
  *
  * Numa transação, com a linha da LIXEIRA travada (FOR UPDATE):
  * 1. deduplicação (CLAUDE.md §11.5): se já existe coleta da mesma lixeira com ocorrida_em a até
@@ -27,7 +32,7 @@ use Illuminate\Support\Facades\DB;
  *    peso_antes_kg NULL; numa lixeira REAL ela é desconhecida e a coleta é recusada (422
  *    sem_medicao_apos_coleta), porque a coluna é NOT NULL e não se inventa dado. Coletas já gravadas
  *    não são reinterpretadas;
- * 3. grava a coleta (usuario_id = quem registrou; evento_id e tag_rfid_uid nulos);
+ * 3. grava a coleta (usuario_id = quem registrou; evento_id e tag_rfid_uid só na origem rfid);
  * 4. resolve os alertas abertos da lixeira com motivo_resolucao = 'coleta' (CLAUDE.md §12.1).
  *
  * Locks: só a lixeira. A telemetria trava dispositivo → lixeira, sempre nessa ordem; aqui não há
@@ -43,13 +48,40 @@ class ColetaService
     public const JANELA_DEDUPLICACAO_S = 60;
 
     /**
+     * Coleta MANUAL: quem registra é o usuário da sessão.
+     *
      * @return array{erro: 'sem_leitura'|'sem_medicao_apos_coleta'}|array{coleta_id: int, nova: bool}
      */
     public function registrarManual(Usuario $usuario, Lixeira $lixeira, CarbonImmutable $ocorridaEm): array
     {
+        return $this->registrar($usuario, $lixeira, $ocorridaEm, 'manual', null, null);
+    }
+
+    /**
+     * Coleta por RFID: o cartão já foi reconhecido como de $usuario (ativo, da organização da lixeira)
+     * pelo EventoService, que também gravou o evento $eventoId. Chamada DENTRO da transação dele: se
+     * algo inesperado falhar, evento e coleta voltam juntos (nada de coleta sem evento, nem o contrário).
+     * Um retorno de erro de domínio (sem_leitura, sem_medicao_apos_coleta) NÃO desfaz o evento: ele é a
+     * trilha de auditoria de que o cartão foi lido.
+     *
+     * @return array{erro: 'sem_leitura'|'sem_medicao_apos_coleta'}|array{coleta_id: int, nova: bool}
+     */
+    public function registrarPorRfid(Usuario $usuario, Lixeira $lixeira, CarbonImmutable $ocorridaEm, int $eventoId, string $uid): array
+    {
+        return $this->registrar($usuario, $lixeira, $ocorridaEm, 'rfid', $eventoId, $uid);
+    }
+
+    /**
+     * Núcleo comum. Roda numa transação própria (ou num savepoint, quando o chamador já abriu uma).
+     *
+     * @param  'manual'|'rfid'  $origem
+     * @return array{erro: 'sem_leitura'|'sem_medicao_apos_coleta'}|array{coleta_id: int, nova: bool}
+     */
+    private function registrar(Usuario $usuario, Lixeira $lixeira, CarbonImmutable $ocorridaEm, string $origem, ?int $eventoId, ?string $uid): array
+    {
         $ocorrida = $ocorridaEm->format(TelemetriaService::FORMATO_BANCO);
 
-        return DB::transaction(function () use ($usuario, $lixeira, $ocorridaEm, $ocorrida): array {
+        return DB::transaction(function () use ($usuario, $lixeira, $ocorridaEm, $ocorrida, $origem, $eventoId, $uid): array {
             Lixeira::whereKey($lixeira->id)->lockForUpdate()->firstOrFail();
 
             $existente = DB::table('coletas')
@@ -102,10 +134,10 @@ class ColetaService
             $id = DB::table('coletas')->insertGetId([
                 'lixeira_id' => $lixeira->id,
                 'usuario_id' => $usuario->id,
-                'evento_id' => null,
-                'tag_rfid_uid' => null,
+                'evento_id' => $eventoId,
+                'tag_rfid_uid' => $uid,
                 'ocorrida_em' => $ocorrida,
-                'origem' => 'manual',
+                'origem' => $origem,
                 'ocupacao_antes' => $ocupacaoAntes,
                 'peso_antes_kg' => $pesoAntes,
                 'created_at' => $agora,

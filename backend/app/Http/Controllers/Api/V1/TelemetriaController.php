@@ -43,6 +43,15 @@ class TelemetriaController extends Controller
             $corpo['lixeira'] = ['estado' => $estado];
         }
 
+        // Campo ADITIVO (contrato §5.6.1): ocupação operacional atual (a MESMA do dashboard) para a OLED. Presente como
+        // inteiro 0-100 quando confirmada; `null` explícito quando desconhecida agora (sem leitura, ou coleta posterior à
+        // última medição); omitido só se a leitura do banco falhou. O firmware nunca mostra 0 % por falta de valor.
+        $ocupacao = $telemetria->ocupacaoParaDispositivo($instalacao->lixeira, $request->attributes->get('dispositivo'));
+
+        if ($ocupacao['lida']) {
+            $corpo['lixeira']['ocupacao_pct'] = $ocupacao['valor'];
+        }
+
         $corpo['recebido_em'] = $resultado['recebido_em']->format(TelemetriaService::FORMATO_RESPOSTA);
 
         // 200 = requisição processada, mesmo que algum item seja duplicada ou rejeitada (§5.5).

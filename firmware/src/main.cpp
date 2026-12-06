@@ -16,6 +16,10 @@
 //   tarefaStatus    linha de status a cada 10 s no monitor serial
 //   TelaOled::atualizar  mostra distância, temperatura, Wi-Fi e envio na OLED (tela_oled); OPCIONAL:
 //                   sem a tela o firmware se comporta exatamente igual
+//   LeitorRfid::atualizar  MFRC522 (SPI): mostra o UID de um cartão no serial; OPCIONAL (o UID não autentica ninguém)
+//   tarefaRfid      entrega o cartão lido à coleta (coleta_rfid) e deixa ela enviar UM evento rfid_lido quando a
+//                   telemetria permitir. Com RFID_COLETA_HABILITADA = false (padrão) NADA é enviado, enfileirado
+//                   ou guardado: o cartão só aparece no serial. Os LEDs não participam (só o estado da lixeira)
 //   tarefaComandos  "m" mede na hora (só diagnóstico, não envia), "s" status, "l" autoteste dos LEDs,
 //                   "t" estado do sensor de temperatura (só imprime), "h" testa a API (GET /health, somente leitura),
 //                   "d" testa o token (GET /dispositivo; só no modo diagnóstico; o servidor
@@ -25,6 +29,8 @@
 //
 // Módulos: config.h (pinos e tempos), contador_boot (NVS), sensor_distancia (HC-SR04),
 // sensor_temperatura (DS18B20) com temperatura_regras.h (validação pura), tela_oled (OLED I2C),
+// leitor_rfid (MFRC522, SPI) com rfid_regras.h (regras puras), coleta_rfid (evento rfid_lido) com
+// coleta_rfid_regras.h (regras puras),
 // fila_leituras (buffer em RAM), cliente_api (HTTP/JSON).
 
 #include <Arduino.h>
@@ -38,10 +44,13 @@
 #endif
 
 #include "cliente_api.h"
+#include "coleta_rfid.h"
 #include "config.h"
 #include "contador_boot.h"
 #include "estado_ocupacao.h"
+#include "ocupacao_regras.h"
 #include "fila_leituras.h"
+#include "leitor_rfid.h"
 #include "sensor_distancia.h"
 #include "sensor_temperatura.h"
 #include "temperatura_regras.h"
@@ -88,12 +97,19 @@ uint32_t quedasWifi = 0;
 EstadoOcupacao::Nivel nivelConfirmado = EstadoOcupacao::Nivel::Desconhecido;
 uint32_t nivelConfirmadoMs = 0;  // millis() da resposta que o confirmou (base da expiração)
 
+// Ocupação mostrada na OLED (lixeira.ocupacao_pct da resposta 200): calculada pelo Laravel, a mesma do dashboard.
+// SEM_VALOR a cada boot e sempre que a API disser "sem valor"; nunca vira 0 %. Vale o mesmo prazo do estado dos LEDs.
+int16_t ocupacaoConfirmadaPct = OcupacaoRegras::SEM_VALOR;
+uint32_t ocupacaoConfirmadaMs = 0;  // millis() da resposta que a confirmou (base da expiração)
+
 // Autoteste dos LEDs (comando "l"): não mede, não enfileira, não envia.
 bool autotesteLedsAtivo = false;
 uint32_t autotesteLedsInicioMs = 0;
 
 // Envio
 SituacaoEnvio situacao = SituacaoEnvio::Nenhum;
+// Última REQUISIÇÃO ao servidor, de telemetria OU de evento RFID: o balde de 10 por minuto é compartilhado, então os
+// dois respeitam o mesmo intervalo mínimo (INTERVALO_MINIMO_ENTRE_ENVIOS_MS).
 bool houveEnvio = false;
 uint32_t ultimoEnvioMs = 0;
 uint32_t inicioEsperaMs = 0, duracaoEsperaMs = 0;  // espera antes da próxima tentativa
@@ -154,12 +170,15 @@ const char *textoEnvioParaTela(SituacaoEnvio s) {
   return "---";
 }
 
+int16_t ocupacaoVigente();  // definida junto de adotarOcupacao()
+
 // Só repassa à tela o que o firmware já sabe. Nada é medido nem calculado aqui.
 void tarefaTela() {
+  const int16_t ocup = ocupacaoVigente();
   const AmostraTemperatura t = SensorTemperatura::ultimaValida();
   const DadosTela dados = {
-      primeiraMedicaoFeita && ultimaMedicaoValida,  // distância: só a última medição válida
-      ultimaDistanciaMm,
+      OcupacaoRegras::temValor(ocup),                // ocupação: só a que o Laravel confirmou e ainda vale
+      ocup,
       t.valida,
       t.decimos,
       wifiConectado,
@@ -297,6 +316,29 @@ void adotarNivel(EstadoOcupacao::Nivel novo) {
   nivelConfirmadoMs = millis();
 }
 
+// Aceita a ocupação que o Laravel acabou de informar (mesma regra do estado: só vem de uma resposta 200).
+// SEM_VALOR (null, texto, decimal ou fora de 0..100) apaga o valor na hora: a tela passa a "--%", nunca a 0 %.
+void adotarOcupacao(int16_t pct) {
+  if (!OcupacaoRegras::temValor(pct)) {
+    if (OcupacaoRegras::temValor(ocupacaoConfirmadaPct)) {
+      Serial.println("[OCUP] a resposta nao trouxe ocupacao valida: OLED mostra --%");
+    }
+    ocupacaoConfirmadaPct = OcupacaoRegras::SEM_VALOR;
+    return;
+  }
+  if (pct != ocupacaoConfirmadaPct) {
+    Serial.printf("[OCUP] ocupacao da lixeira (Laravel): %d%%\n", (int)pct);
+  }
+  ocupacaoConfirmadaPct = pct;
+  ocupacaoConfirmadaMs = millis();
+}
+
+// Ocupação que a tela pode mostrar AGORA: a confirmada, se ainda vale (mesmo prazo do estado dos LEDs).
+int16_t ocupacaoVigente() {
+  return OcupacaoRegras::valorVigente(ocupacaoConfirmadaPct, millis(), ocupacaoConfirmadaMs, intervaloEnvioS,
+                                      FATOR_EXPIRACAO_ESTADO);
+}
+
 void registrarResultado(const ResultadoEnvio &r) {
   switch (r.classe) {
     case ClasseResposta::Processada: {
@@ -324,6 +366,7 @@ void registrarResultado(const ResultadoEnvio &r) {
       // Estado da lixeira: SÓ de uma resposta 200 que o trouxe. Falha de rede, 4xx/5xx e resposta ilegível
       // nunca chegam aqui com estado, então não mudam nada (o estado anterior só expira com o tempo).
       if (r.estadoPresente) adotarNivel(r.estadoNivel);
+      if (r.ocupacaoPresente) adotarOcupacao(r.ocupacaoPct);
       return;
     }
     case ClasseResposta::NaoAutorizado:
@@ -458,6 +501,32 @@ void iniciarAutotesteLeds() {
                                                        : "volta ao estado confirmado pelo Laravel");
 }
 
+// Cartão lido -> coleta. O leitor só lê; a coleta decide se envia (flag, antirrepetição, prioridade da telemetria,
+// rate limit). Uma falha aqui nunca mexe na medição, na fila, nos LEDs, na OLED nem no Wi-Fi.
+void tarefaRfid() {
+  if (LeitorRfid::atualizar()) {
+    ColetaRfid::cartaoLido(LeitorRfid::ultimoUid(), ClienteApi::uptimeMs(), millis());
+  }
+
+  const ColetaRfid::Condicoes condicoes = {wifiConectado,
+                                           configuracaoValida,
+                                           emEspera(),
+                                           !fila.vazia(),
+                                           houveEnvio,
+                                           millis() - ultimoEnvioMs};
+  const ColetaRfid::Saida saida = ColetaRfid::atualizar(condicoes);
+  if (saida.requisicaoFeita) {
+    houveEnvio = true;
+    ultimoEnvioMs = millis();  // a telemetria também espera o intervalo mínimo depois de um evento
+    if (saida.retryAfterS > 0) {
+      // 429: o balde é compartilhado, então a telemetria também espera o que o servidor pediu.
+      esperar(saida.retryAfterS * 1000UL);
+      Serial.printf("[COLETA] limite de requisicoes (429): telemetria e RFID aguardam %lu s (Retry-After)\n",
+                    (unsigned long)saida.retryAfterS);
+    }
+  }
+}
+
 void tarefaStatus() {
   if (millis() - ultimoStatusMs < INTERVALO_STATUS_MS) return;
   ultimoStatusMs = millis();
@@ -484,10 +553,15 @@ void tarefaStatus() {
              (unsigned long)((uint32_t)(millis() - nivelConfirmadoMs) / 1000));
   }
 
-  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s temp=%s rssi=%d wifi=%s %s oled=%s nivel=%s | envio=%s (%s)",
+  // Ocupação que a OLED mostra agora (do Laravel): "--" sem valor confirmado ou vencido.
+  char ocupTexto[8] = "--";
+  const int16_t ocupAgora = ocupacaoVigente();
+  if (OcupacaoRegras::temValor(ocupAgora)) snprintf(ocupTexto, sizeof(ocupTexto), "%d%%", (int)ocupAgora);
+
+  Serial.printf("[STATUS %lus] boot=%lu seq=%lu fila=%u dist=%s temp=%s rssi=%d wifi=%s %s oled=%s rfid=%s coleta=%s nivel=%s ocup=%s | envio=%s (%s)",
                 (unsigned long)(millis() / 1000), (unsigned long)bootCount, (unsigned long)proximaSequencia,
                 fila.tamanho(), distancia, temperatura, wifiConectado ? WiFi.RSSI() : 0, wifiConectado ? "OK" : "--",
-                wifiConectado ? WiFi.localIP().toString().c_str() : "", TelaOled::situacao(), nivel,
+                wifiConectado ? WiFi.localIP().toString().c_str() : "", TelaOled::situacao(), LeitorRfid::situacao(), ColetaRfid::situacao(), nivel, ocupTexto,
                 MODO_DIAGNOSTICO_HTTP ? "DIAGNOSTICO(sem POST)" : nomeSituacao(situacao), ultimoEnvioTexto);
   if (emEspera()) {
     Serial.printf(" proxima tentativa em %lus", (unsigned long)esperaRestanteS());
@@ -688,6 +762,9 @@ void setup() {
   SensorTemperatura::iniciar();
   // OLED (opcional): sonda o I2C e mostra a abertura. Sem tela, só registra no serial e segue.
   TelaOled::iniciar();
+  // RFID (opcional, só diagnóstico): sonda o MFRC522 no SPI. Sem leitor, só registra no serial e segue.
+  LeitorRfid::iniciar();
+  ColetaRfid::iniciar();  // só informa no serial se a coleta por RFID está ligada
 
   // 1) boot_count ANTES de qualquer medição ou envio (contrato §8, regra 1).
   bootCountValido = ContadorBoot::incrementarEPersistir(&bootCount);
@@ -729,5 +806,6 @@ void loop() {
   tarefaLeds();
   tarefaStatus();
   tarefaTela();
+  tarefaRfid();  // opcional: sem leitor só sonda de vez em quando; sem a flag da coleta, o cartão só aparece no serial
   delay(10);
 }

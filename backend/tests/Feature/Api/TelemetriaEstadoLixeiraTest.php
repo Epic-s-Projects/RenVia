@@ -183,7 +183,7 @@ class TelemetriaEstadoLixeiraTest extends TestCase
         $resposta = $this->enviar([$invalida]);
 
         $resposta->assertOk()->assertJsonPath('resultados.0.status', 'rejeitada');
-        $this->assertArrayNotHasKey('lixeira', $resposta->json());
+        $this->assertArrayNotHasKey('estado', $resposta->json('lixeira') ?? [], 'sem estado confiável o campo é omitido; a ocupação é independente');
     }
 
     public function test_lixeira_sem_nenhuma_leitura_valida_nunca_recebe_normal(): void
@@ -193,7 +193,7 @@ class TelemetriaEstadoLixeiraTest extends TestCase
         $resposta = $this->enviar([$this->leitura(['distancia_mm' => 'x'])]);
 
         $resposta->assertOk()->assertJsonPath('resumo.rejeitadas', 1);
-        $this->assertArrayNotHasKey('lixeira', $resposta->json());
+        $this->assertArrayNotHasKey('estado', $resposta->json('lixeira') ?? [], 'sem estado confiável o campo é omitido; a ocupação é independente');
         $this->assertSame(0, Leitura::count());
     }
 
@@ -251,7 +251,8 @@ class TelemetriaEstadoLixeiraTest extends TestCase
 
         $json = $resposta->json();
         $this->assertSame(['configuracao', 'lixeira', 'recebido_em', 'resultados', 'resumo'], collect(array_keys($json))->sort()->values()->all());
-        $this->assertSame(['estado'], array_keys($json['lixeira']), 'só o estado: nada de limiares, ocupação ou código');
+        $this->assertSame(['estado', 'ocupacao_pct'], collect(array_keys($json['lixeira']))->sort()->values()->all(), 'só estado e ocupação: nada de limiares ou código');
+        $this->assertSame(50, $json['lixeira']['ocupacao_pct']);
         $this->assertContains($json['lixeira']['estado'], ['normal', 'atencao', 'critico']);
         // Os campos que o firmware já usa continuam como estavam.
         $this->assertSame(['intervalo_envio_s' => 900], $json['configuracao']);
@@ -275,7 +276,7 @@ class TelemetriaEstadoLixeiraTest extends TestCase
 
         // Leitura gravada, 200 normal, e NENHUM estado: o que seria lido é o anterior à leitura.
         $resposta->assertOk()->assertJsonPath('resultados.0.status', 'aceita');
-        $this->assertArrayNotHasKey('lixeira', $resposta->json());
+        $this->assertArrayNotHasKey('estado', $resposta->json('lixeira') ?? [], 'sem estado confiável o campo é omitido; a ocupação é independente');
         $this->assertSame(1, Leitura::count());
     }
 
@@ -293,7 +294,7 @@ class TelemetriaEstadoLixeiraTest extends TestCase
         $resposta = $this->enviar([$this->leituraComOcupacao(95)]);
 
         $resposta->assertOk()->assertJsonPath('resumo.aceitas', 1);
-        $this->assertArrayNotHasKey('lixeira', $resposta->json());
+        $this->assertArrayNotHasKey('estado', $resposta->json('lixeira') ?? [], 'sem estado confiável o campo é omitido; a ocupação é independente');
         Log::shouldHaveReceived('error')->once()->withArgs(fn (string $mensagem) => str_contains($mensagem, 'estado da lixeira'));
     }
 

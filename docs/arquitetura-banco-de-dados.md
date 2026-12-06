@@ -107,7 +107,7 @@ Legenda da coluna "Regras importantes": **obrigatório** = `NOT NULL`; **opciona
 | `email` | `VARCHAR(160)` | E-mail de login | Obrigatório; único na plataforma inteira |
 | `password` | `VARCHAR(255)` | Senha guardada de forma embaralhada e sem volta (hash). A senha em si nunca é gravada | Obrigatório |
 | `papel` | `VARCHAR(16)` | `superadmin`, `admin` ou `operador` | Obrigatório; CHECK dos três valores |
-| `tag_rfid_uid` | `VARCHAR(32)` | Código de identificação de um cartão ou chaveiro RFID associado ao operador (ex.: `A3F91C02`). Futuramente, o coletor poderá aproximá-lo do leitor MFRC522 da lixeira para se identificar numa coleta. Ainda não é usado: o RFID não registra coletas nem abre a tampa | Opcional; superadmin não pode ter |
+| `tag_rfid_uid` | `VARCHAR(32)` | Código de identificação de um cartão ou chaveiro RFID associado ao operador (ex.: `A3F91C02`). O coletor aproxima o cartão do leitor MFRC522 da lixeira para registrar uma coleta (backend da Etapa 41; o firmware ainda não envia o evento). É um número de série copiável, não uma senha. Vínculo pelo comando `renvia:vincular-cartao`; nenhuma API o grava ou devolve. O RFID não abre a tampa | Opcional; superadmin não pode ter |
 | `ativo` | `BOOLEAN` | Bloqueia o acesso sem apagar o histórico | Obrigatório; padrão `TRUE` |
 | `created_at` | `TIMESTAMPTZ` | Criação | Obrigatório; padrão `NOW()` |
 | `updated_at` | `TIMESTAMPTZ` | Última alteração | Obrigatório; padrão `NOW()`; mantido pelo Laravel |
@@ -244,9 +244,9 @@ Hoje a aplicação só gera `nivel_atencao` e `nivel_critico`. Os outros dois ti
 | `lixeira_id` | `BIGINT` | Lixeira coletada | Obrigatório; FK para `lixeiras(id)` |
 | `usuario_id` | `BIGINT` | Quem fez/registrou a coleta | Opcional (`NULL` só em coleta `inferida`); FK para `usuarios(id)` |
 | `evento_id` | `BIGINT` | Evento que originou a coleta | Opcional (`NULL` em coleta manual); FK para `eventos(id)`; único |
-| `tag_rfid_uid` | `VARCHAR(32)` | Código do cartão RFID usado na coleta. Previsto: hoje fica sempre vazio | Opcional; obrigatório quando `origem = 'rfid'` |
+| `tag_rfid_uid` | `VARCHAR(32)` | Código do cartão RFID usado na coleta. Preenchido nas coletas `rfid` (Etapa 41); vazio nas manuais | Opcional; obrigatório quando `origem = 'rfid'` |
 | `ocorrida_em` | `TIMESTAMPTZ` | Quando a coleta ocorreu | Obrigatório |
-| `origem` | `VARCHAR(16)` | Como a coleta foi registrada. Hoje só `manual` é gerado | Obrigatório; `rfid`, `manual` ou `inferida` |
+| `origem` | `VARCHAR(16)` | Como a coleta foi registrada. `manual` (dashboard) e `rfid` (evento `rfid_lido`, Etapa 41) são gerados; `inferida` não | Obrigatório; `rfid`, `manual` ou `inferida` |
 | `ocupacao_antes` | `SMALLINT` | Ocupação **antes** do esvaziamento, **em %** | Obrigatório; entre 0 e 100 |
 | `peso_antes_kg` | `NUMERIC(6,3)` | Peso antes da coleta, **em kg** | Opcional; `>= 0` |
 | `created_at` | `TIMESTAMPTZ` | Criação | Obrigatório; padrão `NOW()` |
@@ -517,7 +517,7 @@ Situação atual do firmware: o firmware do ESP32 ainda só conecta no Wi-Fi, us
 - Na mesma transação, fecha os alertas abertos da lixeira (`motivo_resolucao = 'coleta'`).
 - Duas coletas da mesma lixeira em menos de 60 s viram uma só (regra do Laravel, não do banco).
 - A coleta **não cria leitura** e não zera a ocupação armazenada.
-- O banco já aceita coletas `rfid` (com evento e UID) e `inferida`, mas essas origens ainda não são geradas pela aplicação.
+- O banco aceita coletas `rfid` e `inferida`. A aplicação gera `rfid` desde a Etapa 41 (via `POST /eventos`, com evento e UID na mesma transação); `inferida` ainda não é gerada.
 
 ### Como o histórico é consultado
 

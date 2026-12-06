@@ -32,7 +32,10 @@ use Throwable;
  */
 class TelemetriaService
 {
-    public function __construct(private readonly AlertaService $alertas) {}
+    public function __construct(
+        private readonly AlertaService $alertas,
+        private readonly ConsultaLixeiras $consultas,
+    ) {}
 
     // A regra de tempo (modos A/B, plausibilidade §7.2, formato ISO com Z) fica em RegraDeTempo,
     // compartilhada com POST /eventos (Etapa 20).
@@ -210,6 +213,36 @@ class TelemetriaService
             ]);
 
             return null;
+        }
+    }
+
+    /**
+     * Ocupação OPERACIONAL atual da lixeira do dispositivo, para a OLED (contrato §5.6.1, `lixeira.ocupacao_pct`).
+     *
+     * É EXATAMENTE a do dashboard: `ConsultaLixeiras::ocupacaoOperacional()` sobre a última leitura (maior
+     * `medido_em` entre TODAS as instalações) e a última coleta da lixeira. Lixeira REAL com coleta posterior à
+     * última medição = `valor` nulo ("aguardando confirmação"): nunca 0 %. Lido DEPOIS do commit, como o estado.
+     *
+     * @return array{lida: bool, valor: int|null} `lida` = false quando a leitura do banco falhou (o campo é omitido);
+     *                                            `valor` nulo com `lida` = true = ocupação desconhecida agora
+     */
+    public function ocupacaoParaDispositivo(Lixeira $lixeira, Dispositivo $dispositivo): array
+    {
+        try {
+            $ultima = $this->consultas->ultimasLeituras([$lixeira->id])->get($lixeira->id);
+            $coleta = $this->consultas->ultimasColetas([$lixeira->id])->get($lixeira->id);
+
+            // A origem atual da lixeira é o tipo do dispositivo da instalação ativa (ConsultaLixeiras::origem()).
+            $operacional = ConsultaLixeiras::ocupacaoOperacional($ultima, $coleta, $dispositivo->tipo);
+
+            return ['lida' => true, 'valor' => $operacional['valor_pct']];
+        } catch (Throwable $e) {
+            Log::error('Telemetria: não foi possível ler a ocupação da lixeira para a resposta; o campo foi omitido.', [
+                'lixeira_id' => $lixeira->id,
+                'erro' => $e->getMessage(),
+            ]);
+
+            return ['lida' => false, 'valor' => null];
         }
     }
 

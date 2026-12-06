@@ -515,7 +515,7 @@ class SimulacaoManualTest extends TestCase
         $this->instance(TelemetriaService::class, new class($real, function () use (&$chamadas) { $chamadas++; }) extends TelemetriaService {
             public function __construct(private TelemetriaService $real, private \Closure $aoChamar)
             {
-                parent::__construct(app(\App\Services\AlertaService::class));
+                parent::__construct(app(\App\Services\AlertaService::class), app(\App\Services\ConsultaLixeiras::class));
             }
 
             public function processar(Dispositivo $dispositivo, Instalacao $instalacao, array $envelope): array

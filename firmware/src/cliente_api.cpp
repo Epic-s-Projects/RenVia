@@ -14,6 +14,7 @@ namespace {
 String url;          // <API_URL_BASE>/api/v1/telemetria
 String urlSaude;      // <API_URL_BASE>/api/v1/health (diagnóstico, público)
 String urlRotaDispositivo;  // <API_URL_BASE>/api/v1/dispositivo (diagnóstico, autenticado)
+String urlRotaEventos;      // <API_URL_BASE>/api/v1/eventos (só montada com RFID_COLETA_HABILITADA)
 String autorizacao;   // "Bearer <id>.<segredo>" — NUNCA imprimir
 char idDispositivo[20] = "?";
 
@@ -154,6 +155,14 @@ void processarResultados(JsonDocument &doc, FilaLeituras &fila, ResultadoEnvio &
     r.estadoPresente = true;
     r.estadoNivel = EstadoOcupacao::interpretar(doc["lixeira"]["estado"] | (const char *)nullptr);
   }
+  // Ocupação calculada pelo Laravel (contrato §5.6.1), a mesma do dashboard. A CHAVE ausente = a API não afirmou
+  // nada (servidor antigo ou leitura do banco que falhou): nada muda. Chave presente com null, texto, decimal ou
+  // fora de 0..100 = "sem valor agora": a tela mostra "--%", nunca 0 %.
+  if (doc["lixeira"]["ocupacao_pct"].is<JsonVariantConst>()) {
+    const JsonVariantConst v = doc["lixeira"]["ocupacao_pct"];
+    r.ocupacaoPresente = true;
+    r.ocupacaoPct = OcupacaoRegras::interpretar(v.is<long>(), v | 0L);
+  }
 }
 
 }  // namespace
@@ -179,6 +188,9 @@ bool configurar(const char *urlBase, const char *token) {
   url = base + "/api/v1/telemetria";
   urlSaude = base + "/api/v1/health";
   urlRotaDispositivo = base + "/api/v1/dispositivo";
+  if (RFID_COLETA_HABILITADA) {
+    urlRotaEventos = base + "/api/v1/eventos";  // com a flag desligada o endereço nem existe no firmware
+  }
 
   if (tokenTemFormatoValido(token)) {
     const size_t tamanhoId = (size_t)(strchr(token, '.') - token);
@@ -206,6 +218,10 @@ const char *urlHealth() {
 
 const char *urlDispositivo() {
   return urlRotaDispositivo.c_str();
+}
+
+const char *urlEventos() {
+  return urlRotaEventos.c_str();
 }
 
 const char *explicarErroHttp(int codigo) {
@@ -375,7 +391,7 @@ ResultadoEnvio enviarTelemetria(FilaLeituras &fila, uint16_t maxItens) {
   const String resposta = http.getString();
   http.end();
 
-  // Lê só o necessário (filtro): resultados, configuracao e erro.codigo.
+  // Lê só o necessário (filtro): resultados, configuracao, lixeira.estado, lixeira.ocupacao_pct e erro.codigo.
   JsonDocument filtro;
   filtro["resultados"][0]["indice"] = true;
   filtro["resultados"][0]["boot_count"] = true;
@@ -385,6 +401,7 @@ ResultadoEnvio enviarTelemetria(FilaLeituras &fila, uint16_t maxItens) {
   filtro["resultados"][0]["erro"]["detalhes"] = true;
   filtro["configuracao"]["intervalo_envio_s"] = true;
   filtro["lixeira"]["estado"] = true;
+  filtro["lixeira"]["ocupacao_pct"] = true;
   filtro["erro"]["codigo"] = true;
 
   JsonDocument doc;
@@ -408,6 +425,88 @@ ResultadoEnvio enviarTelemetria(FilaLeituras &fila, uint16_t maxItens) {
   }
 
   processarResultados(doc, fila, r);
+  return r;
+}
+
+ResultadoEvento enviarEventoRfid(const char *uid, uint64_t uptimeLeituraMs) {
+  ResultadoEvento r = {};
+  r.httpStatus = -1;
+
+  // Barreira: sem a flag, ou no modo diagnóstico, NENHUM POST de evento sai daqui, mesmo que alguém chame esta função
+  // por engano. A condição é constante em tempo de compilação: com a flag desligada, o resto da função (o corpo
+  // "rfid_lido", a requisição) nem entra no binário.
+  if (!RFID_COLETA_HABILITADA || MODO_DIAGNOSTICO_HTTP || autorizacao.length() == 0 || uid == nullptr || uid[0] == '\0') {
+    strlcpy(r.codigoErro, "envio_rfid_desligado", sizeof(r.codigoErro));
+    return r;
+  }
+  const uint32_t inicio = millis();
+
+  // Corpo exato do contrato §6.1: tipo, modo B (uptime_ms <= uptime_envio_ms, ambos lidos no mesmo relógio) e
+  // payload.uid. Nada de lixeira, usuário, organização, firmware, ocupação ou horário de coleta.
+  String corpo;
+  {
+    JsonDocument doc;
+    doc["tipo"] = "rfid_lido";
+    doc["uptime_ms"] = uptimeLeituraMs;
+    doc["uptime_envio_ms"] = uptimeMs();
+    doc["payload"]["uid"] = uid;
+    serializeJson(doc, corpo);
+  }
+
+  WiFiClient conexao;
+  HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(TIMEOUT_CONEXAO_EVENTO_MS);
+  http.setTimeout(TIMEOUT_HTTP_EVENTO_MS);
+
+  if (!http.begin(conexao, urlRotaEventos)) {
+    strlcpy(r.codigoErro, "url_invalida", sizeof(r.codigoErro));
+    r.duracaoMs = millis() - inicio;
+    return r;
+  }
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Authorization", autorizacao);
+  const char *cabecalhos[] = {"Retry-After"};
+  http.collectHeaders(cabecalhos, 1);
+
+  r.httpStatus = http.POST((uint8_t *)corpo.c_str(), corpo.length());
+
+  if (r.httpStatus <= 0) {
+    // Sem resposta (timeout, conexão perdida): o servidor PODE ter gravado o evento. Quem chama não reenvia.
+    strlcpy(r.codigoErro, HTTPClient::errorToString(r.httpStatus).c_str(), sizeof(r.codigoErro));
+    http.end();
+    r.duracaoMs = millis() - inicio;
+    return r;
+  }
+
+  r.retryAfterS = (uint32_t)http.header("Retry-After").toInt();
+  const String resposta = http.getString();
+  http.end();
+  r.duracaoMs = millis() - inicio;
+
+  // Só o necessário: evento.tipo (confere que a resposta é de um evento rfid_lido), coleta.resultado e .motivo, e erro.codigo.
+  JsonDocument filtro;
+  filtro["evento"]["tipo"] = true;
+  filtro["coleta"]["resultado"] = true;
+  filtro["coleta"]["motivo"] = true;
+  filtro["erro"]["codigo"] = true;
+
+  JsonDocument doc;
+  const DeserializationError erroJson = deserializeJson(doc, resposta, DeserializationOption::Filter(filtro));
+  if (erroJson) {
+    // Corpo ilegível: resultado e motivo ficam vazios, e o status sozinho NUNCA conta como coleta registrada.
+    strlcpy(r.codigoErro, "resposta_ilegivel", sizeof(r.codigoErro));
+    return r;
+  }
+
+  copiarCodigoErro(doc, r.codigoErro, sizeof(r.codigoErro));
+  r.eventoGravado = r.httpStatus == 201 && strcmp(doc["evento"]["tipo"] | "", "rfid_lido") == 0;
+  // Só se a resposta for de um evento gravado: um "coleta" solto numa resposta de outro formato não vale.
+  if (r.eventoGravado) {
+    strlcpy(r.coletaResultado, doc["coleta"]["resultado"] | "", sizeof(r.coletaResultado));
+    strlcpy(r.coletaMotivo, doc["coleta"]["motivo"] | "", sizeof(r.coletaMotivo));
+  }
   return r;
 }
 

@@ -32,7 +32,7 @@ export function PainelColetas({ lixeira, alertasAbertos, carregandoAlertas = fal
       <FormularioColeta lixeira={lixeira} alertasAbertos={alertasAbertos} carregandoAlertas={carregandoAlertas} aoRegistrar={() => setPagina(1)} />
 
       <div className="mt-6 border-t border-border/70 pt-5">
-        <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Histórico</h3>
+        <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Histórico de coletas</h3>
         {coletas.isPending ? (
           <div className="mt-3 space-y-2" aria-busy="true" aria-label="Carregando coletas">
             {[0, 1, 2].map((i) => (
@@ -59,13 +59,14 @@ export function PainelColetas({ lixeira, alertasAbertos, carregandoAlertas = fal
           coletas.data && (
             <>
               <div className={cn('mt-3 overflow-x-auto rounded-lg border border-border transition-opacity', coletas.isPlaceholderData && 'opacity-60')}>
-                <table className="w-full min-w-[480px] text-[13px] tabular-nums">
+                <table className="w-full min-w-[560px] text-[13px] tabular-nums">
                   <thead className="bg-muted/60 text-xs text-muted-foreground">
                     <tr>
-                      <th scope="col" className="px-3 py-2 text-left font-medium">Ocorrida em</th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium">Data e hora</th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium">Operador</th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium">Origem</th>
                       <th scope="col" className="px-3 py-2 text-right font-medium" title="Ocupação operacional imediatamente antes da coleta">Ocupação antes</th>
                       <th scope="col" className="px-3 py-2 text-right font-medium">Peso antes</th>
-                      <th scope="col" className="px-3 py-2 text-left font-medium">Registrada por</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/70">
@@ -77,12 +78,11 @@ export function PainelColetas({ lixeira, alertasAbertos, carregandoAlertas = fal
                             <span className="block text-[11px] text-muted-foreground">registrada em {formatarDataHora(c.registrada_em)}</span>
                           )}
                         </td>
+                        <td className="px-3 py-2">{c.usuario?.name ?? '—'}</td>
+                        <td className="px-3 py-2">{rotuloOrigemColeta(c.origem)}</td>
                         <td className="px-3 py-2 text-right font-semibold text-forte">{c.ocupacao_antes}%</td>
                         <td className="px-3 py-2 text-right text-muted-foreground">
                           {c.peso_antes_kg === null ? '—' : `${c.peso_antes_kg.toLocaleString('pt-BR')} kg`}
-                        </td>
-                        <td className="px-3 py-2">
-                          {c.usuario?.name ?? '—'} <span className="text-muted-foreground">· {rotuloOrigemColeta(c.origem)}</span>
                         </td>
                       </tr>
                     ))}

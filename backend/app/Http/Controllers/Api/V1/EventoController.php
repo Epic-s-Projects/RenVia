@@ -14,6 +14,9 @@ use Illuminate\Http\JsonResponse;
  * Antes de chegar aqui, os mesmos passos da telemetria: AutenticarDispositivo (401/403/409, registra
  * ultimo_contato_em), throttle:dispositivo (429; o balde de 10/min é COMPARTILHADO com a telemetria)
  * e ExigirCorpoJson (400/413/415). Depois, EventoRequest (422 validacao_falhou).
+ *
+ * O evento `rfid_lido` com UID válido também tenta registrar uma coleta (EventoService, Etapa 41); o
+ * resultado volta em `coleta`, e o status continua 201 sempre que o EVENTO foi gravado.
  */
 class EventoController extends Controller
 {
@@ -35,6 +38,13 @@ class EventoController extends Controller
             );
         }
 
-        return response()->json(['evento' => $resultado['evento']], 201, [], JSON_UNESCAPED_UNICODE);
+        // `coleta` só existe para rfid_lido (Etapa 41): resultado da tentativa de coleta, sem dado pessoal.
+        $corpo = ['evento' => $resultado['evento']];
+
+        if (isset($resultado['coleta'])) {
+            $corpo['coleta'] = $resultado['coleta'];
+        }
+
+        return response()->json($corpo, 201, [], JSON_UNESCAPED_UNICODE);
     }
 }

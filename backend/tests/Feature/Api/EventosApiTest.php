@@ -137,9 +137,15 @@ class EventosApiTest extends TestCase
         $this->assertSame('teste', $this->dispositivo->fresh()->firmware);
     }
 
-    public function test_rfid_lido_e_so_registrado_sem_criar_coleta(): void
+    /**
+     * Etapa 41: `rfid_lido` com UID válido passou a tentar uma coleta (EventosRfidColetaTest). Aqui fica
+     * o que continua valendo: sem usuário com aquele cartão, o evento é gravado e NENHUMA coleta nasce.
+     */
+    public function test_rfid_lido_de_cartao_nao_cadastrado_so_registra_o_evento(): void
     {
-        $this->enviar(['tipo' => 'rfid_lido', 'ocorrido_em' => '2026-10-10T14:30:00Z', 'payload' => ['uid' => '04A3B2C1']])->assertCreated();
+        $this->enviar(['tipo' => 'rfid_lido', 'ocorrido_em' => '2026-10-10T14:30:00Z', 'payload' => ['uid' => '04A3B2C1']])
+            ->assertCreated()
+            ->assertJsonPath('coleta.resultado', 'cartao_desconhecido');
 
         $this->assertSame(1, DB::table('eventos')->where('tipo', 'rfid_lido')->count());
         $this->assertSame(0, DB::table('coletas')->count());

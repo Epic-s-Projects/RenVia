@@ -4,6 +4,7 @@
 
 #include "estado_ocupacao.h"
 #include "fila_leituras.h"
+#include "ocupacao_regras.h"
 
 // POST /api/v1/telemetria (contrato §5). Este módulo monta o lote a partir da fila,
 // envia, lê a resposta e remove da fila SÓ os itens que a API marcou como finais
@@ -37,6 +38,11 @@ struct ResultadoEnvio {
   // texto traduzido (Desconhecido se não for um dos três valores). Sem o campo: estadoPresente = false.
   bool estadoPresente;
   EstadoOcupacao::Nivel estadoNivel;
+  // lixeira.ocupacao_pct da resposta 200 (contrato §5.6.1). ocupacaoPresente = a API mandou a CHAVE (inclusive null);
+  // ocupacaoPct já interpretado: 0 a 100, ou OcupacaoRegras::SEM_VALOR se for null ou inválido. Chave ausente
+  // (ou resposta sem `lixeira`): ocupacaoPresente = false e nada muda no que a tela mostra.
+  bool ocupacaoPresente;
+  int16_t ocupacaoPct;
 };
 
 namespace ClienteApi {
@@ -90,6 +96,26 @@ const char *urlTelemetria();
 // Envia até maxItens leituras do INÍCIO da fila (as mais antigas). Bloqueia até a resposta
 // ou o timeout (10 s). Em 200, remove da fila os itens finais.
 ResultadoEnvio enviarTelemetria(FilaLeituras &fila, uint16_t maxItens);
+
+// Resultado de UM POST /api/v1/eventos com `rfid_lido` (contrato-telemetria §6.5.1). O módulo só entrega o que a
+// API disse; quem decide o que isso significa é ColetaRfidRegras::interpretarResposta().
+struct ResultadoEvento {
+  int httpStatus;              // status HTTP; <= 0 = sem resposta (erro do HTTPClient ou nada enviado)
+  uint32_t retryAfterS;        // cabeçalho Retry-After (429); 0 = não veio
+  uint32_t duracaoMs;          // tempo gasto na requisição
+  bool eventoGravado;          // 201 com evento.tipo = "rfid_lido": o EVENTO foi gravado (a coleta é outra pergunta)
+  char coletaResultado[32];    // coleta.resultado ("" se a resposta não o trouxe)
+  char coletaMotivo[32];       // coleta.motivo ("" se não veio)
+  char codigoErro[40];         // erro.codigo da resposta de erro, ou o motivo local de não ter enviado
+};
+
+// POST /api/v1/eventos: UM evento `rfid_lido` com o UID (hexadecimal maiúsculo, sem separadores). Autenticação pelo
+// MESMO token da telemetria; NÃO envia lixeira, usuário nem organização (o Laravel descobre pela instalação ativa do
+// token). O horário vai em modo B: uptime_ms (instante da leitura do cartão) e uptime_envio_ms (agora). Bloqueia até
+// a resposta ou o timeout (TIMEOUT_CONEXAO_EVENTO_MS + TIMEOUT_HTTP_EVENTO_MS). NUNCA reenvia: eventos não têm
+// idempotência. Sem RFID_COLETA_HABILITADA (ou no modo diagnóstico) devolve httpStatus -1 SEM abrir conexão.
+ResultadoEvento enviarEventoRfid(const char *uid, uint64_t uptimeLeituraMs);
+const char *urlEventos();
 
 // Milissegundos desde o boot, em 64 bits (millis() de 32 bits volta a zero em ~49 dias).
 uint64_t uptimeMs();

@@ -60,6 +60,17 @@ Corpo opcional: `{"ocorrida_em": "2026-11-03T13:50:00Z"}` (`Z`, fração opciona
 - **Alertas:** os abertos **até `ocorrida_em`** são resolvidos com `motivo_resolucao = "coleta"`; alerta aberto depois continua aberto. A coleta entra na **fronteira temporal** dos alertas: leitura medida **antes** dela (fila que chega tarde) é gravada, mas não recria o alerta encerrado; leitura **posterior** avalia normalmente.
 - **Ocupação exibida:** a coleta **não cria leitura** nem toca `ultimo_contato_em`. Lixeira simulada → `ocupacao_operacional` 0 % (`coleta_simulada`); real → `anterior_a_coleta` (não confirmada). Ver `contrato-consultas.md` §3.
 
+### 3.1 Coletas por RFID (Etapa 41)
+
+Não há rota nova: o dispositivo registra a coleta com `POST /api/v1/eventos` e o evento `rfid_lido` (contrato-telemetria §6.5.1), pelo **mesmo núcleo** da coleta manual (`ColetaService`): a mesma janela de 60 s por lixeira, o mesmo snapshot, as mesmas regras de duas coletas sem medição e a mesma resolução de alertas. No histórico (`GET /lixeiras/{id}/coletas`) a coleta aparece com `origem = "rfid"`, `usuario` (`id` e `name` de quem tem o cartão) e `evento_id`; o **UID não sai** (nem o e-mail).
+
+**Vínculo do cartão (sem rota, sem tela):** comando de servidor `php artisan renvia:vincular-cartao {usuario} {uid}`.
+- **Simulação por padrão:** sem `--gravar`, só valida e mostra o que faria; nada é alterado. Para gravar: `--gravar` e confirmação interativa (ou `--confirmar`, em modo não interativo).
+- Recusa: usuário inexistente, **superadmin** (o banco também proíbe), papel diferente de admin/operador, usuário **inativo** ou organização inativa, UID fora do formato (hexadecimal sem separadores, 8, 14 ou 20 caracteres; minúsculas viram maiúsculas) e UID **já vinculado a outro usuário da mesma organização** (`uq_usuarios_org_rfid`). O mesmo UID em outra organização não conflita e não é consultado.
+- Se o usuário já tem outro cartão, o comando avisa que ele será **substituído**. Não há comando de remoção nesta etapa.
+- O log (`renvia.vinculo_cartao`) registra organização, usuário e instante, **sem o UID**. Nunca cria usuário nem escolhe quem recebe o cartão.
+- Nenhuma API de usuário aceita ou devolve `tag_rfid_uid` (`prohibited` no corpo, ausente da resposta).
+
 ---
 
 ## 4. Lixeiras (só admin)

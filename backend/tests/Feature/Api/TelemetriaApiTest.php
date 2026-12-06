@@ -65,7 +65,7 @@ class TelemetriaApiTest extends TestCase
             ],
             'configuracao' => ['intervalo_envio_s' => 900],
             // Campo aditivo (§5.6.1): 140 mm = 50 % → nenhum alerta aberto. Detalhes em TelemetriaEstadoLixeiraTest.
-            'lixeira' => ['estado' => 'normal'],
+            'lixeira' => ['estado' => 'normal', 'ocupacao_pct' => 50],
             'recebido_em' => self::AGORA,
         ]);
         $this->assertSame(1, Leitura::where('instalacao_id', $this->instalacao->id)->count());

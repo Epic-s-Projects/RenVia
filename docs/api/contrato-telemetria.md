@@ -269,6 +269,7 @@ Exatamente **um** entre `medido_em` e `uptime_ms` por item. **Não enviar** `ocu
 | `resultados[]` | Um por item enviado, na ordem do envio; `indice` parte de 0. `boot_count` e `sequencia` repetem o enviado (`null` se o item não os trouxe como inteiros). `erro` só em `rejeitada`. |
 | `configuracao.intervalo_envio_s` | Intervalo de envio da lixeira (§5.6). |
 | `lixeira.estado` | **Opcional (aditivo).** Estado de ocupação da lixeira onde o dispositivo está instalado: `"normal"`, `"atencao"` ou `"critico"` (§5.6.1). **Ausente quando o servidor não pode afirmá-lo**: ausência NUNCA significa `normal`. |
+| `lixeira.ocupacao_pct` | **Opcional (aditivo).** Ocupação operacional atual da lixeira (a mesma do dashboard), inteiro 0 a 100, ou `null` quando desconhecida agora (§5.6.1). Para a OLED; o firmware nunca a calcula e nunca troca `null` por 0. |
 | `recebido_em` | Hora do servidor (UTC, sem fração). Diagnóstico; o contrato não define uso para acertar relógio (§7.3). |
 
 ### 5.4 Status por item (todos finais)
@@ -303,13 +304,28 @@ Campo **aditivo e opcional** da resposta 200 (compatível, §11): o firmware 0.2
 "lixeira": {"estado": "critico"}
 ```
 
-- **Valores:** exatamente `normal`, `atencao` ou `critico` (minúsculas, sem acento). Nada além de `estado` é devolvido: nem ocupação, nem limiares, nem o código da lixeira.
+- **Valores:** exatamente `normal`, `atencao` ou `critico` (minúsculas, sem acento). Além de `estado` só vai `ocupacao_pct` (abaixo); nunca limiares nem o código da lixeira.
 - **Origem:** o estado **derivado dos alertas abertos** da lixeira (CLAUDE.md §12.1: crítico aberto = `critico`; só atenção aberta = `atencao`; nenhum = `normal`), lido **depois** do commit do lote (`AlertaService::situacao()`). Respeita os limiares e a histerese da própria lixeira e nunca é recalculado a partir de uma leitura isolada: com a histerese, 69 % depois de `atencao` continua `atencao` (fecha abaixo de 65 %), e 89 % depois de `critico` continua `critico` (fecha abaixo de 85 %); partindo de `normal`, 69 % é `normal`, 70 % abre `atencao` e 90 % abre `critico` (limiares padrão 70/90/5).
 - **De qual lixeira:** a da **instalação ativa do dispositivo autenticado** (o mesmo `instalacao` que o token resolve), nunca um valor vindo do corpo. Dois dispositivos em lixeiras diferentes recebem cada um o estado da sua.
 - **Duplicidade e rejeição:** um lote com ao menos uma `aceita` ou `duplicada` traz o estado atual (reenvio após resposta perdida recebe o estado, sem reavaliar nada). Um lote só com `rejeitada` **não traz o campo**: nada foi confirmado, e uma lixeira que nunca recebeu leitura válida também resulta em `normal` por derivação, o que não pode acender o LED verde.
 - **O campo também é omitido** se a avaliação dos alertas falhou neste lote (as leituras são gravadas mesmo assim, Etapa 17; o estado lido seria o anterior a elas) ou se a leitura do estado falhou (a resposta continua 200; a falha vai para o log).
 - **Leituras retroativas** não mudam o estado (a fronteira temporal do §12.1 as deixa só no histórico).
 - **O que o firmware faz** (`firmware/src/estado_ocupacao.h`): o estado vale **3 × `intervalo_envio_s`** a partir da resposta que o trouxe (90 s com 30 s); sem nova confirmação, os três LEDs apagam. Campo ausente, valor fora dos três, resposta inválida, falha de rede e qualquer resposta que não seja 200 **não acendem LED nenhum** e nunca viram `normal`. A cada boot o estado começa desconhecido (nada é guardado na NVS). Clientes que não conhecem o campo o ignoram (§1).
+
+#### `lixeira.ocupacao_pct` (ocupação para a OLED do firmware)
+
+Segundo campo **aditivo** dentro do mesmo objeto `lixeira` (compatível, §11): a OLED do ESP32 mostra `Ocup.: 59%`. O firmware **não calcula ocupação**; mostra o que o Laravel devolve, que é **exatamente a ocupação operacional do dashboard** (`ocupacao_operacional.valor_pct` de `GET /lixeiras`, CLAUDE.md §13 Etapa 35), calculada por `ConsultaLixeiras::ocupacaoOperacional()` depois do commit do lote (`TelemetriaService::ocupacaoParaDispositivo()`). A distância bruta do HC-SR04 continua sendo enviada e gravada como antes.
+
+```json
+"lixeira": {"estado": "atencao", "ocupacao_pct": 59}
+```
+
+- **Valores:** inteiro de 0 a 100, com a base de sempre: a `ocupacao_pct` da leitura de maior `medido_em` da lixeira (todas as instalações); leitura retroativa não a substitui.
+- **`null` explícito** = a ocupação é desconhecida **agora**: a lixeira não tem nenhuma leitura, ou uma coleta é posterior à última medição de uma lixeira **real** ("aguardando confirmação", sem leitura artificial de 0 %). O firmware mostra `Ocup.: --%`. Em lixeira simulada (dispositivo anterior e atual simulados), a coleta posterior vale 0, como no dashboard.
+- **Chave omitida** só quando a leitura do banco falhou (a resposta continua 200; a falha vai para o log). O firmware, sem a chave, não muda o que já mostra.
+- **Independente de `estado`:** `lixeira` pode trazer só `ocupacao_pct` (por exemplo num lote só com `rejeitada`, que omite o `estado`) ou só `estado`. Quem lê não pode supor um pelo outro. Autenticação falha (401/403/409) nunca traz `lixeira`.
+- **De qual lixeira:** a da instalação ativa do dispositivo autenticado, nunca do corpo.
+- **O que o firmware faz** (`firmware/src/ocupacao_regras.h`): só um inteiro JSON de 0 a 100 vale; `null`, texto, decimal (59.5) e fora da faixa viram `--%`, nunca 0 %. O valor vale o mesmo prazo do estado (**3 × `intervalo_envio_s`**) e depois volta a `--%`; a cada boot começa em `--%` (nada na NVS). Falha de rede e respostas que não sejam 200 não alteram nem inventam valor.
 
 ### 5.7 Erros da requisição inteira
 
@@ -361,7 +377,7 @@ A API **não valida o conteúdo** além de ser objeto de até 2 KB; os campos ab
 | `tipo` | Quando enviar | `payload` sugerido |
 |---|---|---|
 | `boot` | Logo após (re)iniciar e conectar. | `{"boot_count": 3, "firmware": "0.3.1", "motivo_reset": "power_on", "relogio_sincronizado": true, "fonte_relogio": "ntp"}`. `motivo_reset`: `power_on`, `watchdog`, `brownout`, `software`, `desconhecido`. `fonte_relogio`: `ntp`, `rtc`, `nenhum`. Descrevem o relógio **só na inicialização** (ele pode ser sincronizado depois). |
-| `rfid_lido` | Cartão lido. | `{"uid": "04A3B2C1"}` (o UID identifica pessoa: ver 15.6). |
+| `rfid_lido` | Cartão lido. | `{"uid": "769F8C06"}`: hexadecimal **sem separadores**, 8, 14 ou 20 caracteres (4, 7 ou 10 bytes), maiúsculas ou minúsculas (a API normaliza para maiúsculas). O UID identifica pessoa: ver 15.6. **Com UID válido, tenta registrar uma coleta** (§6.5.1). |
 | `aproximacao_pir` | Presença detectada. | `{"duracao_ms": 3200}` |
 | `tampa_aberta` | Tampa aberta. | `{"duracao_s": 12}` |
 | `erro_sensor` | Sensor falhou (§10). | `{"sensor": "hc_sr04", "codigo": "timeout_eco", "tentativas": 3, "boot_count": 3, "sequencia": 44}`. `sensor`: `hc_sr04`, `hx711`, `ds18b20`. `codigo`: `timeout_eco`, `fora_de_faixa`, `nao_responde`, `valor_invalido`. |
@@ -382,6 +398,8 @@ Sem relógio: `{"tipo": "boot", "uptime_ms": 1800, "uptime_envio_ms": 1800, "pay
 
 Os instantes da resposta saem sem fração (o banco guarda microssegundos).
 
+`rfid_lido` ganha, **além** de `evento`, o campo `coleta` (§6.5.1); os outros tipos continuam com o corpo acima, sem `coleta`.
+
 ### 6.4 Erros específicos
 
 | HTTP | `erro.codigo` | Causa | `detalhes` |
@@ -392,8 +410,44 @@ Os instantes da resposta saem sem fração (o banco guarda microssegundos).
 ### 6.5 Regras e limitações
 
 - **`boot` NÃO atualiza `dispositivos.firmware`**: só a telemetria atualiza.
-- **`rfid_lido` só é registrado.** Não cria coleta (RFID fora do MVP). Coleta por RFID **PENDENTE** (§15, 15.3).
-- **Eventos não têm idempotência** (a tabela não tem chave única): reenviar após resposta perdida cria um segundo registro. O firmware reenvia evento **só em timeout/5xx/429**, nunca depois de um 201.
+- **Só `rfid_lido` com UID válido pode criar coleta** (§6.5.1). Nenhum outro tipo cria.
+- **Eventos não têm idempotência** (a tabela não tem chave única): reenviar após resposta perdida cria um segundo registro. O firmware reenvia evento **só em timeout/5xx/429**, nunca depois de um 201. Para `rfid_lido`, o reenvio vira outro evento, mas **a coleta não duplica**: a janela de 60 s por lixeira responde `duplicada`.
+
+### 6.5.1 Coleta por RFID (`rfid_lido`)
+
+O dispositivo diz **apenas** "li este UID". A lixeira vem da instalação ativa do token; a pessoa, do cadastro do cartão. O firmware **nunca** envia lixeira, usuário, organização, ocupação ou horário de coleta.
+
+**O UID não é autenticação.** É um número de série que qualquer leitor lê e copia. A confiança vem do token do dispositivo (instalação ativa) **somado** ao cartão cadastrado num usuário ativo da **mesma organização da lixeira**. O UID fica em texto claro (`usuarios.tag_rfid_uid`, `coletas.tag_rfid_uid`), com acesso restrito: nenhuma resposta da API o devolve (15.6).
+
+A coleta (`origem = "rfid"`, com `usuario_id`, `evento_id` e `tag_rfid_uid`) só nasce se **todas** as condições valem:
+
+1. `payload.uid` é uma string no formato acima (senão `uid_invalido`; ausente ou `null`, `sem_uid`);
+2. dispositivo e lixeira da instalação são da mesma organização (senão `recusada`/`inconsistencia_organizacao`);
+3. o UID está cadastrado num usuário **dessa** organização (o mesmo UID em outra organização é `cartao_desconhecido`, sem revelar que existe);
+4. o usuário é `admin` ou `operador`, está **ativo**, a organização está **ativa** e a `LixeiraPolicy::registrarColeta` o autoriza (senão `recusada`/`cartao_nao_autorizado`);
+5. passam as regras do registro de coleta, as **mesmas da coleta manual** (`ColetaService`): janela de deduplicação de 60 s **por lixeira**, `ocupacao_antes` da última leitura até o instante do toque (sem leitura: `recusada`/`sem_leitura`), e a regra das duas coletas sem medição (lixeira real: `recusada`/`sem_medicao_apos_coleta`; simulada: grava 0). Os alertas abertos até o toque são resolvidos com `motivo_resolucao = "coleta"`.
+
+`ocorrida_em` da coleta = `ocorrido_em` do evento (mundo físico, modo A ou B). Evento e coleta são gravados **na mesma transação**, com a lixeira travada: uma falha inesperada (500) desfaz os dois. Uma recusa de regra **não** desfaz o evento, que é a trilha de que o cartão foi lido.
+
+Resposta **201** sempre que o evento foi gravado, com `coleta`:
+
+```json
+{"evento": {"id": 9002, "tipo": "rfid_lido", "ocorrido_em": "2026-10-10T14:30:30Z", "recebido_em": "2026-10-10T14:31:00Z"},
+ "coleta": {"resultado": "registrada"}}
+```
+
+| `coleta.resultado` | Significado | Coleta criada? |
+|---|---|---|
+| `registrada` | Coleta nova gravada. | Sim |
+| `duplicada` | Já existe coleta da lixeira a até 60 s; nada novo (o evento foi gravado). | Não |
+| `cartao_desconhecido` | UID válido sem usuário nessa organização. | Não |
+| `recusada` | Cartão conhecido, mas a coleta não pode ser registrada; `coleta.motivo`: `cartao_nao_autorizado`, `sem_leitura`, `sem_medicao_apos_coleta`, `inconsistencia_organizacao`. | Não |
+| `uid_invalido` | `uid` presente, mas fora do formato (o evento é gravado como chegou). | Não |
+| `sem_uid` | `uid` ausente ou `null`: comportamento anterior, só o evento. | Não |
+
+A resposta **nunca** traz nome, e-mail, id de usuário, id de coleta nem o UID. Um UID inválido **não** dá 422: o evento é aceito e a coleta, recusada (o firmware não precisa tratar erro de validação para esse caso).
+
+**Quando aproximar o cartão.** A coleta encerra os alertas abertos **no instante do toque**. O cartão deve ser aproximado **imediatamente antes do esvaziamento**; depois, **uma nova medição** do dispositivo confirma o nível (numa lixeira real, a ocupação fica "aguardando confirmação" até lá). Tocar o cartão **com a lixeira ainda cheia** encerra o alerta, e a leitura seguinte pode abri-lo de novo; tocar **depois** de esvaziada e já medida registra `ocupacao_antes` baixa.
 
 ---
 
@@ -505,7 +559,7 @@ O dispositivo envia **só dado bruto** (`distancia_mm`, `peso_raw`, `temperatura
 
 | Resposta | Ação |
 |---|---|
-| 200 | Remover da fila todo item `aceita`, `duplicada` ou `rejeitada` (log nas rejeitadas). Aplicar `configuracao.intervalo_envio_s` (§5.6) e, se vier, `lixeira.estado` (§5.6.1; sem o campo, nada muda). Havendo fila, enviar o próximo lote. |
+| 200 | Remover da fila todo item `aceita`, `duplicada` ou `rejeitada` (log nas rejeitadas). Aplicar `configuracao.intervalo_envio_s` (§5.6) e, se vierem, `lixeira.estado` e `lixeira.ocupacao_pct` (§5.6.1; sem o campo, nada muda). Havendo fila, enviar o próximo lote. |
 | 400 / 413 / 415 / 422 | Bug do firmware: registrar. 413: reduzir o lote. Não reenviar o mesmo corpo em loop; descartar o lote após algumas tentativas. |
 | 401 / 403 | Manter a fila; tentar de novo a cada ~1 h. |
 | 409 | Manter a fila; *backoff* longo (ex.: 15 min). |
@@ -555,10 +609,10 @@ post() { curl -i -X POST "$BASE/$1" -H "Authorization: Bearer ${TOKEN_USADO:-$TO
 |---|---|---|
 | 15.1 | Estratégia de relógio do ESP32 (NTP/RTC/`uptime_ms`), uso de `recebido_em`, marcar horário estimado no schema (exigiria coluna nova) e ajuste dos limites de §7.2 após testes com hardware real. | **Em aberto** |
 | 15.2 | Quando e como o firmware aplica `configuracao.intervalo_envio_s` e se o persiste na NVS. | **Em aberto (firmware)** |
-| 15.3 | Eventos sem idempotência; coleta por `rfid_lido` não implementada (planejada: deduplicar no nível da coleta, janela de 60 s, `CLAUDE.md` §11.5). | **Pendente** |
+| 15.3 | Eventos sem idempotência: a coleta por `rfid_lido` é deduplicada no nível da coleta (janela de 60 s por lixeira, §6.5.1). **Backend implementado (Etapa 41); firmware com o envio implementado e DESLIGADO (`RFID_COLETA_HABILITADA = false`, Etapa 42; `firmware/README.md` §8.8).** Heurística: duas coletas legítimas em menos de 60 s viram uma. | **Backend pronto; firmware pronto e desligado, sem validação física** |
 | 15.4 | Rate limit de 20/min por IP em falhas de autenticação e mitigação de tempo do bcrypt (§2.2). | **Não implementado** |
 | 15.5 | HTTPS na demonstração (hoje HTTP em rede local) e certificado no ESP32. | **Em aberto** |
-| 15.6 | UID de cartão RFID em claro × hash (dado pessoal); `coletas.tag_rfid_uid` guarda o UID. | **Em aberto** |
+| 15.6 | UID de cartão RFID em claro × hash (dado pessoal). **Decidido (Etapa 41): em claro**, como o schema já prevê (`usuarios.tag_rfid_uid`, `coletas.tag_rfid_uid`), com validação e normalização (`CartaoRfid`) e acesso restrito: nenhuma resposta da API o devolve, e o vínculo é feito por comando de servidor. Não é autenticação segura. Hash exigiria mudar o schema e perderia o UID que o monitor serial mostra. | Decidido (revisitar antes de uso real) |
 | 15.7 | Fórmula de `ocupacao_pct` aprovada, sujeita a ajuste após calibração com o hardware real. | Calibração pendente |
 | 15.8 | Lixeira inativa recebendo telemetria: **decidido**, a API grava normalmente (§3). Organização inativa continua aceitando telemetria (§3, pendência de segurança). | Decidido / pendência de organização |
 | 15.9 | Integração do envio HTTP/JSON, fila e NVS no firmware (§12). | **Não iniciado** |

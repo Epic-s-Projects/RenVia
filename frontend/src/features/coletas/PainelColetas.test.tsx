@@ -137,6 +137,31 @@ describe('histórico de coletas', () => {
     expect(container.textContent).not.toMatch(/0\s*kg/)
     expect(screen.getByText(/Não há alertas abertos agora/)).toBeTruthy()
   })
+
+  it('"Histórico de coletas": coleta por RFID mostra data/hora, operador, origem RFID e ocupação antes, cada um em sua coluna', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    simularRede([
+      (r) =>
+        r.metodo === 'GET' && r.url.includes('/coletas')
+          ? resposta(200, {
+              coletas: [coleta({ id: 30, origem: 'rfid', ocupacao_antes: 59, usuario: { id: 3, name: 'Operador FHO' }, evento_id: 7 })],
+              paginacao: { pagina: 1, por_pagina: 8, total: 1, ultima_pagina: 1 },
+            })
+          : undefined,
+    ])
+    renderizar(<PainelColetas lixeira={lixeiraDetalhe()} alertasAbertos={[]} />)
+    expect(await screen.findByText('Histórico de coletas')).toBeTruthy()
+    const linha = (await screen.findByText('Operador FHO')).closest('tr') as HTMLElement
+    const celulas = within(linha).getAllByRole('cell').map((c) => c.textContent)
+    expect(celulas[1]).toBe('Operador FHO')
+    expect(celulas[2]).toBe('RFID')
+    expect(celulas[3]).toBe('59%')
+    for (const rotulo of ['Data e hora', 'Operador', 'Origem', 'Ocupação antes']) {
+      expect(screen.getByRole('columnheader', { name: rotulo })).toBeTruthy()
+    }
+    // O UID do cartão nunca chega à tela (a API não o devolve).
+    expect(document.body.textContent).not.toMatch(/769F8C06/)
+  })
 })
 
 describe('dataLocalParaIso', () => {

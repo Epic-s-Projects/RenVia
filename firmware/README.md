@@ -8,7 +8,7 @@ HC-SR04 → ESP32 → Wi-Fi → POST /api/v1/telemetria → Laravel → PostgreS
 
 O ESP32 **não calcula ocupação**: o Laravel calcula `ocupacao_pct`, estado e alertas a partir de `distancia_mm` e da geometria da lixeira (contrato §9).
 
-**Fora desta etapa:** servo, PIR, RFID, HX711 (peso) e o endpoint `/eventos`. A temperatura (DS18B20, seção 8.5) é **opcional**: sem sensor ou com leitura inválida, a leitura sai só com a distância. A tela OLED (seção 8.6) também é **opcional** e só mostra valores que o firmware já tem; sem ela nada muda.
+**Fora desta etapa:** servo, PIR, HX711 (peso) e os eventos `boot`, `erro_sensor` e `wifi_reconectado` (o único evento enviado é o `rfid_lido`, e **só** com a coleta por RFID ligada). O leitor RFID (seção 8.7) **mostra o UID no serial**; a coleta por RFID (seção 8.8) vem **DESLIGADA** (`RFID_COLETA_HABILITADA = false`): com ela desligada nada é registrado nem enviado. A temperatura (DS18B20, seção 8.5) é **opcional**: sem sensor ou com leitura inválida, a leitura sai só com a distância. A tela OLED (seção 8.6) também é **opcional** e só mostra valores que o firmware já tem; sem ela nada muda.
 
 Contrato seguido: [`docs/api/contrato-telemetria.md`](../docs/api/contrato-telemetria.md). Pinagem: [`PINOUT.md`](PINOUT.md).
 
@@ -30,6 +30,10 @@ firmware/
     ├── sensor_temperatura.*  DS18B20: máquina de estados não bloqueante (GPIO16)
     ├── temperatura_regras.h  validação pura da temperatura (85,0, −127, faixa), conferida por static_assert
     ├── tela_oled.*           OLED SSD1306 I2C (GPIO21/22), opcional: só mostra valores já existentes
+    ├── leitor_rfid.*         MFRC522 (SPI), opcional: UID no serial e entrega do cartão lido
+    ├── rfid_regras.h         regras puras do RFID (versão plausível, UID em hexadecimal), conferidas por static_assert
+    ├── coleta_rfid.*         coleta por RFID (desligada por padrão): cartão -> UM evento rfid_lido, com antirrepetição e resultado real na OLED
+    ├── coleta_rfid_regras.h  regras puras da coleta (interpretar coleta.resultado, antirrepetição, prontidão, textos), conferidas por static_assert
     ├── estado_ocupacao.h     LEDs de estado da lixeira: interpretação de `lixeira.estado`, expiração e autoteste, conferidos por static_assert
     ├── fila_leituras.*       buffer em RAM (store-and-forward)
     ├── cliente_api.*         HTTP/JSON: monta o lote, envia, interpreta a resposta
@@ -51,9 +55,10 @@ Os módulos separados permitem acrescentar os outros sensores depois (cada um vi
 | DallasTemperature | `milesburton/DallasTemperature@4.0.6` | comandos e leitura (com CRC) do DS18B20 |
 | Adafruit SSD1306 | `adafruit/Adafruit SSD1306@2.5.17` | driver da OLED (a mesma biblioteca do firmware antigo da bancada, `d096c35`) |
 | Adafruit GFX | `adafruit/Adafruit GFX Library@1.12.6` | texto e linhas na OLED (a 2.0.0 é um major recente: não usada) |
+| MFRC522 | `miguelbalboa/MFRC522@1.4.12` | leitor RFID por SPI (a mesma biblioteca "MFRC522" dos sketches de bancada 04 e 09; a 1.4.12 é a mais recente e declara compatibilidade com `espressif32`) |
 | Adafruit BusIO | `adafruit/Adafruit BusIO@1.17.4` | dependência I2C das duas acima |
 
-Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória (compilação da 0.2.0 com OLED): RAM 15,8 % (51.668 B), flash 66,0 % (865.101 B; com os LEDs de estado e o autoteste). Sem a OLED eram 15,6 % (51.060 B) e 63,4 % (830.773 B): a tela custa ~600 B de RAM estática e ~32,6 KB de flash. O buffer de vídeo (1 KB) só é alocado no heap se a tela for encontrada.
+Wi-Fi, HTTPClient e Preferences (NVS) já vêm no core. Uso de memória (compilação da 0.2.0 com OLED): RAM 15,8 % (51.708 B), flash 66,4 % (870.861 B; com os LEDs de estado, o autoteste e o RFID). Sem a OLED eram 15,6 % (51.060 B) e 63,4 % (830.773 B): a tela custa ~600 B de RAM estática e ~32,6 KB de flash. O buffer de vídeo (1 KB) só é alocado no heap se a tela for encontrada.
 
 ## 3. Configurar `src/secrets.h`
 
@@ -134,7 +139,7 @@ RenVia firmware 0.1.0 | reset: POWERON (ligou agora)
 Linha de status a cada 10 s:
 
 ```
-[STATUS 120s] boot=4 seq=4 fila=0 dist=238 mm rssi=-46 wifi=OK 192.168.2.57 oled=ok nivel=normal(12s) | envio=OK (200 aceitas=1 dup=0 rej=0) | intervalo=30s heap=231000
+[STATUS 120s] boot=4 seq=4 fila=0 dist=238 mm rssi=-46 wifi=OK 192.168.2.57 oled=ok rfid=ok nivel=normal(12s) | envio=OK (200 aceitas=1 dup=0 rej=0) | intervalo=30s heap=231000
 ```
 
 `seq` é a **próxima** sequência a ser usada. Leitura `rejeitada` aparece destacada com `!!!`, o `erro.codigo` e os `detalhes` da API.
@@ -237,11 +242,11 @@ Módulo `sensor_temperatura.*` (regras de validação em `temperatura_regras.h`)
 
 Módulo `tela_oled.*`. Ligação: SDA no GPIO21, SCL no GPIO22, módulo no **3V3** e GND comum (PINOUT.md). Controlador **SSD1306 128×64**, com a biblioteca Adafruit usada no firmware antigo da bancada (commit `d096c35`: `Wire.begin(21, 22)`, `begin(SSD1306_SWITCHCAPVCC, 0x3C)`).
 
-**Só mostra, nunca decide.** A tela recebe, a cada volta do `loop()`, valores que o firmware já tem (última distância válida, última temperatura válida, Wi-Fi, situação do último envio). Não mede, não envia, não enfileira, não consome sequência e **não calcula ocupação**: isso continua sendo do Laravel. Nenhuma senha, token, IP ou MAC é mostrado.
+**Só mostra, nunca decide.** A tela recebe, a cada volta do `loop()`, valores que o firmware já tem (a ocupação que o Laravel confirmou, a última temperatura válida, Wi-Fi, situação do último envio). Não mede, não envia, não enfileira, não consome sequência e **não calcula ocupação**: isso continua sendo do Laravel (campo `lixeira.ocupacao_pct` da resposta de telemetria, contrato §5.6.1, a mesma do dashboard). A distância bruta do HC-SR04 continua sendo medida, enfileirada e enviada como sempre; ela só deixou de aparecer na tela (segue no `[STATUS]` do serial). Nenhuma senha, token, IP ou MAC é mostrado.
 
 ```
 REN-001            v0.2.0      y=0    cabeçalho (rótulo fixo OLED_IDENTIFICACAO e versão)
-Dist.          101 mm          y=11   tamanho 2: última medição VÁLIDA do HC-SR04; "---" se não houver
+Ocup.            59%          y=11   tamanho 2: ocupação do Laravel (a do dashboard); "--%" se não houver valor válido
 Temp.          24.6°C          y=27   tamanho 2: DS18B20 válido e com até 30 s; "---" se ausente/inválido
 WiFi: conectado                y=44   ou "desconectado"
 Envio: OK                      y=54   aguardando, OK, falha de rede, nao autorizado, sem instalacao...
@@ -254,10 +259,81 @@ Envio: OK                      y=54   aguardando, OK, falha de rede, nao autoriz
 - **Opcional de verdade.** `iniciar()` sonda o I2C (0x3C, depois 0x3D) com um `beginTransmission`/`endTransmission`: sem tela é um NACK imediato, o firmware registra `[OLED] nenhuma tela...` e segue. O buffer de vídeo nem é alocado. A cada 30 s sonda de novo (cabo solto, tela ligada depois do boot).
 - **Não trava o `loop()`.** Depois da abertura, a tela é atualizada no máximo uma vez por segundo, e só se o texto mudou (ou a cada 10 s, por segurança). Um quadro leva ~30 ms de I2C a 400 kHz. Antes de cada quadro há um teste de ACK; 3 quadros seguidos sem resposta dão a tela por perdida (`[OLED] tela sem resposta...`) e o desenho para. O tempo máximo de espera do barramento por transferência é 20 ms (`TIMEOUT_I2C_MS`; o padrão do core é 50 ms).
 - **Endereço não presumido:** o endereço realmente encontrado aparece no serial (`[OLED] tela encontrada em 0x3C`). Se fosse 0x3D, o firmware usa esse e avisa.
-- **Atualidade dos valores:** a distância é a da última medição do ciclo (a cada `intervalo_envio_s`; 30 s com o intervalo atual, 900 s se a API não tiver informado outro): entre medições o valor na tela não muda. A tela não faz medições extras, para não alterar o ciclo do HC-SR04. Durante um envio HTTP (até ~15 s) a tela também espera.
+- **Ocupação (`Ocup.: 59%`):** vem da resposta 200 da telemetria (`lixeira.ocupacao_pct`, contrato §5.6.1), calculada pelo Laravel, a mesma do dashboard; o firmware não calcula nada (`ocupacao_regras.h`, verificado por `static_assert`). Mostra `--%` (nunca `0%`) enquanto não houver valor: a cada boot até o primeiro 200, quando a API devolve `null` (lixeira sem leitura, ou coleta posterior à última medição numa lixeira real), valor inválido (texto, decimal, fora de 0 a 100) ou depois de 3 × `intervalo_envio_s` sem nova confirmação (o mesmo prazo dos LEDs). Falha de rede e respostas que não sejam 200 não mudam o valor. O número só muda quando um envio é respondido (a cada `intervalo_envio_s`).
+- **Atualidade dos valores:** a temperatura mostrada é a da última medição do ciclo (a cada `intervalo_envio_s`; 30 s com o intervalo atual, 900 s se a API não tiver informado outro): entre medições o valor na tela não muda. A tela não faz medições extras, para não alterar o ciclo do HC-SR04. Durante um envio HTTP (até ~15 s) a tela também espera.
 - **Fonte sem acentos:** a fonte padrão da Adafruit é ASCII/CP437; por isso os textos da tela não têm acento (o grau é o caractere CP437 0xF8).
 - **Se a imagem sair deslocada ou com "lixo" nas bordas:** o módulo pode ser um **SH1106** vendido como "SSD1306" (o código do projeto presume SSD1306). Não corrigir no escuro: registrar o que o serial mostrou e decidir a biblioteca (U8g2 cobre os dois).
 - Os GPIOs, o `boot_count`, a `sequencia`, a NVS, a fila e o cliente HTTP **não foram tocados**.
+
+### 8.7 Leitor RFID MFRC522 (SPI)
+
+Módulos `leitor_rfid.*` e `rfid_regras.h`. Aproximou um cartão ou chaveiro: o **UID aparece no monitor serial**. Com a coleta por RFID desligada (o padrão, seção 8.8), é só isso; o texto abaixo descreve esse modo.
+
+```
+[RFID] MFRC522 encontrado (versao 0x82; SS GPIO5, RST GPIO14, SCK GPIO18, MISO GPIO19, MOSI GPIO23)
+[RFID] cartao lido (#1): UID 6C12DB06 | 4 bytes | tipo: MIFARE 1KB
+[RFID] so diagnostico: o UID NAO autentica ninguem; nada foi enviado, enfileirado nem guardado
+```
+
+- **O UID não é autenticação.** É um número de série lido sem segredo e copiável para cartões regraváveis. Nesta etapa ele **não** é enviado à API, **não** vira evento (`rfid_lido`) nem coleta, **não** entra na fila, **não** vai para a OLED e **não** é guardado em lugar nenhum (nem NVS): só a contagem de leituras do boot (`totalLeituras`). O UID identifica uma pessoa (contrato-telemetria §15.6, ainda em aberto), então ele só existe no serial.
+- **Origem da pinagem e da biblioteca:** relatório de hardware (26/11/2026) e sketches de bancada `04_rfid` e `09_integrado`: SS GPIO5, RST GPIO14, SCK GPIO18, MOSI GPIO23, MISO GPIO19; módulo clone (versão **0x82**), alimentado em **3V3** (no 5 V queima), IRQ não ligado; UIDs de teste do relatório: `6C12DB06` e `769F8C06`. A integração repete a sequência que funcionou na bancada (`SPI.begin` com os pinos, `PCD_Init`, `delay(50)`, leitura de `VersionReg`, `PICC_IsNewCardPresent`/`PICC_ReadCardSerial`, `PICC_HaltA`, `PCD_StopCrypto1`).
+- **Pinos (sem conflito):** os cinco GPIOs não são usados por nenhum outro módulo (HC-SR04 27/34, LEDs 4/17/25, DS18B20 16, OLED 21/22, servo 13, PIR 26, HX711 33/32). `config.h` tem `static_assert` que **recusa compilar** se um pino do RFID colidir com algum desses, cair em pino reservado do chip (0, 1, 2, 3, 6 a 12, 15) ou for uma saída nos pinos só de entrada (34 a 39). Riscos conhecidos: **GPIO5** é pino de inicialização (strapping), mas só muda o timing de um modo SDIO que o projeto não usa: não impede o boot, desde que nada force o GPIO5 a nível baixo; **GPIO14** emite um pulso no boot, que apenas reinicia o RC522 (e o `PCD_Init` o reinicia de qualquer forma). O GPIO12, o perigoso (tensão da flash), não é usado. O antigo uso do GPIO18/19 pelo HC-SR04 foi corrigido na 0.1.0 (PINOUT.md).
+- **Opcional de verdade.** Sem o módulo (fio solto, sem 3V3), `iniciar()` registra `[RFID] nenhum leitor MFRC522 respondeu...` e o firmware segue igual: sensores, OLED, LEDs e telemetria não dependem dele. A detecção exige a versão do chip **estável** (duas leituras iguais) e diferente de 0x00/0xFF; não compara com lista de versões porque o clone devolve 0x82. A cada 30 s sonda de novo (`[RFID] leitor de volta`). Com o leitor presente, a cada 5 s lê o registrador de versão; 3 falhas seguidas o dão por perdido (`[RFID] leitor PERDIDO`). `RFID_HABILITADO = false` em `config.h` o desliga por completo.
+- **Não trava o `loop()`.** O teste de cartão roda a cada 250 ms (`INTERVALO_RFID_MS`). Sem cartão, cada teste leva até ~25 ms (o chip espera a resposta); com o cartão, a leitura leva alguns milissegundos. Ou seja, o `loop()` fica livre por ~90 % do tempo, um custo parecido com o de um quadro da OLED. A reinicialização do chip no boot (e a cada tentativa de reencontrar um leitor ausente, de 30 em 30 s) bloqueia por até ~150 ms. Sem o IRQ ligado não há como esperar sem polling.
+- **Um cartão parado sobre o leitor é lido uma vez.** Depois da leitura o cartão é "parado" (`HaltA`) e só é lido de novo depois de sair do campo e voltar.
+- **Consumo:** o RC522 puxa ~13 a 26 mA do 3V3, junto com OLED, DS18B20 e o Wi-Fi (picos). Fique de olho em `reset: BROWNOUT` no boot.
+- **Registro de coleta:** é a seção 8.8, **desligada** por padrão. O leitor só lê; quem decide enviar é `coleta_rfid.*`. Cartões com UID de tamanho diferente de 4, 7 ou 10 bytes aparecem no serial, mas **nunca** são enviados.
+
+### 8.8 Coleta por RFID (evento `rfid_lido`), DESLIGADA por padrão
+
+Módulos `coleta_rfid.*` e `coleta_rfid_regras.h`; o Laravel está em `docs/api/contrato-telemetria.md` §6.5.1. **`RFID_COLETA_HABILITADA = false` em `config.h` é o padrão entregue.**
+
+**Com a flag desligada:** o RFID continua só lendo e mostrando o UID. **Nenhum POST de evento RFID acontece**, e isso é garantido pelo compilador: o endereço `/api/v1/eventos`, o texto `rfid_lido` e todo o código de envio **não existem no binário** (conferido procurando esses textos no `firmware.bin`: ausentes com a flag desligada, presentes com ela ligada). No boot: `[COLETA] coleta por RFID DESLIGADA (RFID_COLETA_HABILITADA = false): o cartao so aparece no serial; nenhum POST de evento RFID`.
+
+**Com a flag ligada**, um cartão lido vira **um** `POST /api/v1/eventos`:
+
+```
+{"tipo":"rfid_lido","uptime_ms":123456,"uptime_envio_ms":125456,"payload":{"uid":"769F8C06"}}
+```
+
+- Autenticação: o **mesmo token** da telemetria (`Authorization: Bearer`, nunca impresso). O corpo **não** traz lixeira, usuário, organização, firmware, ocupação nem horário de coleta: o Laravel descobre a lixeira pela instalação ativa do token e a pessoa pelo cartão cadastrado. O horário vai em modo B (`uptime_ms` = instante da leitura; `uptime_envio_ms` = agora, no mesmo relógio), como a telemetria, porque o ESP32 não tem relógio de parede.
+- **O UID não é autenticação.** É um número de série copiável. Quem decide é o Laravel: cartão **cadastrado** em usuário **ativo** da **organização da lixeira**, com a janela de 60 s e as regras de leitura da coleta manual.
+- **HTTP 201 NÃO é "coleta registrada".** 201 quer dizer "o evento foi gravado". O que aconteceu com a coleta está em `coleta.resultado`, e o firmware só diz "registrada" quando o servidor disse `registrada`. Uma resposta 201 **sem** `coleta.resultado`, ou com um valor que o firmware não conhece, vira "Resposta inesperada" (resultado incerto), nunca sucesso. Conferido por `static_assert` (`coleta_rfid_regras.h`: 11 casos de 201, mais todos os códigos HTTP).
+- **Antirrepetição (quatro barreiras):** (1) o leitor lê um cartão parado **uma vez** (`HaltA`); (2) o **mesmo UID** lido de novo em 10 s (`ANTIREPETICAO_RFID_MS`) é ignorado; (3) **um único slot** pendente: outro cartão enquanto há um esperando é ignorado; (4) o servidor responde `duplicada` para coleta da mesma lixeira a menos de 60 s.
+- **Rate limit compartilhado e prioridade da telemetria.** O balde é de 10 requisições por minuto para telemetria **e** eventos; o firmware espera 7 s entre **quaisquer** duas requisições (máximo de 8 por minuto, `static_assert` em `config.h`). O cartão só é enviado se **não** houver leituras na fila (a telemetria vai antes), a telemetria **não** estiver em espera (429, 401/403, 409, 5xx, timeout: o evento também esperaria) e houver Wi-Fi. Cartão que não consegue sair em 20 s (`VALIDADE_CARTAO_PENDENTE_MS`) é **descartado** ("Coleta nao enviada / Aproxime de novo"): nunca se envia uma leitura velha. Um 429 com `Retry-After` faz a telemetria esperar também.
+- **Sem reenvio automático.** Eventos não têm idempotência. Timeout ou 5xx = **resultado incerto**: o evento pode ter sido gravado, e o firmware **não reenvia**. Depois de qualquer falha, 15 s de espera (`ESPERA_APOS_FALHA_RFID_MS`) antes de aceitar outro cartão. Reaproximar o cartão é seguro (a janela de 60 s do servidor devolve `duplicada`), mas confira o dashboard antes.
+- **Não bloqueia por muito tempo.** O POST bloqueia o `loop()` durante a requisição (3 s de conexão + 6 s de resposta no pior caso, contra 5 s + 10 s da telemetria). Sensores, OLED e LEDs voltam em seguida; nada além disso é bloqueado.
+- **Opcional e isolada.** Falha do leitor, cartão ausente, API fora: nada interrompe HC-SR04, DS18B20, OLED, LEDs, Wi-Fi nem a fila de telemetria. **Os LEDs não participam:** continuam **exclusivamente** o estado da lixeira confirmado pelo Laravel na telemetria (depois da coleta, o LED só muda quando a próxima resposta da telemetria trouxer o estado novo).
+
+**Mensagens no monitor serial** (o UID aparece só na linha `[RFID] cartao lido`; nas linhas `[COLETA]` nunca):
+
+| Situação | Serial | OLED (2 linhas, ~5 s) |
+|---|---|---|
+| Registrada | `[COLETA] REGISTRADA: o Laravel gravou a coleta ...` | `Coleta registrada` / `Aguarde nova medicao` |
+| Duplicada | `[COLETA] DUPLICADA: ja existe uma coleta desta lixeira ha menos de 60 s ...` | `Coleta ja registrada` / `Nada novo gravado` |
+| Cartão desconhecido | `[COLETA] CARTAO DESCONHECIDO: o UID nao esta cadastrado nesta organizacao ...` | `Cartao nao cadastrado` / `Nenhuma coleta criada` |
+| Sem permissão | `[COLETA] CARTAO SEM PERMISSAO: o cadastro esta inativo ...` | `Cartao sem permissao` / `Nenhuma coleta criada` |
+| Sem leitura | `[COLETA] RECUSADA (sem_leitura) ...` | `Lixeira sem leitura` / `Nenhuma coleta criada` |
+| Sem medição depois da coleta | `[COLETA] RECUSADA (sem_medicao_apos_coleta) ...` | `Aguarde nova medicao` / `Ha coleta anterior` |
+| Outra recusa | `[COLETA] RECUSADA: o Laravel recusou a coleta por outro motivo ...` | `Coleta recusada` / `Veja o monitor serial` |
+| 429 | `[COLETA] LIMITE DE REQUISICOES (429) ...` | `Limite de requisicoes` / `Tente em instantes` |
+| 401/403 | `[COLETA] DISPOSITIVO NAO AUTORIZADO (401/403) ...` | `Dispositivo recusado` / `Nenhuma coleta criada` |
+| 409 | `[COLETA] SEM INSTALACAO ATIVA (409) ...` | `Sem instalacao ativa` / `Nenhuma coleta criada` |
+| Outro 4xx | `[COLETA] ERRO NA REQUISICAO (4xx) ...` | `Erro de requisicao` / `Veja o monitor serial` |
+| Timeout, rede, 5xx | `[COLETA] FALHA DE COMUNICACAO: ... resultado INCERTO ... NAO ha reenvio automatico` | `Falha de comunicacao` / `Resultado incerto` |
+| 201 sem resultado | `[COLETA] RESPOSTA INESPERADA: ... NAO e coleta registrada; confira o dashboard` | `Resposta inesperada` / `Confira o dashboard` |
+| Cartão não enviado a tempo | `[COLETA] cartao DESCARTADO: nao foi possivel enviar em 20 s (...)` | `Coleta nao enviada` / `Aproxime de novo` |
+| Mesmo cartão (10 s) | `[COLETA] mesmo cartao lido ha N s (antirrepeticao de 10 s): ignorado, nenhum envio` | (nada) |
+
+Antes do POST a OLED mostra `Cartao lido` / `Enviando coleta...` (a requisição bloqueia o `loop()`, então o aviso é desenhado antes). O aviso substitui as linhas de Wi-Fi e envio; ocupação e temperatura continuam visíveis. Sem tela, só o serial. A linha `[STATUS]` ganhou `coleta=desligada|pronta|pendente`.
+
+**Como habilitar depois (só com o contrato e o Laravel prontos):**
+
+1. No Laravel, vincule o cartão a um usuário **existente** da organização da lixeira: `php artisan renvia:vincular-cartao {usuario} {uid}` (simula por padrão; `--gravar` grava, com confirmação). Deixe o outro cartão **sem** cadastro para demonstrar `CARTAO DESCONHECIDO`.
+2. **A primeira validação deve ser num banco de TESTE**, não no `renvia`: coleta não tem DELETE e cada toque que der `registrada` fica no histórico real. Suba uma segunda instância do Laravel forçada ao `renvia_test` (porta própria), crie lá a organização, a lixeira, um dispositivo `real` com instalação ativa, uma leitura e o usuário de teste com o cartão, e aponte **temporariamente** `API_URL_BASE` e `DISPOSITIVO_TOKEN` do `secrets.h` para ela (e volte ao normal depois; o `secrets.h` não vai para o Git).
+3. Em `config.h`, troque `RFID_COLETA_HABILITADA` para `true`, compile (`pio run`) e grave (upload normal; **nunca** apagar a flash: a NVS guarda o `boot_count`). A versão continua `0.2.0` até a validação física.
+4. Aproxime o cartão e confira as mensagens da tabela. **Procedimento de uso:** aproximar o cartão **imediatamente antes do esvaziamento** e esperar uma **nova medição** para confirmar o nível (a coleta encerra os alertas abertos no instante do toque; numa lixeira real a ocupação fica "aguardando confirmação" até a próxima leitura).
+5. Terminado o teste, volte `RFID_COLETA_HABILITADA` para `false` se a demonstração não for usar a coleta, e restaure o `secrets.h` de sempre.
 
 ## 9. Exemplo de corpo enviado
 
@@ -312,6 +388,32 @@ No passo 13 o buffer em RAM **não** sobrevive (esperado); o que se valida é a 
 
 **Passo 20 grava leituras REAIS na REN-001 e pode abrir alertas reais.** Não existe leitura "de mentira" para a REN-001: o simulador do dashboard só aceita dispositivo `simulado`, e é proibido enviar telemetria manual com o token do ESP32 (nenhum dado simulado como REAL). A única forma honesta é medir um objeto de verdade: ponha uma superfície plana na frente do HC-SR04 na distância que corresponde ao percentual desejado **segundo a calibração REAL da REN-001** (a atual, lida em Lixeiras → REN-001 → editar: `altura_util_mm` e `zona_morta_mm`), pela fórmula `distância = altura_util − (ocupação ÷ 100) × (altura_util − zona_morta)`. Confira no dashboard o `ocupacao_pct` gravado (e o estado) antes de dar o teste por feito, e lembre que essas leituras ficam no histórico real. Para só conferir fiação e cores, o `l` basta.
 
+**RFID (seção 8.7).** Passos 21 a 26. **Nenhum grava no banco nem envia o UID:** o UID só aparece no serial. Antes de ligar, confira com a placa **desligada** que o módulo está no **3V3** (nunca no 5 V) e que os fios estão como no PINOUT.md (SDA/SS 5, RST 14, SCK 18, MOSI 23, MISO 19).
+
+| # | Teste | Como | Esperado |
+|---|---|---|---|
+| 21 | Leitor encontrado | gravar (upload normal, que não apaga a NVS) e abrir o monitor | `[RFID] MFRC522 encontrado (versao 0x82; SS GPIO5 ...)` (o clone do relatório devolve 0x82; qualquer versão estável vale) |
+| 22 | UID de um cartão | aproximar um cartão ou chaveiro a poucos centímetros da antena | `[RFID] cartao lido (#1): UID <hex> | 4 bytes | tipo: ...`. Para o chaveiro/cartão de teste do relatório: `6C12DB06` ou `769F8C06` |
+| 23 | Leitura única | deixar o cartão parado ~5 s sobre o leitor | **uma** linha só, sem repetição; afastar e aproximar de novo = `#2` |
+| 24 | Outro cartão | trocar de cartão | UID diferente; o mesmo cartão sempre mostra o mesmo UID |
+| 25 | Nada mais mudou | olhar `[STATUS]`, OLED, LEDs e o dashboard por alguns minutos, lendo cartões no meio | `rfid=ok`; OLED atualizando; LED do estado certo; envio HTTP 200 a cada 30 s; **nenhum** `[MEDICAO]`/`[ENVIO]` extra por causa do cartão; nenhum `reset: BROWNOUT` |
+| 26 | Leitor ausente (opcional) | **desligar a placa**, tirar o fio 3V3 do módulo, ligar | `[RFID] nenhum leitor MFRC522 respondeu...`, `rfid=ausente`, e todo o resto funcionando (OLED, LEDs, telemetria 200). Desligar de novo, recolocar o 3V3 e ligar: o leitor volta |
+
+Anote para o relatório: a versão que o chip informou, os UIDs lidos, se houve leitura repetida, e qualquer reinício ou travada do `loop()` (o intervalo de 30 s da telemetria tem de se manter).
+
+**Coleta por RFID (seção 8.8).** Passo 27 com a flag **desligada** (o padrão): não envia nada. Os passos 28 a 34 exigem `RFID_COLETA_HABILITADA = true` e um Laravel **forçado ao `renvia_test`** (seção 8.8, "Como habilitar"): **nunca** no `renvia`, porque cada coleta registrada fica no histórico real.
+
+| # | Teste | Como | Esperado |
+|---|---|---|---|
+| 27 | Desligada = nada enviado | flag `false` (padrão), gravar, aproximar um cartão | `[COLETA] coleta por RFID DESLIGADA ...` no boot; `[RFID] cartao lido ...` com `so diagnostico`; `[STATUS] ... coleta=desligada`; **nenhuma** requisição de evento no log do Laravel e nenhuma linha nova em `eventos` |
+| 28 | Cartão cadastrado | flag `true`, cartão vinculado a um operador de teste, lixeira de teste com leitura, aproximar | `[COLETA] cartao aceito ...`, `[COLETA] enviando evento rfid_lido ...`, `[COLETA] HTTP 201 ... coleta.resultado=registrada`, `[COLETA] REGISTRADA ...`; OLED `Coleta registrada`; **uma** coleta `origem = rfid` no banco de teste |
+| 29 | Cartão parado | deixar o cartão ~10 s sobre o leitor | **um** envio só |
+| 30 | Mesmo cartão de novo | tirar e pôr de volta em menos de 10 s | `[COLETA] mesmo cartao lido ha N s ... ignorado`; nada enviado |
+| 31 | Duplicada | tocar de novo entre 10 e 60 s depois do primeiro | `coleta.resultado=duplicada`, OLED `Coleta ja registrada`; ainda **uma** coleta no banco |
+| 32 | Cartão sem cadastro | aproximar o outro cartão | `CARTAO DESCONHECIDO`, OLED `Cartao nao cadastrado`; nenhuma coleta nova |
+| 33 | API fora | desligar o Laravel e aproximar o cartão | `FALHA DE COMUNICACAO ... resultado INCERTO ... NAO ha reenvio automatico`, OLED `Falha de comunicacao`; **sem** reenvio; telemetria e LEDs seguem (a fila enche) |
+| 34 | Nada mais mudou | olhar `[STATUS]`, OLED, LEDs e o dashboard durante os toques | medição a cada intervalo, envio de telemetria 200, LED do estado do Laravel (não muda por causa do cartão), `rfid=ok`, nenhum `reset: BROWNOUT`, e a telemetria nunca atrasa mais que ~9 s por um toque |
+
 **Teste prolongado (1 h):** só no **carregador de 5 V / 2 A** (sem a USB do computador). Para ver o serial sem USB, observe os LEDs e depois confira no banco: leituras a cada intervalo, `boot_count` constante (nenhum reinício) e nenhum buraco grande de `sequencia`. Anotar: reinícios, quedas de Wi-Fi, falhas de medição, temperatura do regulador.
 
 **Para a demonstração:** reduza o intervalo de envio da lixeira no dashboard (Lixeiras → editar → Configurações avançadas, em minutos; ex.: 0,5 = 30 s). O ESP32 adota o novo valor na resposta seguinte. Não é geometria: a alteração é permitida mesmo com leituras. Lembre que offline = sem contato por 3 × intervalo.
@@ -321,6 +423,8 @@ No passo 13 o buffer em RAM **não** sobrevive (esperado); o que se valida é a 
 - **Fila em RAM:** queda de energia ou reinício perde o que não foi transmitido. E o modo B não permitiria reenviar depois do reboot (o uptime zera).
 - **`rssi = -127` em leitura feita sem Wi-Fi (decisão provisória):** o contrato exige `rssi` em toda leitura e não define o valor sem conexão. −127 é o piso da faixa aceita e nunca ocorre com a placa conectada, então marca "medida sem Wi-Fi" sem parecer sinal real. Análises de RSSI devem excluir −127. Constante `RSSI_SEM_CONEXAO` em `config.h`.
 - **HTTP bloqueante:** durante um envio (até ~15 s no pior caso) o `loop()` para; LEDs, medição e a atualização da OLED esperam.
+- **RFID sem validação de hardware ainda:** a integração (seção 8.7) compila e repete a sequência que funcionou na bancada, mas só vale depois do teste físico (passos 21 a 26). Com a coleta desligada, o UID é só diagnóstico: nada o envia ou guarda.
+- **Coleta por RFID desligada e sem validação de hardware:** o envio do evento `rfid_lido` (seção 8.8) compila nas duas configurações, tem as regras puras conferidas por `static_assert` e o corpo foi aceito pelo Laravel num teste (`EventosRfidColetaTest`), mas **nunca rodou na placa** (passos 27 a 34). O POST bloqueia o `loop()` por até ~9 s; o cartão que não consegue sair em 20 s é descartado; não há fila de eventos nem reenvio (eventos não têm idempotência); o UID não é autenticação.
 - **LEDs de estado sem validação de hardware ainda:** a leitura do campo `lixeira.estado` e o apagar/expirar foram verificados no backend (testes de resposta) e por `static_assert` das regras puras, mas o trecho que lê o JSON no ESP32 só roda de verdade no teste físico (passos 15 a 20). O LED só muda quando chega uma resposta 200 com o campo, a cada ~30 s; um estado que mudou no servidor leva até um ciclo para aparecer. Com Wi-Fi, API ou HC-SR04 sem resposta por mais de 3 × o intervalo, os LEDs apagam (e a causa está na OLED e no serial, não nos LEDs).
 - **OLED sem validação de hardware ainda:** a integração (seção 8.6) compila e foi revisada, mas só vale depois do teste físico; a versão do firmware segue 0.2.0 até lá. O rótulo `REN-001` da tela é fixo no `config.h` (não vem do servidor): trocando a lixeira onde o ESP32 está instalado, a tela continuaria mostrando o antigo até alguém editar a constante.
 - **Sem `distancia_desvio_mm`** (fórmula não definida) e **sem eventos** (`boot`, `erro_sensor`, `wifi_reconectado`): ficam para etapa própria. Em particular, falha do DS18B20 hoje só aparece no serial: o contrato (§10) prevê um evento `erro_sensor` com `ds18b20`, ainda não enviado.

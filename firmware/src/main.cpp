@@ -210,6 +210,7 @@ void iniciarWifi() {
 // ======================================================================= tarefas
 
 void tarefaWifi() {
+  // millis informa quantos milisegundos passou desde o esp32 tivesse ligado
   if (millis() - ultimaVerificacaoWifiMs < INTERVALO_VERIFICA_WIFI_MS) return;
   ultimaVerificacaoWifiMs = millis();
 

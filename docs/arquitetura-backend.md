@@ -89,6 +89,38 @@ A lógica compartilhada fica nos Services (ex.: `ConsultaLixeiras`). Controllers
 
 > O usuário **não** usa token. O dispositivo **não** usa sessão. Os dois fluxos são separados de propósito.
 
+#### Por que Sanctum (modo SPA) e não outra forma de autenticação?
+
+**Resposta curta:** o dashboard é uma SPA de primeira parte (nosso React falando com a nossa API, na mesma origem). Para esse caso, o Sanctum em modo SPA é o caminho que o próprio Laravel recomenda: sessão por cookie `HttpOnly`, sem guardar token no navegador e sem tabela extra.
+
+**Os motivos, ligados ao que existe no código:**
+
+1. **Nada de segredo ao alcance do JavaScript.** O cookie de sessão é `HttpOnly`: um script malicioso (XSS) não consegue lê-lo. O frontend não guarda nada em `localStorage` ou `sessionStorage` (decisão de `frontend/src/api/cliente.ts`: só o cookie identifica o usuário).
+2. **Encerrar acesso na hora.** Como a sessão é do servidor, derrubar alguém é imediato: `GarantirAcessoAtivo` confere usuário e organização ativos **a cada requisição**, e trocar a senha encerra as outras sessões da conta (`AuthenticateSession`). Um token que já foi entregue ao navegador continua válido até expirar, a menos que se construa uma lista de revogação.
+3. **Sem décima tabela.** O banco do RenVia tem exatamente 9 tabelas, modeladas nos scripts SQL. O modo SPA do Sanctum não usa `personal_access_tokens` (nunca foi criada; `ArquiteturaRotasTest` confere).
+4. **CSRF resolvido.** Cookie de sessão exige proteção contra CSRF, e o Sanctum já traz o mecanismo (`/sanctum/csrf-cookie` + cabeçalho `X-XSRF-TOKEN`), que o `cliente.ts` aplica sozinho em todo POST, PUT e PATCH.
+5. **Mesma origem, sem CORS.** O Vite faz proxy de `/api` para o Laravel, então o navegador só fala com um host.
+
+**Comparação com as alternativas (se perguntarem):**
+
+| Alternativa | Por que não serve melhor aqui |
+|---|---|
+| **Token Bearer / JWT guardado no navegador** | Precisa ficar em `localStorage` (legível por XSS) ou em cookie de qualquer forma. Revogação imediata exige lista de bloqueio. O Laravel desaconselha token de API para a SPA de primeira parte. JWT ainda exigiria biblioteca de terceiros. |
+| **Passport (OAuth 2)** | Feito para dar acesso a aplicações **de terceiros** em nome do usuário. Traria várias tabelas `oauth_*` e fluxo de autorização que o RenVia não precisa: só existe um cliente, o nosso React. |
+| **Sessão pura do Laravel, sem Sanctum** | Funcionaria, e na prática o modo SPA do Sanctum é a sessão do Laravel mais a rota `csrf-cookie` e o middleware que liga sessão e CSRF só para o domínio do frontend. Usamos o Sanctum porque entrega isso pronto e documentado. |
+| **Login por serviço externo (Google, Microsoft etc.)** | Não há cadastro público: quem cria as contas é o administrador da organização (regra de negócio). Dependeria de terceiros e de internet para entrar no sistema. |
+
+**E o ESP32? Ele não usa Sanctum.** Microcontrolador não mantém sessão nem faz fluxo de CSRF. Por isso o dispositivo tem **autenticação própria**: token `Bearer <id>.<segredo>`, guardado no banco **só como hash** (`token_hash`, bcrypt) e conferido pelo middleware `AutenticarDispositivo`. A busca de token Bearer do Sanctum foi **desligada de propósito** (`AppServiceProvider`), para o token do ESP32 não ser tratado como token de usuário.
+
+**Custos assumidos (para responder com honestidade):**
+- Sessão exige cuidado com o endereço: React e API precisam usar o **mesmo nome de host** (`localhost` e `127.0.0.1` são sites diferentes para o cookie `SameSite=Lax`). Por isso o proxy do Vite e a porta fixa 5173.
+- A API de usuário é *stateful* (sessão em arquivo). Se um dia houver aplicativo móvel ou integração de terceiros, essa parte pediria tokens: está fora do escopo do MVP.
+- A senha temporária de um usuário novo é conhecida por quem o cadastrou até o primeiro acesso (limitação registrada no `CLAUDE.md` §8).
+
+**Como explicar?** "Usamos o Sanctum em modo SPA porque nosso dashboard é uma aplicação de primeira parte: a sessão fica num cookie que o JavaScript não lê, podemos derrubar um usuário na hora e não precisamos de token no navegador nem de tabela extra. O ESP32 não usa sessão, tem token próprio com hash no banco."
+
+> Referências: `CLAUDE.md` §9 e §9.1, `docs/api/contrato-usuarios.md`.
+
 ### 3.2 Permissões
 
 São três camadas, cada uma suficiente para barrar:

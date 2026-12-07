@@ -89,6 +89,20 @@ A lógica compartilhada fica nos Services (ex.: `ConsultaLixeiras`). Controllers
 
 > O usuário **não** usa token. O dispositivo **não** usa sessão. Os dois fluxos são separados de propósito.
 
+#### O que é o Sanctum?
+
+O **Laravel Sanctum** é um pacote oficial do Laravel (`laravel/sanctum`) para autenticar usuários em APIs. Ele oferece dois modos de funcionamento:
+
+- **Modo SPA (o que usamos):** o usuário faz login e o servidor guarda uma **sessão**. O navegador recebe um **cookie** que o identifica nas próximas chamadas. O Sanctum acrescenta a proteção contra CSRF e liga a sessão só ao domínio do nosso frontend.
+- **Modo token de API:** o servidor gera um token que o cliente envia em cada chamada (`Authorization: Bearer ...`). Esse modo exige a tabela `personal_access_tokens`, que o RenVia **não** tem.
+
+Na prática, no nosso projeto o Sanctum faz três coisas:
+1. entrega a rota `GET /sanctum/csrf-cookie` (o React a chama antes do login);
+2. liga a sessão e o CSRF às rotas de usuário (`EnsureFrontendRequestsAreStateful`);
+3. fornece o `auth:sanctum`, que barra quem não está logado (401).
+
+**Analogia:** a sessão é como a pulseira de um evento. Você prova quem é na entrada (login), recebe a pulseira (cookie) e, daí em diante, só mostra a pulseira. Se a organização cancelar a sua entrada, a pulseira deixa de valer na hora.
+
 #### Por que Sanctum (modo SPA) e não outra forma de autenticação?
 
 **Resposta curta:** o dashboard é uma SPA de primeira parte (nosso React falando com a nossa API, na mesma origem). Para esse caso, o Sanctum em modo SPA é o caminho que o próprio Laravel recomenda: sessão por cookie `HttpOnly`, sem guardar token no navegador e sem tabela extra.

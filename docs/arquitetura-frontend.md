@@ -4,8 +4,8 @@ Este guia explica como o frontend do RenVia foi feito. Serve para abrir o VS Cod
 
 **Estado real do projeto (importante ao apresentar):**
 
-- O ESP32 ainda **não** envia dados por HTTP/JSON. O firmware atual só liga o Wi-Fi, lê o HC-SR04 e mostra no display OLED.
-- Os dados do dashboard vêm de **dispositivos simulados** (cargas antigas e simulador manual) e são identificados com o selo SIMULADO; não são medições físicas. A REN-001 está cadastrada com dispositivo do tipo real, mas isso não prova integração física, porque o firmware ainda não envia dados.
+- O ESP32 **envia telemetria por HTTP/JSON** (distância, RSSI e temperatura) ao Laravel. O ESP32-001, dispositivo `real` com firmware 0.2.0, está instalado na REN-001, e o dashboard mostra as leituras reais dela. A ocupação em % **não** vem do ESP32: o Laravel calcula e devolve, e o ESP32 a mostra na OLED e acende o LED do estado (detalhes em `docs/arquitetura-firmware.md`).
+- A maior parte do histórico do dashboard vem de **dispositivos simulados** (cargas antigas e simulador manual) e é identificada com o selo SIMULADO; não são medições físicas. Só a REN-001 tem dispositivo do tipo real, com selo REAL. A REN-001 também mostra coletas feitas por **cartão RFID** (coluna Origem = RFID).
 - Não há aprendizado de máquina, previsão de enchimento nem otimização de rotas. A linha do mapa é uma **ligação ilustrativa em linha reta**, não segue ruas.
 - Uma coleta real **não gera medição nova**. Só uma nova leitura do sensor confirma a ocupação depois dela.
 
@@ -186,7 +186,7 @@ As funções puras (`apresentacao.ts`, `ocupacao.ts`, `prioridades.ts`, `geometr
 
 **O que faz?** Mostra tudo de uma lixeira em `/lixeiras/:id`. Arquivo principal: `features/lixeiras/detalhe/DetalheLixeiraPage.tsx`.
 
-**Como funciona?** O hook `useLixeira` (`detalhe/consulta.ts`) faz `GET /api/v1/lixeiras/{id}` e renova a cada 30 s. A página mostra, de cima para baixo:
+**Como funciona?** O hook `useLixeira` (`detalhe/consulta.ts`) faz `GET /api/v1/lixeiras/{id}` e renova a cada 30 s. Na situação atual há um bloco de medições recentes (`componentes/MedicoesRecentes.tsx`): **temperatura, Wi-Fi (RSSI) e distância** da última leitura; o que a API não trouxe aparece como "Não enviada", nunca como 0 °C, 0 dBm ou 0 mm. O cartão "Última leitura" (`componentes/Cartoes.tsx`) repete a temperatura. A página mostra, de cima para baixo:
 
 1. **Situação atual:** o `MedidorOcupacao` com a **ocupação operacional** e os limiares marcados; ao lado, o **estado** (Normal/Atenção/Crítico, calculado pelos alertas abertos), a **conectividade** e a **última medição do sensor**. São coisas diferentes e aparecem separadas.
 2. **Alertas abertos** da lixeira, com botão de reconhecer. Se houver alerta aberto e o dispositivo estiver offline, aparece uma faixa "Sem comunicação com o dispositivo" avisando que o nível real pode ser maior que o último medido (só no detalhe; as prioridades do mapa não têm mais esse aviso).
@@ -367,7 +367,7 @@ O Recharts é pesado, então só é baixado quando o painel aparece (`lazy` em `
 
 ### Coletas
 
-**O que faz?** No detalhe da lixeira, qualquer papel pode registrar uma **coleta manual** (esvaziamento) e ver o histórico delas. Arquivo: `features/coletas/PainelColetas.tsx`.
+**O que faz?** No detalhe da lixeira, qualquer papel pode registrar uma **coleta manual** (esvaziamento) e ver o **histórico de coletas**, que inclui também as feitas por **cartão RFID** no ESP32. Arquivo: `features/coletas/PainelColetas.tsx`.
 
 **Como funciona?**
 
@@ -377,6 +377,8 @@ O Recharts é pesado, então só é baixado quando o painel aparece (`lazy` em `
 4. Depois, o React refaz as consultas de lixeiras e alertas. A tela mostra o resultado confirmado pelo servidor (quantos alertas foram resolvidos). Se já existia uma coleta a até 60 s, o servidor responde 200 em vez de 201 e a tela avisa "já estava registrada" (não é erro).
 5. Erros previstos têm mensagem própria: sem nenhuma leitura anterior (422 `sem_leitura`) e, em lixeira real, segunda coleta sem nova medição (422 `sem_medicao_apos_coleta`).
 
+**Histórico:** tabela com Data e hora, Operador, Origem (`Manual` ou `RFID`, por `rotuloOrigemColeta`), Ocupação antes e Peso antes, atualizada a cada 10 s (`useColetas`). Uma coleta por RFID não é registrada por esta tela: nasce no Laravel quando o ESP32 envia o evento `rfid_lido` e o cartão pertence a um operador ativo da organização. A tela mostra o **nome do operador**, nunca o número do cartão (o UID não sai da API). Na REN-001 há coletas RFID reais, e o teste de tela (`PainelColetas.test.tsx`) cobre a linha com origem RFID.
+
 **Importante:** a coleta **não cria leitura** nem deixa o dispositivo online. Em lixeira simulada, a ocupação operacional passa a 0 %; em lixeira real, fica "aguardando confirmação".
 
 **Como demonstrar?** Abrir uma lixeira com alerta aberto, registrar coleta, confirmar a janela, e ver: o alerta some dos abertos, a coleta entra no histórico e a ocupação muda para "esvaziada" (simulada).
@@ -385,7 +387,7 @@ O Recharts é pesado, então só é baixado quando o painel aparece (`lazy` em `
 
 ### Simulador manual
 
-**O que faz?** Como o ESP32 ainda não envia dados, o admin gera uma leitura simulada pelo dashboard e vê a tela reagir (ocupação, estado, alertas, esquema 2D). Tela: `features/simulacao/SimulacaoPage.tsx`, só para o admin.
+**O que faz?** Para testar e demonstrar sem mexer na lixeira física, o admin gera uma leitura simulada pelo dashboard e vê a tela reagir (ocupação, estado, alertas, esquema 2D). Tela: `features/simulacao/SimulacaoPage.tsx`, só para o admin.
 
 **Como funciona?**
 
@@ -584,7 +586,7 @@ Legenda: **[F]** frontend (React) · **[B]** backend (Laravel) · **[D]** banco 
 "O seletor chama `definirTema` (`lib/tema.ts`), que põe a classe `dark` no `<html>` e salva a escolha no navegador. Em `index.css`, as cores são variáveis: `:root` tem as do tema claro e `.dark` as do escuro. Os componentes usam essas variáveis, então tudo troca junto, inclusive o SVG da lixeira."
 
 **11. Os dados do dashboard são reais?**
-"Só a REN-001 está cadastrada com um dispositivo do tipo real, mas o ESP32 ainda não envia dados ao Laravel: hoje o firmware lê o HC-SR04 e mostra no display. O resto é simulado e identificado com selo SIMULADO. A arquitetura é a mesma para os dois: o simulador manual entra pelo mesmo caminho da telemetria."
+"A REN-001 tem um ESP32 real enviando leituras, e o selo REAL a distingue das demais, que são simuladas e têm o selo SIMULADO. A ocupação em % é calculada pelo Laravel, não pelo ESP32. A arquitetura é a mesma para os dois: o simulador manual entra pelo mesmo caminho da telemetria."
 
 **12. O que acontece depois de uma coleta?**
 "A coleta fecha os alertas e a ocupação operacional é recalculada pelo Laravel. Em lixeira simulada vira 0 %; em lixeira real fica 'aguardando confirmação', porque coleta não é medição. Só uma nova leitura do sensor confirma o nível."
@@ -636,4 +638,4 @@ Legenda: **[F]** frontend (React) · **[B]** backend (Laravel) · **[D]** banco 
 - **Zona morta:** faixa junto ao sensor onde ele não mede bem; distância nessa faixa conta como 100 %.
 - **Haversine:** fórmula que calcula a distância em linha reta entre duas coordenadas na Terra.
 - **Lazy (carregamento sob demanda):** baixar o código de uma tela só quando ela é aberta (gráfico e mapa fazem isso).
-- **Vitest:** ferramenta de testes do frontend. A suíte atual tem 62 arquivos e 1360 testes passando, com TypeScript, lint e build limpos.
+- **Vitest:** ferramenta de testes do frontend. A suíte atual tem 63 arquivos e 1394 testes passando (conferido em 07/12/2026), com TypeScript, lint e build limpos.

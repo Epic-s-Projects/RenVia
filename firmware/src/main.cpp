@@ -14,12 +14,12 @@
 //   tarefaLeds      LEDs = ESTADO DA LIXEIRA calculado pelo Laravel (verde normal, amarelo atenção, vermelho
 //                   crítico; um por vez; todos apagados sem estado confirmado ou expirado) e autoteste "l"
 //   tarefaStatus    linha de status a cada 10 s no monitor serial
-//   TelaOled::atualizar  mostra distância, temperatura, Wi-Fi e envio na OLED (tela_oled); OPCIONAL:
+//   TelaOled::atualizar  mostra ocupação (devolvida pelo Laravel), temperatura, Wi-Fi e envio na OLED (tela_oled); OPCIONAL:
 //                   sem a tela o firmware se comporta exatamente igual
 //   LeitorRfid::atualizar  MFRC522 (SPI): mostra o UID de um cartão no serial; OPCIONAL (o UID não autentica ninguém)
 //   tarefaRfid      entrega o cartão lido à coleta (coleta_rfid) e deixa ela enviar UM evento rfid_lido quando a
-//                   telemetria permitir. Com RFID_COLETA_HABILITADA = false (padrão) NADA é enviado, enfileirado
-//                   ou guardado: o cartão só aparece no serial. Os LEDs não participam (só o estado da lixeira)
+//                   telemetria permitir (RFID_COLETA_HABILITADA = true, o valor atual). Com false NADA é enviado,
+//                   enfileirado ou guardado: o cartão só aparece no serial. Os LEDs não participam (só o estado da lixeira)
 //   tarefaComandos  "m" mede na hora (só diagnóstico, não envia), "s" status, "l" autoteste dos LEDs,
 //                   "t" estado do sensor de temperatura (só imprime), "h" testa a API (GET /health, somente leitura),
 //                   "d" testa o token (GET /dispositivo; só no modo diagnóstico; o servidor

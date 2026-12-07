@@ -238,6 +238,14 @@ describe('admin: estados da lista', () => {
     expect(await screen.findByText('Sem instalação')).toBeTruthy()
     expect(screen.getByText('Nunca comunicou')).toBeTruthy()
   })
+
+  it('RSSI −127 (medido sem Wi-Fi) aparece como "Sem Wi-Fi na medição", e um RSSI válido continua em dBm', async () => {
+    simularRede([lista(dispositivoAdm({ rssi: -127 }), dispositivoAdm({ id: 2, codigo: 'ESP32-002', rssi: -55 }))])
+    renderizar(<DispositivosPage />, '/dispositivos', { usuario: USUARIOS.admin })
+    expect(await screen.findByText('Sem Wi-Fi na medição')).toBeTruthy()
+    expect(screen.getByText('-55 dBm')).toBeTruthy()
+    expect(screen.queryByText('-127 dBm')).toBeNull()
+  })
 })
 
 describe('criar dispositivo SIMULADO: sem token, sem confirmação de armazenamento', () => {

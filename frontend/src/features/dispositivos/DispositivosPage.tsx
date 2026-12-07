@@ -16,7 +16,7 @@ import { podeAdministrar, podeVerDispositivos } from '@/features/auth/permissoes
 import { useUsuario } from '@/features/auth/sessao'
 import { EncerrarInstalacaoDialogo, type InstalacaoParaEncerrar } from '@/features/instalacoes/EncerrarInstalacaoDialogo'
 import { FormularioInstalacao } from '@/features/instalacoes/FormularioInstalacao'
-import { rotuloFirmware } from '@/features/lixeiras/detalhe/apresentacao'
+import { RSSI_SEM_WIFI, rotuloFirmware } from '@/features/lixeiras/detalhe/apresentacao'
 import { normalizar } from '@/lib/texto'
 import { useTituloPagina } from '@/lib/titulo'
 import { rotacionarToken, useAlternarDispositivo, useDispositivos, useEmissaoDeToken } from './consulta'
@@ -209,7 +209,13 @@ function Conteudo() {
                     </div>
                     <div>
                       <dt className="text-xs text-muted-foreground">RSSI</dt>
-                      <dd className="tabular-nums">{d.rssi === null ? <span className="text-muted-foreground">—</span> : `${d.rssi} dBm`}</dd>
+                      <dd className="tabular-nums">{d.rssi === null ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : d.rssi === RSSI_SEM_WIFI ? (
+                          <span className="text-muted-foreground">Sem Wi-Fi na medição</span>
+                        ) : (
+                          `${d.rssi} dBm`
+                        )}</dd>
                     </div>
                   </dl>
 

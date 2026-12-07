@@ -2,7 +2,7 @@
 
 // Coleta por RFID: transforma um cartão lido em UM evento `rfid_lido` para o Laravel e mostra o resultado REAL.
 //
-// SÓ FUNCIONA com RFID_COLETA_HABILITADA = true (config.h, padrão false). Desligada, este módulo não guarda cartão,
+// SÓ FUNCIONA com RFID_COLETA_HABILITADA = true (config.h; é o valor atual). Desligada, este módulo não guarda cartão,
 // não monta requisição e não abre conexão: o RFID continua só mostrando o UID no serial (leitor_rfid).
 //
 // Regras (contrato-telemetria §6.5.1; regras puras e testadas em coleta_rfid_regras.h):

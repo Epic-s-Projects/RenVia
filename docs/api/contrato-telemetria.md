@@ -542,7 +542,7 @@ O dispositivo envia **só dado bruto** (`distancia_mm`, `peso_raw`, `temperatura
 
 ## 12. Guia para o firmware
 
-**Estado do firmware:** `firmware/src/main.cpp` hoje só conecta Wi-Fi/OLED/HC-SR04; **o envio HTTP/JSON, a fila e a NVS descritos aqui ainda não estão integrados** (PENDENTE).
+**Estado do firmware (0.2.0, conferido no código em 07/12/2026):** o ESP32 **envia a telemetria por HTTP/JSON** (`POST /telemetria`, lotes de até 50, modo B de tempo), com fila em RAM de 200 leituras, `boot_count` na NVS, `sequencia` por boot e o intervalo vindo de `configuracao.intervalo_envio_s`. Também envia o evento `rfid_lido` (`RFID_COLETA_HABILITADA = true`). **Não implementados no firmware:** os eventos `boot`, `erro_sensor` e `wifi_reconectado` (a falha do sensor só deixa de gerar leitura) e a fila que sobreviva a reinício. Detalhes: `firmware/README.md` e `docs/arquitetura-firmware.md`.
 
 **Boot**
 1. Ler `boot_count` da NVS, somar 1, **gravar de volta** e guardar em RAM (primeiro boot = 1). `sequencia = 0`.
@@ -609,7 +609,7 @@ post() { curl -i -X POST "$BASE/$1" -H "Authorization: Bearer ${TOKEN_USADO:-$TO
 |---|---|---|
 | 15.1 | Estratégia de relógio do ESP32 (NTP/RTC/`uptime_ms`), uso de `recebido_em`, marcar horário estimado no schema (exigiria coluna nova) e ajuste dos limites de §7.2 após testes com hardware real. | **Em aberto** |
 | 15.2 | Quando e como o firmware aplica `configuracao.intervalo_envio_s` e se o persiste na NVS. | **Em aberto (firmware)** |
-| 15.3 | Eventos sem idempotência: a coleta por `rfid_lido` é deduplicada no nível da coleta (janela de 60 s por lixeira, §6.5.1). **Backend implementado (Etapa 41); firmware com o envio implementado e DESLIGADO (`RFID_COLETA_HABILITADA = false`, Etapa 42; `firmware/README.md` §8.8).** Heurística: duas coletas legítimas em menos de 60 s viram uma. | **Backend pronto; firmware pronto e desligado, sem validação física** |
+| 15.3 | Eventos sem idempotência: a coleta por `rfid_lido` é deduplicada no nível da coleta (janela de 60 s por lixeira, §6.5.1). **Backend implementado (Etapa 41); firmware com o envio implementado e LIGADO (`RFID_COLETA_HABILITADA = true` desde o commit `b8be1c6`; Etapa 42, `firmware/README.md` §8.8), validado em placa em 06/12/2026.** Heurística: duas coletas legítimas em menos de 60 s viram uma. | **Backend e firmware prontos; heurística de 60 s continua (sem idempotência por evento)** |
 | 15.4 | Rate limit de 20/min por IP em falhas de autenticação e mitigação de tempo do bcrypt (§2.2). | **Não implementado** |
 | 15.5 | HTTPS na demonstração (hoje HTTP em rede local) e certificado no ESP32. | **Em aberto** |
 | 15.6 | UID de cartão RFID em claro × hash (dado pessoal). **Decidido (Etapa 41): em claro**, como o schema já prevê (`usuarios.tag_rfid_uid`, `coletas.tag_rfid_uid`), com validação e normalização (`CartaoRfid`) e acesso restrito: nenhuma resposta da API o devolve, e o vínculo é feito por comando de servidor. Não é autenticação segura. Hash exigiria mudar o schema e perderia o UID que o monitor serial mostra. | Decidido (revisitar antes de uso real) |

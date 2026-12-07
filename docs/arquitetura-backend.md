@@ -28,8 +28,8 @@ O Laravel decide tudo o que é regra: calcula a ocupação, abre alertas, decide
 | Item | Situação |
 |---|---|
 | API de telemetria, alertas, coletas, administração, simulador manual | Implementado e testado |
-| Dados do dashboard | Vêm de dispositivos **simulados** (simulador manual e cargas antigas). A REN-001 está cadastrada com um dispositivo do tipo `real` (ESP32-001), mas isso **não comprova** a integração física: o firmware ainda não envia dados ao Laravel |
-| Firmware do ESP32 (`firmware/src/main.cpp`) | Conecta ao Wi-Fi, lê o HC-SR04 e mostra no OLED. **Ainda não envia HTTP/JSON ao Laravel** |
+| Dados do dashboard | **Telemetria real:** o ESP32-001 (dispositivo `real`, firmware 0.2.0) está instalado na REN-001 e envia leituras (distância, RSSI e temperatura) por HTTP/JSON. Em 30/11/2026 o ciclo físico foi comprovado no banco (vazio 0 %, papel 17 %, vazio 0 %). O resto do histórico (REN-002 em diante e a maior parte das leituras) é **simulado**, identificado como SIMULADO pelo `dispositivos.tipo` |
+| Firmware do ESP32 (`firmware/`) | Mede com o HC-SR04 e o DS18B20, **envia telemetria HTTP/JSON** com token próprio, mostra a ocupação na OLED e o estado nos LEDs (os dois devolvidos pelo Laravel) e lê cartões RFID, com envio do evento `rfid_lido` ligado no código atual. Detalhes em `docs/arquitetura-firmware.md` |
 | Previsão de enchimento, Machine Learning, rota otimizada | Não existem |
 
 ---
@@ -160,6 +160,8 @@ São três camadas, cada uma suficiente para barrar:
 **Pontos que valem explicar:**
 - **Duplicatas:** a chave é `(instalacao_id, boot_count, sequencia)`. Se o ESP32 reenviar, o banco ignora (`ON CONFLICT DO NOTHING`) e o item volta `duplicada`. O primeiro `recebido_em` é preservado.
 - **Estado de ocupação na resposta (`lixeira.estado`):** depois do commit, `TelemetriaService::estadoParaDispositivo()` lê o estado derivado dos alertas abertos da lixeira do dispositivo autenticado (`AlertaService::situacao()`) e o controller o acrescenta à resposta 200 (contrato-telemetria §5.6.1). É só leitura, sem nova regra: a histerese e os limiares continuam sendo do `AlertaService`. O campo é omitido (nunca `normal`) quando o lote só teve `rejeitada`, quando a avaliação dos alertas falhou ou quando a leitura do estado falhou. Usado pelos LEDs do firmware.
+- **Ocupação na resposta (`lixeira.ocupacao_pct`, para a OLED):** também depois do commit, `TelemetriaService::ocupacaoParaDispositivo()` devolve a **mesma ocupação operacional do dashboard** (item 3.10): inteiro de 0 a 100 quando confirmada; **`null` explícito** quando desconhecida agora (sem leitura, ou coleta posterior à última medição numa lixeira real); chave omitida só se a leitura do banco falhou (a resposta segue 200). O firmware não calcula nada: só mostra.
+- **Temperatura:** `temperatura_c` é opcional, validada entre −55 e 125 °C e gravada com 1 casa decimal; ausente vira `null`. Falha do DS18B20 não impede a leitura de distância.
 - **Tempo:** `RegraDeTempo` aceita no máximo 30 dias para trás (dispositivo real) e 5 minutos para frente. O limite vem do **tipo do dispositivo no banco**, nunca do corpo.
 - **Concorrência:** a gravação roda numa **transação** que trava a linha do dispositivo e depois a da lixeira (`FOR UPDATE`), sempre nessa ordem.
 - **Alertas** são avaliados na mesma transação (item 3.7). Se a avaliação falhar, as leituras ficam gravadas e o erro vai para o log.
@@ -169,7 +171,7 @@ São três camadas, cada uma suficiente para barrar:
 
 **Formato exato do JSON:** `docs/api/contrato-telemetria.md`.
 
-**Como explicar?** "O ESP32 manda só dados brutos (distância, RSSI). Quem calcula ocupação e alertas é o Laravel, para podermos recalcular se a regra mudar."
+**Como explicar?** "O ESP32 manda só dados brutos (distância, RSSI, temperatura). Quem calcula ocupação e alertas é o Laravel, para podermos recalcular se a regra mudar. Na resposta, o Laravel devolve o estado (para os LEDs) e a ocupação (para a OLED): o ESP32 só mostra."
 
 ### 3.6 Cálculo da ocupação
 
@@ -239,7 +241,7 @@ O fator 3 (`ConsultaLixeiras::FATOR_OFFLINE`) tolera uma transmissão perdida se
 
 ### 3.9 Coletas
 
-**O que faz?** Registra que alguém esvaziou a lixeira (coleta **manual**, qualquer papel da organização).
+**O que faz?** Registra que alguém esvaziou a lixeira, de duas formas: **manual** (qualquer papel da organização, pelo dashboard) ou **por RFID** (o ESP32 lê o cartão e envia o evento `rfid_lido`, item 3.5).
 
 **Como funciona?** `POST /lixeiras/{id}/coletas` → `ColetaController::registrar` → `ColetaService::registrarManual`, numa transação que trava a lixeira:
 
@@ -247,6 +249,8 @@ O fator 3 (`ConsultaLixeiras::FATOR_OFFLINE`) tolera uma transmissão perdida se
 2. Busca a última leitura até `ocorrida_em` para gravar `ocupacao_antes`. Sem leitura → 422 `sem_leitura`.
 3. Insere em `coletas` (origem `manual`).
 4. **Resolve os alertas abertos** até aquele instante: `resolvido_em`, `motivo_resolucao = 'coleta'`.
+
+**Coleta por RFID** (`ColetaService::registrarPorRfid`, chamada pelo `EventoService`): evento e coleta na **mesma transação**; só nasce se o UID for válido, estiver cadastrado em usuário **ativo** (admin ou operador) da **mesma organização** da lixeira, e passar das mesmas regras da manual (janela de 60 s, última leitura, sem duas coletas seguidas sem medição). Fica com `origem = rfid`, `evento_id` e o usuário dono do cartão. A resposta do evento traz `coleta.resultado` (`registrada`, `duplicada`, `cartao_desconhecido`, `recusada`…). O UID **não é autenticação** e nunca sai em resposta de API: o histórico mostra o nome do operador, não o cartão. O vínculo cartão-usuário é só pelo comando `php artisan renvia:vincular-cartao` (simulação por padrão). No banco `renvia` há hoje 2 coletas `rfid` na REN-001 (teste físico de 06/12/2026).
 
 Se já existe coleta anterior sem medição nova depois dela: em lixeira simulada grava `ocupacao_antes = 0`; em lixeira real é recusada com 422 `sem_medicao_apos_coleta` (não inventamos valor).
 
@@ -306,6 +310,8 @@ Só leitura. Todas por `papel.organizacional` e scope por organização.
 | `GET /lixeiras/{id}/coletas` | Coletas da lixeira | `ColetaController::listar` |
 
 **Como acha a última medição?** `ConsultaLixeiras::ultimasLeituras()` busca, em **uma** consulta para todas as lixeiras, a leitura de maior `medido_em` entre todas as instalações da lixeira. A listagem faz um número fixo de consultas, com 3 ou com 20 lixeiras (travado por `tests/Feature/Api/LixeirasListagemTest.php`, que falha se houver consulta por lixeira).
+
+**REAL × SIMULADO:** `origem` (`real`, `simulado` ou `sem_dispositivo`) é derivada de `dispositivos.tipo` da instalação ativa, sempre texto (nunca `null`). A última leitura traz o `bruto` (distância, RSSI e `temperatura_c`, que pode ser `null`). O dashboard usa a origem para marcar o que é medição física e o que é simulação; nenhuma tela decide isso pelo código da lixeira.
 
 Regras que não mudam: ordenar por `medido_em` (não por `recebido_em`); `ultima_leitura: null` é "sem leitura", nunca 0 %; campos explícitos nos mappers (`LixeiraJson`, `LeituraJson`, `AlertaJson`), então segredos como `token_hash` nunca saem.
 
@@ -377,7 +383,7 @@ Leituras: chave única `(instalacao_id, boot_count, sequencia)`. Coletas: janela
 Fica Offline depois de 3 × o intervalo de envio. Alertas abertos continuam, com a última ocupação conhecida.
 
 **O ESP32 já envia dados reais ao Laravel?**
-Ainda não. O firmware lê o sensor e mostra no OLED. O contrato `docs/api/contrato-telemetria.md` define o envio que será implementado. Hoje o dashboard usa dados simulados. A REN-001 tem um dispositivo cadastrado como `real`, mas suas leituras no banco não provam, por si só, que vieram do ESP32 enviando pela API; este repositório não documenta essa origem.
+Sim. O ESP32-001 (dispositivo `real`, firmware 0.2.0) envia a telemetria à API, e o banco tem centenas de leituras reais da REN-001 (564 em 07/12/2026, 467 com temperatura). A prova documentada é o relatório de 30/11 e o adendo de envio periódico (`RenVia-backups`, fora do Git). Quem lê o banco deve filtrar `dispositivos.tipo = 'real'` para separar o dado físico do simulado. Detalhes do lado do ESP32 em `docs/arquitetura-firmware.md`.
 
 **Por que o simulador não escreve direto no banco?**
 Para exercitar as mesmas regras do dispositivo real: `SimulacaoManual` chama `TelemetriaService`.
@@ -392,7 +398,7 @@ Outro admin da organização redefine. Se nenhum consegue, `php artisan renvia:r
 
 ## 6. Testes
 
-PHPUnit (não Pest), em PostgreSQL (`renvia_test`, nunca o banco `renvia`). A suíte atual tem **844 testes** passando. Mapa rápido:
+PHPUnit (não Pest), em PostgreSQL (`renvia_test`, nunca o banco `renvia`). A suíte atual tem **950 testes** passando (conferido em 07/12/2026). Mapa rápido:
 
 | Assunto | Arquivos |
 |---|---|

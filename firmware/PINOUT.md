@@ -40,6 +40,7 @@ O firmware não configura estes pinos (ficam como entrada, o padrão do ESP32). 
 - **5 V:** servo, HC-SR04, PIR (e o + do capacitor). **3,3 V:** OLED, RC522, HX711, DS18B20 e o pull-up.
 - A USB do computador serve para gravar e ver o serial; **testes longos no carregador de 2 A**.
 - **Carregador e USB do computador nunca ligados ao mesmo tempo**: o diodo de proteção entre a USB e o pino 5V da placa não foi confirmado.
+- **Nunca ligar, soltar ou trocar fios e módulos com o ESP32 energizado** (USB ou carregador conectado). Desenergize primeiro, mexa na fiação e só então religue; um fio solto ou em curto com a placa ligada pode danificar GPIOs e módulos.
 
 ## Análise do divisor do ECHO (HC-SR04 → GPIO34)
 

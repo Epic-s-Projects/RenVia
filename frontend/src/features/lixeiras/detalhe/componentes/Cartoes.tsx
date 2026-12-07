@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatarDataHora } from '@/lib/tempo'
 import { cn } from '@/lib/utils'
-import { exemploDeCalculo, formatarNumero, leituraDeOutroDispositivo, rotuloFirmware, rotuloPeso } from '../apresentacao'
+import { exemploDeCalculo, formatarNumero, leituraDeOutroDispositivo, rotuloFirmware, rotuloPeso, sinalWifi } from '../apresentacao'
 import { visaoOcupacao } from '../../ocupacao'
 
 export function Secao({
@@ -74,6 +74,13 @@ export function Dado({
 
 const numero = formatarNumero
 
+/** RSSI para os cartões: −127 é "medido sem Wi-Fi" (convenção do firmware), nunca um sinal de −127 dBm. */
+function valorRssi(rssi: number | null): { valor: string; ausente: boolean } {
+  const s = sinalWifi(rssi)
+  if (s.tipo === 'dbm') return { valor: numero(s.valor), ausente: false }
+  return { valor: s.tipo === 'sem_wifi' ? 'Sem Wi-Fi na medição' : '—', ausente: true }
+}
+
 // ── Última leitura: bruto × derivado ────────────────────────────────────────
 
 export function CartaoUltimaLeitura({ lixeira }: { lixeira: LixeiraDetalhe }) {
@@ -138,7 +145,7 @@ export function CartaoUltimaLeitura({ lixeira }: { lixeira: LixeiraDetalhe }) {
             unidade="°C"
             ausente={bruto.temperatura_c === null}
           />
-          <Dado rotulo="Sinal Wi-Fi (RSSI)" valor={numero(bruto.rssi)} unidade="dBm" ausente={bruto.rssi === null} />
+          <Dado rotulo="Sinal Wi-Fi (RSSI)" {...valorRssi(bruto.rssi)} unidade="dBm" />
         </dl>
       </div>
 
@@ -217,9 +224,8 @@ export function CartaoInstalacao({
             <Dado rotulo="Firmware" valor={rotuloFirmware(ativa.dispositivo.firmware)} ausente={ativa.dispositivo.firmware === 'nao-reportado'} />
             <Dado
               rotulo="RSSI"
-              valor={numero(ativa.dispositivo.rssi)}
+              {...valorRssi(ativa.dispositivo.rssi)}
               unidade="dBm"
-              ausente={ativa.dispositivo.rssi === null}
               dica="Sinal da medição válida mais recente conhecida do dispositivo, não o sinal neste instante."
             />
             <Dado rotulo="Instalado em" valor={formatarDataHora(ativa.iniciada_em)} />

@@ -44,6 +44,36 @@ describe('última leitura: bruto separado de derivado, e nulos tratados', () => 
   })
 })
 
+describe('RSSI −127 = medido sem Wi-Fi, nunca "−127 dBm"', () => {
+  it('última leitura: −127 vira "Sem Wi-Fi na medição"; um RSSI válido continua em dBm', () => {
+    const semWifi = leitura({ ocupacao: 50 })
+    semWifi.bruto = { ...semWifi.bruto, rssi: -127 }
+    const { container, unmount } = renderizar(<CartaoUltimaLeitura lixeira={lixeiraDetalhe({ ultima_leitura: semWifi })} />)
+    expect(screen.getByText('Sem Wi-Fi na medição')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/127/)
+    unmount()
+
+    const valida = leitura({ ocupacao: 50 })
+    valida.bruto = { ...valida.bruto, rssi: -51 }
+    renderizar(<CartaoUltimaLeitura lixeira={lixeiraDetalhe({ ultima_leitura: valida })} />)
+    expect(screen.getByText('-51')).toBeTruthy()
+    expect(screen.queryByText('Sem Wi-Fi na medição')).toBeNull()
+  })
+
+  it('instalação: RSSI −127 do dispositivo vira "Sem Wi-Fi na medição"; válido continua em dBm', () => {
+    const base = lixeiraDetalhe()
+    const comRssi = (rssi: number) =>
+      lixeiraDetalhe({ instalacao_ativa: { ...base.instalacao_ativa!, dispositivo: { ...base.instalacao_ativa!.dispositivo, rssi } } })
+    const { container, unmount } = renderizar(<CartaoInstalacao lixeira={comRssi(-127)} />)
+    expect(screen.getByText('Sem Wi-Fi na medição')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/127/)
+    unmount()
+
+    renderizar(<CartaoInstalacao lixeira={comRssi(-60)} />)
+    expect(screen.getByText('-60')).toBeTruthy()
+  })
+})
+
 describe('instalação', () => {
   it('sem instalação ativa: mensagem clara e histórico preservado', () => {
     renderizar(<CartaoInstalacao lixeira={lixeiraDetalhe({ instalacao_ativa: null })} />)

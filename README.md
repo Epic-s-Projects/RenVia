@@ -110,7 +110,7 @@ Edite o `.env`: informe `DB_PASSWORD` e escolha as senhas `SEED_SUPERADMIN_PASSW
 ```bash
 php artisan migrate           # cria as tabelas (use sempre "migrate", nunca "migrate:fresh" no banco renvia)
 php artisan db:seed           # só em banco novo de desenvolvimento: organização, usuários, a lixeira REN-001 e o dispositivo ESP32-001
-php artisan serve             # API em http://127.0.0.1:8000
+php artisan serve             # API em http://127.0.0.1:8000 (com o ESP32 use --host=0.0.0.0, passo 5)
 ```
 
 **3. Frontend.** Em outro terminal, em `frontend/`:
@@ -121,6 +121,20 @@ npm run dev                   # dashboard em http://localhost:5173
 ```
 
 **4. Entrar.** Abra **http://localhost:5173** (sempre `localhost`, não `127.0.0.1`: o cookie de sessão depende disso). Use `admin@renvia.invalid`, `operador@renvia.invalid` ou `superadmin@renvia.invalid` com as senhas que você definiu no `.env`.
+
+**5. Demonstrar com o ESP32 em outra rede** (hotspot, rede da faculdade). Faça e teste **antes** da apresentação; detalhes em [`firmware/README.md`](firmware/README.md).
+
+1. **Rede.** Computador e ESP32 na **mesma** rede Wi-Fi de **2,4 GHz**, WPA2 com senha (o ESP32 não conecta em 5 GHz nem em rede com página de login ou usuário/senha corporativos). Um hotspot de celular resolve.
+2. **IP da API.** Com o computador já nessa rede, rode `ipconfig` e anote o **Endereço IPv4** do adaptador Wi-Fi. Ele muda de rede para rede.
+3. **Firmware.** Em `firmware/src/secrets.h` (fora do Git), ajuste `WIFI_SSID`, `WIFI_SENHA` e `API_URL_BASE = "http://<IPv4>:8000"`, sem barra no final. Grave com upload normal (`pio run -t upload`). **Nunca** apague a flash: a NVS guarda o `boot_count`.
+4. **Firewall do Windows.** A API precisa aceitar conexões na porta 8000. Marque a rede como **Privada** (Configurações › Rede › propriedades da rede) e libere o `php.exe` quando o Windows perguntar. Se a rede ficar como **Pública**, a regra só de rede privada não vale e o ESP32 recebe tempo esgotado.
+5. **Ordem de inicialização.** (1) PostgreSQL; (2) API escutando na rede: `php artisan serve --host=0.0.0.0 --port=8000`, em `backend/`; (3) `npm run dev` e o dashboard em `http://localhost:5173`; (4) **por último**, ligar o ESP32 (no carregador **ou** na USB do computador, nunca os dois). Se o ESP32 foi ligado antes da API, ele espera cada vez mais entre as tentativas (até 15 min): aperte **EN/reset** depois que a API estiver no ar.
+6. **Conferir a comunicação.**
+   - Do celular na mesma rede, `http://<IPv4>:8000/api/v1/health` responde `{"status":"ok"}` (prova rede e firewall).
+   - No monitor serial (`pio device monitor`): `[WIFI] conectado`, depois `[ENVIO] 1 leituras (... bytes) -> HTTP 200`. O comando `h` testa a API sem enviar dados.
+   - No dashboard, a REN-001 fica **Online**, com selo **REAL** e leitura recente; a OLED mostra `Envio: OK` e a ocupação devolvida pelo Laravel.
+
+> A API grava no banco do `backend/.env` (o `renvia`). Com ela no ar, cada leitura do ESP32 e cada cartão RFID cadastrado viram dados reais.
 
 <details>
 <summary><b>Testes e verificações</b></summary>

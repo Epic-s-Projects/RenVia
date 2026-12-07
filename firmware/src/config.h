@@ -57,7 +57,8 @@ constexpr uint8_t PINO_RFID_MISO = 19;
 constexpr uint8_t PINO_RFID_MOSI = 23;
 
 // ---------------------------------------------------------------- RFID MFRC522 (leitor_rfid)
-// Só diagnóstico: o UID aparece no serial e nada mais acontece com ele (não é enviado, enfileirado ou guardado).
+// O leitor só LÊ o cartão e mostra o UID no serial. O envio do UID ao Laravel (evento rfid_lido) é decidido pela
+// COLETA POR RFID logo abaixo (RFID_COLETA_HABILITADA, hoje true).
 // false = o leitor nem é iniciado (os pinos continuam livres, sem uso).
 constexpr bool RFID_HABILITADO = true;
 // De quanto em quanto tempo se procura um cartão novo. Sem cartão, cada teste leva até ~25 ms (o chip espera a
@@ -70,13 +71,14 @@ constexpr uint8_t FALHAS_RFID_PARA_PERDER = 3;
 constexpr uint32_t INTERVALO_REDETECCAO_RFID_MS = 30000;
 
 // ---------------------------------------------------------------- COLETA POR RFID (coleta_rfid)
-// false (PADRÃO) = o RFID só LÊ e mostra o UID no monitor serial, como antes: NENHUM POST de evento RFID é feito,
+// VALOR ATUAL: true (ligada desde o commit b8be1c6; validada em placa em 06/12/2026).
+// false = o RFID só LÊ e mostra o UID no monitor serial: NENHUM POST de evento RFID é feito,
 //         o endereço /api/v1/eventos nem é montado e o código de envio fica fora do binário.
 // true  = um cartão lido vira UM evento `rfid_lido` (POST /api/v1/eventos, mesmo token da telemetria) e o Laravel
 //         decide se registra a coleta (cartão cadastrado em usuário ativo da organização da lixeira, janela de 60 s,
 //         regras de leitura). O firmware mostra o resultado REAL do servidor (coleta.resultado) na OLED e no serial.
-// ANTES de ligar: ler firmware/README.md §8.8 (cartões vinculados no Laravel, banco de TESTE para a primeira
-// validação: coleta não tem DELETE). Para ligar: troque para true, recompile e grave de novo.
+// Com true, a API apontada em secrets.h recebe coletas REAIS (coleta não tem DELETE). Para desligar: troque para
+// false, recompile e grave de novo (firmware/README.md §8.8).
 // O UID NÃO é autenticação: é um número de série copiável. Só vale com o RFID_HABILITADO ligado e fora do
 // MODO_DIAGNOSTICO_HTTP (que nunca faz POST).
 constexpr bool RFID_COLETA_HABILITADA = true;
@@ -187,7 +189,8 @@ constexpr uint16_t TIMEOUT_HTTP_MS = 10000;  // contrato §4.3: 10 s sugeridos
 // Rate limit do servidor: 10 requisições/min por dispositivo (contrato §4.3), balde
 // compartilhado com /eventos. 7 s entre envios = no máximo 9 por minuto.
 constexpr uint32_t INTERVALO_MINIMO_ENTRE_ENVIOS_MS = 7000;
-// Telemetria e evento RFID dividem o mesmo balde: 7 s entre QUAISQUER duas requisições dá no máximo 8 por minuto.
+// Telemetria e evento RFID dividem o mesmo balde: 7 s entre QUAISQUER duas requisições dá no máximo 9 por minuto
+// (60 s ÷ 7 s), sempre abaixo do limite de 10 do servidor.
 static_assert(INTERVALO_MINIMO_ENTRE_ENVIOS_MS * 10UL > 60000UL, "o intervalo minimo precisa manter < 10 requisicoes por minuto");
 static_assert(VALIDADE_CARTAO_PENDENTE_MS >= 2 * INTERVALO_MINIMO_ENTRE_ENVIOS_MS,
               "o cartao pendente precisa durar mais que o intervalo minimo entre requisicoes");

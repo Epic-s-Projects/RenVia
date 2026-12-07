@@ -492,7 +492,7 @@ Quem escreve no banco é o Laravel. Abaixo, cada funcionalidade com a tabela env
 
 Real × simulado: o que muda é `dispositivos.tipo`. O dashboard tem um simulador manual (`SimulacaoManual`) que entra pelo mesmo `TelemetriaService`. Os dados dele ficam no banco como leituras de dispositivos `tipo = 'simulado'`, e **não são medições do ESP32**.
 
-Situação atual do firmware: o firmware do ESP32 ainda só conecta no Wi-Fi, usa o OLED e mede com o HC-SR04. O envio HTTP para a API ainda não foi implementado nele. A API já está pronta para receber.
+Situação atual do firmware: o firmware do ESP32 (0.2.0) mede com o HC-SR04 e o DS18B20, envia a telemetria por HTTP/JSON à API, mostra na OLED a ocupação devolvida pelo Laravel e lê cartões RFID. Detalhes em `arquitetura-firmware.md`.
 
 ### Onde `ocupacao_pct` é gravada
 

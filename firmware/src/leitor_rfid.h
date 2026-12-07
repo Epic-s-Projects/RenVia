@@ -3,8 +3,8 @@
 // Leitor RFID MFRC522 (SPI), OPCIONAL.
 //
 // Aproximou um cartão ou chaveiro: o UID aparece no monitor serial. O LEITOR só lê: o que acontece com o UID
-// depois decide coleta_rfid.* (com RFID_COLETA_HABILITADA = false, o padrão, nada: não é enfileirado, não vai
-// para a API, não vira evento nem coleta, não vai para a OLED e não fica guardado).
+// depois decide coleta_rfid.*: com RFID_COLETA_HABILITADA = true (valor atual) o UID vai ao Laravel num evento
+// rfid_lido; com false, nada (não é enfileirado, não vai para a API nem vira coleta). Nunca vai para a OLED.
 // O UID NÃO autentica ninguém (é só um número de série, copiável).
 //
 // Sem o leitor (cabo solto, módulo ausente ou sem alimentação) o firmware segue igual: iniciar() só
